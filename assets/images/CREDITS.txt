@@ -1,0 +1,15 @@
+Photos Unsplash (licence Unsplash) :
+
+- hero-champ.jpg — champ au lever du soleil
+- riziere.jpg — rizière
+- sierra-leone-manioc.jpg — culture, Sierra Leone
+- drone-champ.jpg / axe-ia.jpg — drone
+- mains-recolte.jpg — récolte
+- marche-produits.jpg — marché
+- axe-proto.jpg — ordinateur / prototypage
+- axe-cloud.jpg — cultures
+- axe-mobile.jpg — smartphone
+- axe-fintech.jpg — paiement
+- axe-trace.jpg — plants / culture
+
+Illustrations SVG originales 2026 (hero-card placeholder, coming soon, séparateurs collines).

@@ -1,0 +1,17 @@
+# Archive DevFest Lomé 2023 — SPA Nuxt sous /devfest2023/2023/
+DirectoryIndex index.html
+Options -MultiViews
+AddDefaultCharset UTF-8
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /devfest2023/2023/
+
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  RewriteRule ^programme/?$ programme/index.html [L]
+  RewriteRule ^intervenants/?$ intervenants/index.html [L]
+  RewriteRule ^ 200.html [L]
+</IfModule>
