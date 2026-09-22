@@ -1316,15 +1316,31 @@ body.nav-open .nav-toggle-bars span:nth-child(3) {
   fill: currentColor;
 }
 
-/* Reveal — AOS (fade + léger translate). Le déplacement par défaut
-   d'AOS (100px) est trop large pour le rythme du site. */
+/* Reveal — arrivée douce : le bloc est déjà lisible, il s'éclaircit
+   et se pose sur quelques pixels. Pas de surgissement depuis l'opacité 0. */
+html.js body [data-aos^="fade"] {
+  opacity: 0.72;
+  transition-duration: 0.9s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.js [data-aos^="fade"].aos-animate {
+  opacity: 1;
+}
+
 html.js [data-aos="fade-up"] {
-  transform: translate3d(0, 16px, 0);
+  transform: translate3d(0, 8px, 0);
 }
 
 @media (min-width: 768px) {
   html.js [data-aos="fade-up"] {
-    transform: translate3d(0, 24px, 0);
+    transform: translate3d(0, 12px, 0);
+  }
+}
+
+@media (max-width: 767px) {
+  html.js body [data-aos^="fade"] {
+    transition-duration: 0.75s;
   }
 }
 
@@ -1338,9 +1354,9 @@ html.aos-fallback [data-aos] {
 }
 
 html.js [data-reveal] {
-  opacity: 0;
-  transform: translate3d(0, 16px, 0);
-  transition: opacity 0.6s ease, transform 0.6s ease;
+  opacity: 0.72;
+  transform: translate3d(0, 8px, 0);
+  transition: opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1), transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 html.js [data-reveal="zoom"] {

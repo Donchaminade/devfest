@@ -119,9 +119,9 @@
       var narrow = window.matchMedia("(max-width: 767px)").matches;
       AOS.init({
         once: true,
-        duration: narrow ? 500 : 600,
+        duration: narrow ? 750 : 900,
         easing: "ease-out-cubic",
-        offset: narrow ? 24 : 48,
+        offset: narrow ? -24 : -40,
         delay: 0
       });
       var staggerTimer;
