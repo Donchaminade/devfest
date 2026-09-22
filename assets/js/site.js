@@ -110,24 +110,46 @@
     });
   }
 
+  function armReveal() {
+    document.querySelectorAll("[data-aos]").forEach(function (el) {
+      if (!el.hasAttribute("data-aos-anchor-placement")) {
+        el.setAttribute("data-aos-anchor-placement", "center-bottom");
+      }
+    });
+  }
+
   if (typeof AOS !== "undefined") {
     if (prefersReducedMotion()) {
       AOS.init({ disable: true });
     } else {
       tagSpeakerCards();
       applyStagger();
+      armReveal();
       var narrow = window.matchMedia("(max-width: 767px)").matches;
-      AOS.init({
-        once: true,
-        duration: narrow ? 500 : 600,
-        easing: "ease-out-cubic",
-        offset: narrow ? 24 : 48,
-        delay: 0
+      var startReveal = function () {
+        AOS.init({
+          once: true,
+          duration: narrow ? 700 : 900,
+          easing: "ease-out-cubic",
+          offset: 0,
+          delay: 0
+        });
+        if (document.readyState === "complete") AOS.refresh();
+        else window.addEventListener("load", function () { AOS.refresh(); });
+      };
+      // Laisser peindre l'état initial (opacité 0 + translation) avant
+      // d'ajouter .aos-animate, y compris si la page s'ouvre déjà scrollée.
+      requestAnimationFrame(function () {
+        requestAnimationFrame(startReveal);
       });
       var staggerTimer;
       window.addEventListener("resize", function () {
         window.clearTimeout(staggerTimer);
-        staggerTimer = window.setTimeout(applyStagger, 150);
+        staggerTimer = window.setTimeout(function () {
+          applyStagger();
+          armReveal();
+          AOS.refresh();
+        }, 150);
       });
     }
   } else {
