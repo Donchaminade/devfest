@@ -2,6 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
+  <script>document.documentElement.classList.add("js");</script>
   <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DevFest Lomé 2026 : Bâtir l'avenir de l'Agritech | GDG Lomé</title>
@@ -78,7 +79,7 @@
           <a class="btn-outline" href="programme/">Voir le programme</a>
         </div>
         <p class="hero-note">L'inscription officielle se fait sur la page GDG Community.</p>
-        <ul class="hero-stats" aria-label="Chiffres de l'édition 2026">
+        <ul class="hero-stats" aria-label="Chiffres de l'édition 2026" data-aos="fade-up" data-aos-delay="200">
           <li>
             <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="10" cy="9" r="4" stroke="currentColor" stroke-width="1.8"/><circle cx="22" cy="10" r="3.4" stroke="currentColor" stroke-width="1.8"/><path d="M4 26c1-7 4-10 6-10s5 3 6 10M16 26c1-6 4-9 6-9s5 3 6 9" stroke="currentColor" stroke-width="1.8"/></svg>
             <div>
@@ -144,14 +145,14 @@
   <section class="section section--wheat" id="lieux">
     <div class="container">
       <h2 class="section-title" data-aos="fade-up">les deux journées</h2>
-      <div class="split-media">
-        <article class="card day-card" data-aos="fade-up" data-aos-duration="1000">
+      <div class="split-media" data-aos-stagger="50">
+        <article class="card day-card" data-aos="fade-up">
           <span class="when">Jour 1 — samedi 12 décembre 2026</span>
           <h3>Conférence · 8h30–16h30</h3>
           <p class="place">Salle Fazao, Hôtel 2 Février</p>
           <p>Keynotes, talks, démos IA/Agritech, ateliers Google, projets communauté et carrière. Finale du Challenge Agritech.</p>
         </article>
-        <article class="card day-card" data-aos="fade-up" data-aos-delay="150" data-aos-duration="1000">
+        <article class="card day-card" data-aos="fade-up">
           <span class="when">Jour 2 — dimanche 13 décembre 2026</span>
           <h3>Networking casual · 15h30–20h00</h3>
           <p class="place">Jardin de l'Hôtel Sarakawa</p>
@@ -168,11 +169,11 @@
   <section class="section section--cream" id="about">
     <div class="container">
       <h2 class="section-title" data-aos="fade-up">à propos</h2>
-      <div class="about-official" data-aos="fade-up" data-aos-duration="1000">
-        <p>Rejoignez-nous pour le <strong>DevFest Lomé 2026</strong>, l'événement technologique incontournable au Togo, propulsé par la communauté des Google Developer Groups. Cette année, notre édition se concentre sur un secteur d'avenir crucial pour notre région : <strong>l'Agritech</strong>, tout en explorant les frontières de l'intelligence artificielle, du cloud et des nouvelles technologies.</p>
-        <p>Que vous soyez développeur, étudiant, innovateur, entrepreneur ou passionné de technologie, voici le programme de cette expérience immersive :</p>
-        <div class="about-days">
-          <article class="about-day">
+      <div class="about-official">
+        <p data-aos="fade-up">Rejoignez-nous pour le <strong>DevFest Lomé 2026</strong>, l'événement technologique incontournable au Togo, propulsé par la communauté des Google Developer Groups. Cette année, notre édition se concentre sur un secteur d'avenir crucial pour notre région : <strong>l'Agritech</strong>, tout en explorant les frontières de l'intelligence artificielle, du cloud et des nouvelles technologies.</p>
+        <p data-aos="fade-up" data-aos-delay="50">Que vous soyez développeur, étudiant, innovateur, entrepreneur ou passionné de technologie, voici le programme de cette expérience immersive :</p>
+        <div class="about-days" data-aos-stagger="50">
+          <article class="about-day" data-aos="fade-up">
             <h3>Jour 1 : Conférence principale DevFest Lomé 2026</h3>
             <ul>
               <li>Plongez au cœur des keynotes inspirantes, des présentations techniques et des démonstrations sur l'IA et l'Agritech.</li>
@@ -180,7 +181,7 @@
               <li>Découvrez les projets innovants de la communauté et explorez les nouvelles opportunités de carrière.</li>
             </ul>
           </article>
-          <article class="about-day">
+          <article class="about-day" data-aos="fade-up">
             <h3>Jour 2 : Networking Casual</h3>
             <ul>
               <li>Prolongez l'expérience dans une ambiance conviviale et décontractée.</li>
@@ -190,7 +191,7 @@
           </article>
         </div>
       </div>
-      <div class="chips" data-aos="fade-in" data-aos-duration="1000">
+      <div class="chips" data-aos="fade-up">
         <span class="chip">IA</span>
         <span class="chip">Gemini</span>
         <span class="chip">Gemma</span>
@@ -204,17 +205,17 @@
         <span class="chip">Web</span>
         <span class="chip">Workshops</span>
       </div>
-      <div class="mosaic" data-aos="fade-up" data-aos-duration="1000">
-        <figure>
+      <div class="mosaic" data-aos-stagger="50">
+        <figure data-aos="fade-up">
           <img src="assets/images/sierra-leone-manioc.jpg" alt="Culture en Afrique de l'Ouest">
         </figure>
-        <figure>
+        <figure data-aos="fade-up">
           <img src="assets/images/drone-champ.jpg" alt="Drone au-dessus d'une canopée">
         </figure>
-        <figure>
+        <figure data-aos="fade-up">
           <img src="assets/images/mains-recolte.jpg" alt="Récolte à la main">
         </figure>
-        <figure>
+        <figure data-aos="fade-up">
           <img src="assets/images/marche-produits.jpg" alt="Marché de produits agricoles">
         </figure>
       </div>
@@ -227,35 +228,35 @@
 
   <section class="section section--earth" id="axes">
     <div class="container">
-      <h2 class="section-title" data-aos="fade-down" data-aos-duration="1000">6 axes thématiques</h2>
+      <h2 class="section-title" data-aos="fade-up">6 axes thématiques</h2>
       <p class="lede" data-aos="fade-up">Des tracks pour prototyper, déployer et faire adopter des solutions numériques agricoles — y compris l'inclusion numérique sur le terrain.</p>
-      <div class="grid-3">
-        <article class="card theme-card" data-aos="fade-up" data-aos-delay="50">
+      <div class="grid-3" data-aos-stagger="50">
+        <article class="card theme-card" data-aos="fade-up">
           <img class="card-photo" src="assets/images/axe-ia.jpg" alt="Drone au-dessus d'une canopée" width="640" height="336">
           <h3>IA agricole</h3>
           <p>Gemini, Gemma et modèles au service du diagnostic, du conseil et de la décision agricole.</p>
         </article>
-        <article class="card theme-card" data-aos="fade-up" data-aos-delay="100">
+        <article class="card theme-card" data-aos="fade-up">
           <img class="card-photo" src="assets/images/axe-proto.jpg" alt="Ordinateur portable et prototypage" width="640" height="336">
           <h3>Prototypage rapide</h3>
           <p>AI Studio, Firebase et ML Kit pour passer d'une idée à une démo utilisable en quelques heures.</p>
         </article>
-        <article class="card theme-card" data-aos="fade-up" data-aos-delay="150">
+        <article class="card theme-card" data-aos="fade-up">
           <img class="card-photo" src="assets/images/axe-cloud.jpg" alt="Cultures vues du ciel" width="640" height="336">
           <h3>Cloud et données</h3>
           <p>Google Cloud, pipelines et données de terrain pour des services fiables à l'échelle.</p>
         </article>
-        <article class="card theme-card" data-aos="fade-up" data-aos-delay="200">
+        <article class="card theme-card" data-aos="fade-up">
           <img class="card-photo" src="assets/images/axe-mobile.jpg" alt="Téléphone en contexte terrain" width="640" height="336">
           <h3>Mobile et Android rural</h3>
           <p>Android, Flutter et usages hors ligne — concevoir pour les réseaux instables et l'inclusion numérique.</p>
         </article>
-        <article class="card theme-card" data-aos="fade-up" data-aos-delay="250">
+        <article class="card theme-card" data-aos="fade-up">
           <img class="card-photo" src="assets/images/axe-fintech.jpg" alt="Paiement mobile" width="640" height="336">
           <h3>Fintech agricole</h3>
           <p>Paiements, crédit et services financiers adaptés aux chaînes de valeur agricoles.</p>
         </article>
-        <article class="card theme-card" data-aos="fade-up" data-aos-delay="300">
+        <article class="card theme-card" data-aos="fade-up">
           <img class="card-photo" src="assets/images/axe-trace.jpg" alt="Caisses de produits agricoles" width="640" height="336">
           <h3>Traçabilité</h3>
           <p>Chaîne d'approvisionnement, provenance et confiance — du producteur au marché.</p>
@@ -274,7 +275,7 @@
     <div class="container">
       <h2 class="section-title" data-aos="fade-up">Challenge Agritech</h2>
       <p class="lede" data-aos="fade-up">Une compétition ouverte aux étudiants, développeurs et entrepreneurs. Objectif : des solutions numériques pour l'agriculture locale. La finale se joue en pitch le Jour 1, à l'Hôtel 2 Février.</p>
-      <a class="btn-outline" href="programme/">Voir le créneau des pitchs</a>
+      <a class="btn-outline" href="programme/" data-aos="fade-up" data-aos-delay="50">Voir le créneau des pitchs</a>
     </div>
     <div class="section-break section-break--flip" aria-hidden="true" style="--hill-a:#0b3d2e;--hill-b:#2e8b6a;--hill-c:#ffffff">
       <svg class="section-break-hills" viewBox="0 0 1440 78" preserveAspectRatio="none"><path class="h1" d="M0 40c190 24 330-20 520-2 200 18 330-20 530-2 160 14 250-10 390 4v38H0z"/><path class="h2" d="M0 54c230-16 410 18 670 2 250-16 410 12 770 0v24H0z"/><path class="h3" d="M0 64c210-10 450 12 710 0 230-10 400 8 730-2v16H0z"/></svg>
@@ -285,7 +286,7 @@
   <section class="section section--cream" id="intervenants">
     <div class="container">
       <h2 class="section-title" data-aos="fade-up">nos intervenants</h2>
-      <div class="coming-soon" data-aos="fade-up" data-aos-duration="1000">
+      <div class="coming-soon" data-aos="fade-up">
         <img class="coming-soon-illu" src="assets/illustrations/illu-coming-speakers.svg" alt="" width="360" height="180">
         <p class="coming-soon-badge">Coming soon</p>
         <h3>Bientôt disponible</h3>
@@ -302,7 +303,7 @@
   <section class="section section--sage" id="swags">
     <div class="container">
       <h2 class="section-title" data-aos="fade-up">Swags — bientôt disponible</h2>
-      <div class="coming-soon" data-aos="fade-up" data-aos-duration="1000">
+      <div class="coming-soon" data-aos="fade-up">
         <img class="coming-soon-illu" src="assets/illustrations/illu-coming-swags.svg" alt="" width="360" height="180">
         <p class="coming-soon-badge">Coming soon</p>
         <h3>Bientôt disponible</h3>
@@ -316,14 +317,14 @@
   </section>
 
   <footer class="site-footer">
-    <div class="footer-inner container">
-      <a class="footer-logo" href="./"><img src="assets/logo-2026.png" alt="DevFest Lomé 2026"></a>
-      <ul class="footer-links">
+    <div class="footer-inner container" data-aos-stagger="50">
+      <a class="footer-logo" href="./" data-aos="fade-up"><img src="assets/logo-2026.png" alt="DevFest Lomé 2026"></a>
+      <ul class="footer-links" data-aos="fade-up">
         <li><a href="https://gdg.community.dev/gdg-lome/" target="_blank" rel="noopener noreferrer">Rejoindre la communauté</a></li>
         <li><a href="2023/">Archive DevFest Lomé 2023</a></li>
         <li><a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Politique de confidentialité</a></li>
       </ul>
-      <div class="footer-social">
+      <div class="footer-social" data-aos="fade-up">
         <div>Nous suivre</div>
         <ul class="social-row">
           <li>

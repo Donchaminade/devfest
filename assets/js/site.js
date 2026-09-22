@@ -1,6 +1,8 @@
 (function () {
   "use strict";
 
+  document.documentElement.classList.add("js");
+
   var body = document.body;
   var toggle = document.querySelector("[data-nav-toggle]");
   var nav = document.querySelector("[data-nav]");
@@ -48,19 +50,88 @@
         var match = panel.getAttribute("data-day-panel") === day;
         panel.hidden = !match;
       });
+      revealActiveDay();
     });
   });
 
-  if (typeof AOS !== "undefined") {
-    AOS.init({
-      once: true,
-      duration: 800,
-      easing: "ease-out-cubic",
-      offset: 60,
-      disable: function () {
-        return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      }
+  function prefersReducedMotion() {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function columnCount(group, itemCount) {
+    var style = window.getComputedStyle(group);
+    if (style.display.indexOf("grid") !== -1 && style.gridTemplateColumns && style.gridTemplateColumns !== "none") {
+      var tracks = style.gridTemplateColumns.split(" ").filter(Boolean);
+      return Math.max(tracks.length, 1);
+    }
+    if ((style.display === "flex" || style.display === "inline-flex") && style.flexDirection.indexOf("column") !== 0) {
+      return Math.max(itemCount, 1);
+    }
+    return 1;
+  }
+
+  function tagSpeakerCards() {
+    document.querySelectorAll(".speaker-card").forEach(function (el) {
+      if (!el.hasAttribute("data-aos")) el.setAttribute("data-aos", "fade-up");
     });
+    document.querySelectorAll(".speaker-grid").forEach(function (grid) {
+      if (!grid.hasAttribute("data-aos-stagger")) grid.setAttribute("data-aos-stagger", "50");
+    });
+  }
+
+  function applyStagger() {
+    document.querySelectorAll("[data-aos-stagger]").forEach(function (group) {
+      var step = parseInt(group.getAttribute("data-aos-stagger"), 10);
+      if (!step || step < 0) step = 50;
+      step = Math.min(150, Math.round(step / 50) * 50);
+      var kids = Array.prototype.filter.call(group.children, function (el) {
+        return el.nodeType === 1 && el.hasAttribute("data-aos");
+      });
+      var cols = columnCount(group, kids.length);
+      kids.forEach(function (el, index) {
+        var delay = Math.min((index % cols) * step, 200);
+        if (delay) el.setAttribute("data-aos-delay", String(delay));
+        else el.removeAttribute("data-aos-delay");
+      });
+    });
+  }
+
+  function revealActiveDay() {
+    if (typeof AOS === "undefined" || prefersReducedMotion()) return;
+    var shown = document.querySelector("[data-day-panel]:not([hidden])");
+    if (!shown) return;
+    shown.querySelectorAll("[data-aos]").forEach(function (el) {
+      el.classList.remove("aos-animate");
+    });
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        AOS.refresh();
+      });
+    });
+  }
+
+  if (typeof AOS !== "undefined") {
+    if (prefersReducedMotion()) {
+      AOS.init({ disable: true });
+    } else {
+      tagSpeakerCards();
+      applyStagger();
+      var narrow = window.matchMedia("(max-width: 767px)").matches;
+      AOS.init({
+        once: true,
+        duration: narrow ? 500 : 600,
+        easing: "ease-out-cubic",
+        offset: narrow ? 24 : 48,
+        delay: 0
+      });
+      var staggerTimer;
+      window.addEventListener("resize", function () {
+        window.clearTimeout(staggerTimer);
+        staggerTimer = window.setTimeout(applyStagger, 150);
+      });
+    }
+  } else {
+    document.documentElement.classList.add("aos-fallback");
   }
 
   if ("IntersectionObserver" in window) {
