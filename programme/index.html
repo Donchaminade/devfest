@@ -13,12 +13,13 @@
   <meta property="og:title" content="Programme — DevFest Lomé 2026 : Bâtir l'avenir de l'Agritech">
   <link rel="icon" type="image/png" href="../assets/logo-2026.png">
   <link rel="apple-touch-icon" href="../assets/logo-2026.png">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:ital,wght@0,400;0,600;0,700;1,400&display=swap">
+  <meta name="theme-color" content="#173028">
+  <link rel="preload" href="../assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/source-sans-3-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../assets/css/site.css">
-  <link rel="stylesheet" href="https://unpkg.com/aos@2.3.4/dist/aos.css">
 </head>
 <body>
-  <div class="page-top">
+  <a class="skip-link" href="#contenu">Aller au contenu</a>
   <header class="site-header">
   <div class="header container">
     <a href="../" class="header-logo">
@@ -55,19 +56,19 @@
   </div>
   <div class="nav-overlay" data-nav-overlay></div>
   </header>
-  <div class="page-banner">
-    <img src="../assets/images/riziere.jpg" alt="Rizière">
-    <div class="container">
-      <h1 class="page-title" data-aos="fade-up">le programme</h1>
-    </div>
-    <div class="section-break" aria-hidden="true" style="--hill-a:#0b3d2e;--hill-b:#2e8b6a;--hill-c:#ffffff">
-      <svg class="section-break-hills" viewBox="0 0 1440 78" preserveAspectRatio="none"><path class="h1" d="M0 40c190 24 330-20 520-2 200 18 330-20 530-2 160 14 250-10 390 4v38H0z"/><path class="h2" d="M0 54c230-16 410 18 670 2 250-16 410 12 770 0v24H0z"/><path class="h3" d="M0 64c210-10 450 12 710 0 230-10 400 8 730-2v16H0z"/></svg>
-      <svg class="section-break-motif" viewBox="0 0 64 48"><path fill="#2e8b6a" d="M20 40c16-20 14-34 4-40 14 6 22 22 14 38-6 2-12 3-18 2z"/></svg>
-    </div>
-  </div>
-  </div>
 
-  <main class="container">
+  <main class="page" id="contenu">
+  <div class="container page-head">
+    <div>
+      <p class="eyebrow">12 et 13 décembre 2026</p>
+      <h1 class="page-title">Le <em>programme</em></h1>
+    </div>
+    <figure class="page-head-figure">
+      <img src="../assets/images/riziere.jpg" alt="Rizière" width="1600" height="1067">
+      <figcaption>Rizière · Unsplash</figcaption>
+    </figure>
+  </div>
+  <div class="container">
     <p class="page-intro" data-aos="fade-up">Grille indicative. Les titres exacts et les intervenants seront publiés à partir de mi-novembre 2026. L'inscription officielle se fait sur la page GDG.</p>
     <div class="day-switch" role="tablist" aria-label="Jours du programme" data-aos="fade-up">
       <button type="button" class="day-btn active" role="tab" aria-selected="true" data-day-btn="1">Jour 1 — 12 décembre 2026</button>
@@ -139,12 +140,8 @@
         <h3>Chill out &amp; networking</h3>
       </div>
     </div>
-  </main>
-
-  <div class="section-break section-break--static" aria-hidden="true" style="--hill-a:#ffffff;--hill-b:#2e8b6a;--hill-c:#0b3d2e">
-    <svg class="section-break-hills" viewBox="0 0 1440 78" preserveAspectRatio="none"><path class="h1" d="M0 40c180 22 320-18 500 0 200 20 320-22 520-4 170 16 260-12 420 2v40H0z"/><path class="h2" d="M0 54c240-14 420 18 680 2 260-16 420 14 760 0v22H0z"/><path class="h3" d="M0 64c200-12 440 14 700 0 240-12 400 10 740-2v16H0z"/></svg>
-    <svg class="section-break-motif" viewBox="0 0 64 48"><path fill="#2e8b6a" d="M36 42c14-18 12-32 2-40 14 8 22 24 14 38-6 2-10 3-16 2z"/></svg>
   </div>
+  </main>
 
   <footer class="site-footer">
     <div class="footer-inner container" data-aos-stagger="50">
@@ -165,7 +162,6 @@
       </div>
     </div>
   </footer>
-  <script src="https://unpkg.com/aos@2.3.4/dist/aos.js"></script>
   <script src="../assets/js/site.js"></script>
 </body>
 </html>

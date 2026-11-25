@@ -20,11 +20,13 @@
   <link rel="icon" type="image/png" href="assets/logo-2026.png">
   <link rel="apple-touch-icon" href="assets/logo-2026.png">
   <link rel="canonical" href="https://devfest.gdglome.org/">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:ital,wght@0,400;0,600;0,700;1,400&display=swap">
+  <meta name="theme-color" content="#173028">
+  <link rel="preload" href="assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/source-sans-3-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/css/site.css">
-  <link rel="stylesheet" href="https://unpkg.com/aos@2.3.4/dist/aos.css">
 </head>
 <body>
+  <a class="skip-link" href="#contenu">Aller au contenu</a>
   <header class="site-header">
     <div class="header container">
       <a href="./" class="header-logo" aria-current="page">
@@ -61,34 +63,34 @@
     </div>
     <div class="nav-overlay" data-nav-overlay></div>
   </header>
+  <main id="contenu">
   <section class="hero">
-    <img class="hero-bg" src="assets/images/hero-champ.jpg" alt="Champ de blé au lever du soleil">
-    <div class="hero-veil" aria-hidden="true"></div>
-
-    <div class="hero-copy container">
-      <div>
-        <h1 class="hero-wordmark hero-anim">
-          <span class="sr-only">DevFest Lomé 2026</span>
-          <span class="hero-wordmark-visual" aria-hidden="true">
-            <svg class="hero-arc" viewBox="0 0 320 36" fill="none"><path d="M16 30c48-28 96-28 144-28s96 0 144 28" stroke="#FDE293" stroke-width="6" stroke-linecap="round"/></svg>
-            <svg class="hero-cup-inline" viewBox="0 0 80 72" fill="none">
-              <path d="M16 22h38a4 4 0 0 1 4 4v22a11 11 0 0 1-11 11H23a11 11 0 0 1-11-11V26a4 4 0 0 1 4-4z" stroke="#FDE293" stroke-width="3"/>
-              <path d="M58 30h8a8 8 0 1 1 0 16h-8" stroke="#FDE293" stroke-width="3"/>
-              <path d="M28 14c2-5 7-5 9 0M42 14c2-5 7-5 9 0" stroke="#FDE293" stroke-width="2.2" stroke-linecap="round"/>
-              <text x="24" y="47" fill="#FDE293" font-size="13" font-family="ui-monospace, Consolas, monospace" font-weight="700">&lt;/&gt;</text>
-            </svg>
-            <span class="hero-wordmark-main">devfest</span>
-            <span class="hero-wordmark-sub">Lomé <span class="y y1">2</span><span class="y y2">0</span><span class="y y3">2</span><span class="y y4">6</span></span>
+    <div class="hero-motif" aria-hidden="true"></div>
+    <div class="container">
+      <div class="hero-layout">
+      <div class="hero-text">
+        <p class="eyebrow">GDG Lomé</p>
+        <h1>
+          <span class="hero-brand">
+            <span class="sr-only">DevFest Lomé 2026. </span>
+            <span class="hero-brand-name" aria-hidden="true">DevFest Lomé</span>
+            <span class="hero-year" aria-hidden="true"><span class="y y1">2</span><span class="y y2">0</span><span class="y y3">2</span><span class="y y4">6</span></span>
           </span>
+          <span class="hero-headline">Bâtir l'avenir de l'<em>Agritech.</em></span>
         </h1>
-        <p class="hero-slogan hero-anim-delay">Bâtir l'avenir de l'Agritech.</p>
-        <p class="hero-lead hero-anim-delay">Deux jours à Lomé, les 12 et 13 décembre 2026, pour relier l'IA, le cloud et le mobile aux réalités agricoles, à l'Hôtel Sarakawa, Lomé.</p>
+        <p class="hero-lead">Deux jours à Lomé, les 12 et 13 décembre 2026, pour relier l'IA, le cloud et le mobile aux réalités agricoles, à l'Hôtel Sarakawa, Lomé.</p>
         <div class="hero-actions hero-anim-delay-2">
           <a class="btn-solid" href="https://gdg.community.dev/events/details/google-gdg-lome-presents-devfest-lome-2026-batir-lavenir-de-lagritech/" target="_blank" rel="noopener noreferrer">S'inscrire sur la page GDG</a>
           <a class="btn-outline" href="programme/">Voir le programme</a>
         </div>
         <p class="hero-note">L'inscription officielle se fait sur la page GDG Community.</p>
-        <ul class="hero-stats" aria-label="Chiffres de l'édition 2026" data-aos="fade-up" data-aos-delay="200">
+      </div>
+      <figure class="hero-figure">
+        <img src="assets/images/hero-champ.jpg" alt="Champ de blé au lever du soleil" width="1920" height="1080" fetchpriority="high">
+        <figcaption>Champ au lever du soleil · Unsplash</figcaption>
+      </figure>
+      </div>
+      <ul class="hero-stats" aria-label="Chiffres de l'édition 2026">
           <li>
             <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="10" cy="9" r="4" stroke="currentColor" stroke-width="1.8"/><circle cx="22" cy="10" r="3.4" stroke="currentColor" stroke-width="1.8"/><path d="M4 26c1-7 4-10 6-10s5 3 6 10M16 26c1-6 4-9 6-9s5 3 6 9" stroke="currentColor" stroke-width="1.8"/></svg>
             <div>
@@ -118,42 +120,13 @@
             </div>
           </li>
         </ul>
-      </div>
-    </div>
-    <div class="hero-deco" aria-hidden="true">
-      <svg class="deco deco-cup" viewBox="0 0 80 72" fill="none">
-        <path d="M16 22h38a4 4 0 0 1 4 4v22a11 11 0 0 1-11 11H23a11 11 0 0 1-11-11V26a4 4 0 0 1 4-4z" stroke="#FDE293" stroke-width="3"/>
-        <path d="M58 30h8a8 8 0 1 1 0 16h-8" stroke="#FDE293" stroke-width="3"/>
-        <path d="M28 14c2-5 7-5 9 0M42 14c2-5 7-5 9 0" stroke="#FDE293" stroke-width="2.2" stroke-linecap="round"/>
-        <text x="24" y="47" fill="#FDE293" font-size="13" font-family="ui-monospace, Consolas, monospace" font-weight="700">&lt;/&gt;</text>
-      </svg>
-      <svg class="deco deco-globe" viewBox="0 0 72 72" fill="none">
-        <circle cx="36" cy="36" r="24" stroke="#F7F3E9" stroke-width="2.8"/>
-        <ellipse cx="36" cy="36" rx="11" ry="24" stroke="#F7F3E9" stroke-width="2"/>
-        <path d="M12 36h48M17 24h38M17 48h38" stroke="#F7F3E9" stroke-width="2"/>
-      </svg>
-      <svg class="deco deco-people" viewBox="0 0 96 48" fill="none">
-        <circle cx="24" cy="13" r="7" stroke="#F7F3E9" stroke-width="2.5"/>
-        <path d="M10 42c1-12 8-18 14-18s13 6 14 18" stroke="#F7F3E9" stroke-width="2.5"/>
-        <circle cx="48" cy="10" r="8" stroke="#FDE293" stroke-width="2.5"/>
-        <path d="M32 42c2-14 10-20 16-20s14 6 16 20" stroke="#FDE293" stroke-width="2.5"/>
-        <circle cx="72" cy="13" r="7" stroke="#F7F3E9" stroke-width="2.5"/>
-        <path d="M58 42c1-12 8-18 14-18s13 6 14 18" stroke="#F7F3E9" stroke-width="2.5"/>
-      </svg>
-      <svg class="deco deco-wheat" viewBox="0 0 28 48" fill="none">
-        <path d="M14 46V10" stroke="#E8B84A" stroke-width="2.2"/>
-        <path d="M14 14c-7-3-9-8-8-12 5 2 8 6 8 12zM14 14c7-3 9-8 8-12-5 2-8 6-8 12zM14 24c-8-2-10-8-8-12 6 2 8 7 8 12zM14 24c8-2 10-8 8-12-6 2-8 7-8 12zM14 34c-8-2-10-7-8-12 6 3 8 7 8 12zM14 34c8-2 10-7 8-12-6 3-8 7-8 12z" fill="#FDE293" stroke="#E8B84A" stroke-width="1"/>
-      </svg>
-    </div>
-    <div class="section-break" aria-hidden="true" style="--hill-a:#0b3d2e;--hill-b:#2e8b6a;--hill-c:#ffffff">
-      <svg class="section-break-hills" viewBox="0 0 1440 78" preserveAspectRatio="none"><path class="h1" d="M0 42c160 28 300-22 480-4 190 20 300-28 500-8 160 16 280-18 460-6v54H0z"/><path class="h2" d="M0 52c200-18 380 24 620 4 230-20 400 22 820-2v24H0z"/><path class="h3" d="M0 60c180-16 360 18 580 2 240-18 420 16 860-4v20H0z"/></svg>
-      <svg class="section-break-motif" viewBox="0 0 64 48"><path fill="#2e8b6a" d="M40 40c12-16 10-28 2-36 12 6 20 20 12 34-6 3-10 3-14 2zM22 36c-8-10-6-20 0-26-8 4-12 14-8 24 3 2 6 2 8 2z"/></svg>
+      <div class="field-rule" aria-hidden="true"></div>
     </div>
   </section>
 
-  <section class="section section--wheat" id="lieux">
+  <section class="section" id="lieux">
     <div class="container">
-      <h2 class="section-title" data-aos="fade-up">les deux journées</h2>
+      <h2 class="section-title">Les deux <em>journées</em></h2>
       <div class="split-media" data-aos-stagger="50">
         <article class="card day-card" data-aos="fade-up">
           <span class="when">Jour 1 — samedi 12 décembre 2026</span>
@@ -177,15 +150,11 @@
         <a class="btn-outline" href="https://www.google.com/maps/search/?api=1&amp;query=H%C3%B4tel%20Sarakawa%2C%20Lom%C3%A9" target="_blank" rel="noopener noreferrer">Voir Hôtel Sarakawa, Lomé sur la carte</a>
       </div>
     </div>
-    <div class="section-break" aria-hidden="true" style="--hill-a:#ffffff;--hill-b:#2e8b6a;--hill-c:#ffffff">
-      <svg class="section-break-hills" viewBox="0 0 1440 78" preserveAspectRatio="none"><path class="h1" d="M0 38c200-24 340 26 540 8 210-18 340 24 540 4 150-16 240 10 360 6v22H0z"/><path class="h2" d="M0 50c220 16 400-20 640 0 250 20 400-14 800 2v26H0z"/><path class="h3" d="M0 62c200 12 420-16 660 0 220 14 400-10 780-2v18H0z"/></svg>
-      <svg class="section-break-motif" viewBox="0 0 64 48"><path fill="#2e8b6a" d="M18 38c14-18 32-20 40-10-16 2-26 10-40 10z"/></svg>
-    </div>
   </section>
 
-  <section class="section section--cream" id="about">
+  <section class="section" id="about">
     <div class="container">
-      <h2 class="section-title" data-aos="fade-up">à propos</h2>
+      <h2 class="section-title">À <em>propos</em></h2>
       <div class="about-official">
         <p data-aos="fade-up">Rejoignez-nous pour le <strong>DevFest Lomé 2026</strong>, l'événement technologique incontournable au Togo, propulsé par la communauté des Google Developer Groups. Cette année, notre édition se concentre sur un secteur d'avenir crucial pour notre région : <strong>l'Agritech</strong>, tout en explorant les frontières de l'intelligence artificielle, du cloud et des nouvelles technologies.</p>
         <p data-aos="fade-up" data-aos-delay="50">Que vous soyez développeur, étudiant, innovateur, entrepreneur ou passionné de technologie, voici le programme de cette expérience immersive :</p>
@@ -222,178 +191,139 @@
         <span class="chip">Web</span>
         <span class="chip">Workshops</span>
       </div>
-      <div class="mosaic" data-aos-stagger="50">
-        <figure data-aos="fade-up">
-          <img src="assets/images/sierra-leone-manioc.jpg" alt="Culture en Afrique de l'Ouest">
+      <div class="mosaic">
+        <figure>
+          <img src="assets/images/sierra-leone-manioc.jpg" alt="Culture en Afrique de l'Ouest" width="1400" height="932" loading="lazy">
+          <figcaption>Afrique de l'Ouest · Unsplash</figcaption>
         </figure>
-        <figure data-aos="fade-up">
-          <img src="assets/images/drone-champ.jpg" alt="Drone au-dessus d'une canopée">
+        <figure>
+          <img src="assets/images/drone-champ.jpg" alt="Drone au-dessus d'une canopée" width="1400" height="933" loading="lazy">
+          <figcaption>Canopée · Unsplash</figcaption>
         </figure>
-        <figure data-aos="fade-up">
-          <img src="assets/images/mains-recolte.jpg" alt="Récolte à la main">
+        <figure>
+          <img src="assets/images/mains-recolte.jpg" alt="Récolte à la main" width="1400" height="1032" loading="lazy">
+          <figcaption>Récolte · Unsplash</figcaption>
         </figure>
-        <figure data-aos="fade-up">
-          <img src="assets/images/marche-produits.jpg" alt="Marché de produits agricoles">
+        <figure>
+          <img src="assets/images/marche-produits.jpg" alt="Marché de produits agricoles" width="1400" height="933" loading="lazy">
+          <figcaption>Marché · Unsplash</figcaption>
         </figure>
       </div>
     </div>
-    <div class="section-break section-break--flip" aria-hidden="true" style="--hill-a:#ffffff;--hill-b:#2e8b6a;--hill-c:#0b3d2e">
-      <svg class="section-break-hills" viewBox="0 0 1440 78" preserveAspectRatio="none"><path class="h1" d="M0 40c180 22 320-18 500 0 200 20 320-22 520-4 170 16 260-12 420 2v40H0z"/><path class="h2" d="M0 54c240-14 420 18 680 2 260-16 420 14 760 0v22H0z"/><path class="h3" d="M0 64c200-12 440 14 700 0 240-12 400 10 740-2v16H0z"/></svg>
-      <svg class="section-break-motif" viewBox="0 0 64 48"><path fill="#2e8b6a" d="M36 42c14-18 12-32 2-40 14 8 22 24 14 38-6 2-10 3-16 2z"/></svg>
-    </div>
   </section>
 
-  <section class="section section--earth" id="axes">
+  <section class="section section-axes" id="axes">
     <div class="container">
-      <h2 class="section-title" data-aos="fade-up">6 axes thématiques</h2>
-      <p class="lede" data-aos="fade-up">Des tracks pour prototyper, déployer et faire adopter des solutions numériques agricoles — y compris l'inclusion numérique sur le terrain.</p>
-      <div class="grid-3" data-aos-stagger="50">
+      <h2 class="section-title">6 axes <em>thématiques</em></h2>
+      <p class="lede">Des tracks pour prototyper, déployer et faire adopter des solutions numériques agricoles — y compris l'inclusion numérique sur le terrain.</p>
+    </div>
+    <div class="axes-band">
+    <div class="container">
+      <div class="grid-3">
         <article class="card theme-card" data-aos="fade-up">
-          <img class="card-photo" src="assets/images/axe-ia.jpg" alt="Drone au-dessus d'une canopée" width="640" height="336">
+          <img class="card-photo" src="assets/images/axe-ia.jpg" alt="Drone au-dessus d'une canopée" width="1200" height="800" loading="lazy">
           <h3>IA agricole</h3>
           <p>Gemini, Gemma et modèles au service du diagnostic, du conseil et de la décision agricole.</p>
         </article>
         <article class="card theme-card" data-aos="fade-up">
-          <img class="card-photo" src="assets/images/axe-proto.jpg" alt="Ordinateur portable et prototypage" width="640" height="336">
+          <img class="card-photo" src="assets/images/axe-proto.jpg" alt="Ordinateur portable et prototypage" width="1200" height="799" loading="lazy">
           <h3>Prototypage rapide</h3>
           <p>AI Studio, Firebase et ML Kit pour passer d'une idée à une démo utilisable en quelques heures.</p>
         </article>
         <article class="card theme-card" data-aos="fade-up">
-          <img class="card-photo" src="assets/images/axe-cloud.jpg" alt="Cultures vues du ciel" width="640" height="336">
+          <img class="card-photo" src="assets/images/axe-cloud.jpg" alt="Cultures vues du ciel" width="1200" height="881" loading="lazy">
           <h3>Cloud et données</h3>
           <p>Google Cloud, pipelines et données de terrain pour des services fiables à l'échelle.</p>
         </article>
         <article class="card theme-card" data-aos="fade-up">
-          <img class="card-photo" src="assets/images/axe-mobile.jpg" alt="Téléphone en contexte terrain" width="640" height="336">
+          <img class="card-photo" src="assets/images/axe-mobile.jpg" alt="Téléphone en contexte terrain" width="1200" height="800" loading="lazy">
           <h3>Mobile et Android rural</h3>
           <p>Android, Flutter et usages hors ligne — concevoir pour les réseaux instables et l'inclusion numérique.</p>
         </article>
         <article class="card theme-card" data-aos="fade-up">
-          <img class="card-photo" src="assets/images/axe-fintech.jpg" alt="Paiement mobile" width="640" height="336">
+          <img class="card-photo" src="assets/images/axe-fintech.jpg" alt="Paiement mobile" width="1200" height="801" loading="lazy">
           <h3>Fintech agricole</h3>
           <p>Paiements, crédit et services financiers adaptés aux chaînes de valeur agricoles.</p>
         </article>
         <article class="card theme-card" data-aos="fade-up">
-          <img class="card-photo" src="assets/images/axe-trace.jpg" alt="Caisses de produits agricoles" width="640" height="336">
+          <img class="card-photo" src="assets/images/axe-trace.jpg" alt="Caisses de produits agricoles" width="1200" height="800" loading="lazy">
           <h3>Traçabilité</h3>
           <p>Chaîne d'approvisionnement, provenance et confiance — du producteur au marché.</p>
         </article>
       </div>
     </div>
-    <div class="section-break" aria-hidden="true" style="--hill-a:#0b3d2e;--hill-b:#2e8b6a;--hill-c:#1b6b45">
-      <svg class="section-break-hills" viewBox="0 0 1440 78" preserveAspectRatio="none"><path class="h1" d="M0 44c170-20 340 20 530 4 200-16 340 18 540 2 160-12 250 8 370 4v24H0z"/><path class="h2" d="M0 56c210 12 390-16 640 2 240 16 400-12 800 0v20H0z"/><path class="h3" d="M0 66c190-10 430 12 690 0 230-10 390 8 750-2v14H0z"/></svg>
-      <svg class="section-break-motif" viewBox="0 0 64 48"><path fill="#6bbf7a" d="M44 38c-16-4-26-14-28-28 18 8 30 20 28 28z"/></svg>
     </div>
   </section>
 
-  <section class="section section--photo" id="challenge">
-    <img class="section-photo-bg" src="assets/images/riziere.jpg" alt="">
-    <div class="section-photo-veil" aria-hidden="true"></div>
-    <div class="container">
-      <h2 class="section-title" data-aos="fade-up">Challenge Agritech</h2>
-      <p class="lede" data-aos="fade-up">Une compétition ouverte aux étudiants, développeurs et entrepreneurs. Objectif : des solutions numériques pour l'agriculture locale. La finale se joue en pitch le Jour 1, à l'Hôtel Sarakawa, Lomé.</p>
-      <a class="btn-outline" href="programme/" data-aos="fade-up" data-aos-delay="50">Voir le créneau des pitchs</a>
-    </div>
-    <div class="section-break section-break--flip" aria-hidden="true" style="--hill-a:#0b3d2e;--hill-b:#2e8b6a;--hill-c:#ffffff">
-      <svg class="section-break-hills" viewBox="0 0 1440 78" preserveAspectRatio="none"><path class="h1" d="M0 40c190 24 330-20 520-2 200 18 330-20 530-2 160 14 250-10 390 4v38H0z"/><path class="h2" d="M0 54c230-16 410 18 670 2 250-16 410 12 770 0v24H0z"/><path class="h3" d="M0 64c210-10 450 12 710 0 230-10 400 8 730-2v16H0z"/></svg>
-      <svg class="section-break-motif" viewBox="0 0 64 48"><path fill="#2e8b6a" d="M20 40c16-20 14-34 4-40 14 6 22 22 14 38-6 2-12 3-18 2z"/></svg>
+  <section class="section" id="challenge">
+    <div class="container challenge">
+      <div>
+        <h2 class="section-title">Challenge <em>Agritech</em></h2>
+        <p class="lede">Une compétition ouverte aux étudiants, développeurs et entrepreneurs. Objectif : des solutions numériques pour l'agriculture locale. La finale se joue en pitch le Jour 1, à l'Hôtel Sarakawa, Lomé.</p>
+        <a class="btn-outline" href="programme/">Voir le créneau des pitchs</a>
+      </div>
+      <figure class="challenge-figure">
+        <img src="assets/images/riziere.jpg" alt="Rizière" width="1600" height="1067" loading="lazy">
+        <figcaption>Rizière · Unsplash</figcaption>
+      </figure>
     </div>
   </section>
 
-  <section class="section section--cream" id="intervenants">
+  <section class="section" id="intervenants">
     <div class="container">
-      <h2 class="section-title" data-aos="fade-up">nos intervenants</h2>
-      <div class="coming-soon" data-aos="fade-up">
-        <img class="coming-soon-illu" src="assets/illustrations/illu-coming-speakers.svg" alt="" width="360" height="180">
+      <h2 class="section-title">Nos <em>intervenants</em></h2>
+      <div class="coming-soon">
+        <svg class="leaf-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M32 52C32 52 16 40 16 27c0-10 7-15 16-15s16 5 16 15c0 13-16 25-16 25z" stroke="currentColor" stroke-width="1.4"/><path d="M32 44c1-10 6-18 14-22" stroke="currentColor" stroke-width="1.4"/></svg>
         <p class="coming-soon-badge">Coming soon</p>
         <h3>Bientôt disponible</h3>
         <p>Aucun speaker n'est encore annoncé publiquement. Les titres exacts et les intervenants seront publiés à partir de mi-novembre 2026.</p>
         <a class="btn-outline" href="intervenants/">Voir la page intervenants</a>
       </div>
     </div>
-    <div class="section-break" aria-hidden="true" style="--hill-a:#ffffff;--hill-b:#6bbf7a;--hill-c:#e8f2ea">
-      <svg class="section-break-hills" viewBox="0 0 1440 78" preserveAspectRatio="none"><path class="h1" d="M0 42c210-18 360 20 560 4 210-16 350 18 560 2 140-12 220 8 320 4v26H0z"/><path class="h2" d="M0 54c200 14 380-16 620 2 250 18 400-12 820 0v24H0z"/><path class="h3" d="M0 64c180 10 400-12 640 0 230 12 400-8 800-2v16H0z"/></svg>
-      <svg class="section-break-motif" viewBox="0 0 64 48"><path fill="#2e8b6a" d="M38 40c12-16 10-28 2-36 12 6 20 20 12 34-5 3-9 3-14 2z"/></svg>
-    </div>
   </section>
 
-  <section class="section section--sage" id="goodies">
+  <section class="section" id="goodies">
     <div class="container">
-      <h2 class="section-title" data-aos="fade-up">Précommande des goodies</h2>
+      <h2 class="section-title">Précommande des <em>goodies</em></h2>
       <p class="lede" data-aos="fade-up">T-shirt, gourde, tasse et quelques autres pièces aux couleurs du DevFest. Les prix et la disponibilité seront annoncés : en attendant, chaque article est indiqué « Prix à venir ». La précommande se fait par téléphone, WhatsApp ou e-mail — rien n'est débité sur ce site.</p>
       <div class="goody-grid" data-aos-stagger="50">
         <article class="card goody-card" data-aos="fade-up">
-          <div class="goody-art" aria-hidden="true">
-            <svg viewBox="0 0 96 96" fill="none">
-              <path d="M38 28l-14 8 5 8 9-4v30h20V40l9 4 5-8-14-8-4-6h-6c0 5-3 8-6 8s-6-3-6-8h-6l-4 6z" fill="#F7F3E9" stroke="#1B6B45" stroke-width="2.4" stroke-linejoin="round"/>
-              <path d="M44 58h8" stroke="#E8B84A" stroke-width="2.4" stroke-linecap="round"/>
-            </svg>
-          </div>
+          <div class="goody-art" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M18 14l-7 3 2.5 5 4.5-2v16h12V20l4.5 2 2.5-5-7-3-1.5-3h-3c0 2-1.2 3.2-2.5 3.2S20 13 20 11h-3L18 14z"/></svg></div>
           <h3>T-shirt</h3>
           <p>Le t-shirt de l'édition, en plusieurs tailles.</p>
           <p class="goody-price">Prix à venir</p>
           <button class="btn-outline" type="button" data-goody-pick="T-shirt">Choisir</button>
         </article>
         <article class="card goody-card" data-aos="fade-up">
-          <div class="goody-art" aria-hidden="true">
-            <svg viewBox="0 0 96 96" fill="none">
-              <path d="M36 22h24l4 12v34a10 10 0 0 1-10 10H42a10 10 0 0 1-10-10V34l4-12z" fill="#E8F2EA" stroke="#1B6B45" stroke-width="2.4" stroke-linejoin="round"/>
-              <path d="M40 22c2-6 14-6 16 0" stroke="#C4783A" stroke-width="2.4" stroke-linecap="round"/>
-              <path d="M42 46h12" stroke="#E8B84A" stroke-width="2.4" stroke-linecap="round"/>
-            </svg>
-          </div>
+          <div class="goody-art" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12h8l2 6v16a6 6 0 0 1-6 6h0a6 6 0 0 1-6-6V18l2-6z"/><path d="M22 12c.6-3 5.4-3 6 0"/><path d="M20 24h8"/></svg></div>
           <h3>Gourde</h3>
           <p>Pour garder de l'eau à portée de main pendant les deux jours.</p>
           <p class="goody-price">Prix à venir</p>
           <button class="btn-outline" type="button" data-goody-pick="Gourde">Choisir</button>
         </article>
         <article class="card goody-card" data-aos="fade-up">
-          <div class="goody-art" aria-hidden="true">
-            <svg viewBox="0 0 96 96" fill="none">
-              <path d="M28 36h32a4 4 0 0 1 4 4v16a14 14 0 0 1-14 14H38a14 14 0 0 1-14-14V40a4 4 0 0 1 4-4z" fill="#F7F3E9" stroke="#1B6B45" stroke-width="2.4"/>
-              <path d="M64 44h8a7 7 0 0 1 0 14h-8" stroke="#1B6B45" stroke-width="2.4"/>
-              <path d="M38 28c2-5 6-5 8 0M50 28c2-5 6-5 8 0" stroke="#C4783A" stroke-width="2.2" stroke-linecap="round"/>
-            </svg>
-          </div>
+          <div class="goody-art" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M14 18h16v10a7 7 0 0 1-7 7h-2a7 7 0 0 1-7-7V18z"/><path d="M30 21h4a4 4 0 0 1 0 8h-4"/><path d="M18 14c.7-2 2.2-2 3 0M24 14c.7-2 2.2-2 3 0"/></svg></div>
           <h3>Tasse</h3>
           <p>Pour le café des pauses et le thé du matin.</p>
           <p class="goody-price">Prix à venir</p>
           <button class="btn-outline" type="button" data-goody-pick="Tasse">Choisir</button>
         </article>
         <article class="card goody-card" data-aos="fade-up">
-          <div class="goody-art" aria-hidden="true">
-            <svg viewBox="0 0 96 96" fill="none">
-              <path d="M26 32h44l-4 40H30L26 32z" fill="#E8B84A" stroke="#1B6B45" stroke-width="2.4" stroke-linejoin="round"/>
-              <path d="M34 32c0-8 6-12 14-12s14 4 14 12" stroke="#C4783A" stroke-width="2.4"/>
-              <path d="M30 44h36" stroke="#F7F3E9" stroke-width="2.4"/>
-            </svg>
-          </div>
+          <div class="goody-art" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M15 18h18l-1.5 18h-15L15 18z"/><path d="M19 18c0-3.2 2.2-5 5-5s5 1.8 5 5"/><path d="M18 24h12"/></svg></div>
           <h3>Tote bag</h3>
           <p>Un sac en toile pour les documents, le badge et le marché.</p>
           <p class="goody-price">Prix à venir</p>
           <button class="btn-outline" type="button" data-goody-pick="Tote bag">Choisir</button>
         </article>
         <article class="card goody-card" data-aos="fade-up">
-          <div class="goody-art" aria-hidden="true">
-            <svg viewBox="0 0 96 96" fill="none">
-              <rect x="24" y="28" width="48" height="40" rx="6" fill="#F7F3E9" stroke="#1B6B45" stroke-width="2.4"/>
-              <circle cx="40" cy="44" r="6" fill="#E8B84A" stroke="#C4783A" stroke-width="1.6"/>
-              <path d="M52 40h12M52 48h12M36 58h24" stroke="#2E8B6A" stroke-width="2.2" stroke-linecap="round"/>
-            </svg>
-          </div>
+          <div class="goody-art" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><rect x="13" y="14" width="22" height="20" rx="3"/><circle cx="20" cy="22" r="2.4"/><path d="M26 20h6M26 25h6M17 30h14"/></svg></div>
           <h3>Stickers</h3>
           <p>Une planche de stickers DevFest Lomé 2026.</p>
           <p class="goody-price">Prix à venir</p>
           <button class="btn-outline" type="button" data-goody-pick="Stickers">Choisir</button>
         </article>
         <article class="card goody-card" data-aos="fade-up">
-          <div class="goody-art" aria-hidden="true">
-            <svg viewBox="0 0 96 96" fill="none">
-              <path d="M22 46c6-16 46-16 52 0v8H22v-8z" fill="#1B6B45" stroke="#0B3D2E" stroke-width="2.2" stroke-linejoin="round"/>
-              <path d="M30 54h36v8c0 6-8 10-18 10s-18-4-18-10v-8z" fill="#F7F3E9" stroke="#1B6B45" stroke-width="2.2"/>
-              <path d="M40 46c2-8 14-8 16 0" stroke="#E8B84A" stroke-width="2.2" stroke-linecap="round"/>
-            </svg>
-          </div>
+          <div class="goody-art" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M10 26c3-8 25-8 28 0"/><path d="M14 26h20v4c0 3-4.5 6-10 6s-10-3-10-6v-4z"/><path d="M20 26c.6-3 7.4-3 8 0"/></svg></div>
           <h3>Casquette</h3>
           <p>Pour le soleil de Lomé, visière souple.</p>
           <p class="goody-price">Prix à venir</p>
@@ -431,12 +361,9 @@
         <p class="goody-note">Téléphone et WhatsApp : <a href="tel:+22899181626">+228 99 18 16 26</a> · E-mail : <a href="mailto:info@gdglome.org">info@gdglome.org</a>. Sans article ajouté à la liste, le message reprend l'article, la taille et la quantité affichés ci-dessus.</p>
       </form>
     </div>
-    <div class="section-break section-break--flip" aria-hidden="true" style="--hill-a:#e8f2ea;--hill-b:#2e8b6a;--hill-c:#0b3d2e">
-      <svg class="section-break-hills" viewBox="0 0 1440 78" preserveAspectRatio="none"><path class="h1" d="M0 40c180 22 320-18 500 0 200 20 320-22 520-4 170 16 260-12 420 2v40H0z"/><path class="h2" d="M0 54c240-14 420 18 680 2 260-16 420 14 760 0v22H0z"/><path class="h3" d="M0 64c200-12 440 14 700 0 240-12 400 10 740-2v16H0z"/></svg>
-      <svg class="section-break-motif" viewBox="0 0 64 48"><path fill="#2e8b6a" d="M36 42c14-18 12-32 2-40 14 8 22 24 14 38-6 2-10 3-16 2z"/></svg>
-    </div>
   </section>
 
+  </main>
   <footer class="site-footer">
     <div class="footer-inner container" data-aos-stagger="50">
       <a class="footer-logo" href="./" data-aos="fade-up"><img src="assets/logo-2026.png" alt="DevFest Lomé 2026"></a>
@@ -468,7 +395,6 @@
       </div>
     </div>
   </footer>
-  <script src="https://unpkg.com/aos@2.3.4/dist/aos.js"></script>
   <script src="assets/js/site.js"></script>
 </body>
 </html>
