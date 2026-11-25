@@ -6,26 +6,296 @@
   var body = document.body;
   var toggle = document.querySelector("[data-nav-toggle]");
   var nav = document.querySelector("[data-nav]");
+  var overlay = document.querySelector("[data-nav-overlay]");
+  var drawerQuery = window.matchMedia("(max-width: 767px)");
+  var lockedScrollY = 0;
+  var navReturnFocus = null;
 
-  function setNav(open) {
+  function isDrawer() {
+    return drawerQuery.matches;
+  }
+
+  function focusableIn(root) {
+    var sel = "a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled])";
+    return Array.prototype.filter.call(root.querySelectorAll(sel), function (el) {
+      if (el.closest("[inert]")) return false;
+      return el.getClientRects().length > 0;
+    });
+  }
+
+  function lockPageScroll(lock) {
+    if (lock) {
+      lockedScrollY = window.scrollY || window.pageYOffset || 0;
+      body.style.position = "fixed";
+      body.style.top = "-" + lockedScrollY + "px";
+      body.style.left = "0";
+      body.style.right = "0";
+      body.style.width = "100%";
+      return;
+    }
+    body.style.position = "";
+    body.style.top = "";
+    body.style.left = "";
+    body.style.right = "";
+    body.style.width = "";
+    window.scrollTo(0, lockedScrollY);
+  }
+
+  function setNav(open, restoreFocus) {
     if (!nav || !toggle) return;
+    if (open && !isDrawer()) open = false;
+    if (restoreFocus === undefined) restoreFocus = true;
+    var wasOpen = body.classList.contains("nav-open");
+    if (open && !wasOpen) navReturnFocus = document.activeElement;
     body.classList.toggle("nav-open", open);
     nav.classList.toggle("open", open);
     toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    var toggleLabel = toggle.querySelector(".sr-only");
+    if (toggleLabel) toggleLabel.textContent = open ? "Fermer le menu" : "Ouvrir le menu";
+    if (isDrawer()) {
+      if (open) {
+        nav.removeAttribute("inert");
+        nav.setAttribute("role", "dialog");
+        nav.setAttribute("aria-modal", "true");
+        nav.setAttribute("aria-label", "Menu");
+        nav.setAttribute("aria-hidden", "false");
+      } else {
+        nav.setAttribute("inert", "");
+        nav.removeAttribute("role");
+        nav.removeAttribute("aria-modal");
+        nav.setAttribute("aria-label", "Navigation principale");
+        nav.setAttribute("aria-hidden", "true");
+      }
+    } else {
+      nav.removeAttribute("inert");
+      nav.removeAttribute("role");
+      nav.removeAttribute("aria-modal");
+      nav.removeAttribute("aria-hidden");
+      nav.setAttribute("aria-label", "Navigation principale");
+    }
+    if (open !== wasOpen) lockPageScroll(open);
+    if (open) {
+      var closeBtn = nav.querySelector("[data-nav-close]");
+      window.requestAnimationFrame(function () {
+        if (closeBtn && body.classList.contains("nav-open")) closeBtn.focus();
+      });
+    } else if (restoreFocus && wasOpen && navReturnFocus && typeof navReturnFocus.focus === "function") {
+      var back = navReturnFocus;
+      navReturnFocus = null;
+      back.focus();
+    } else {
+      navReturnFocus = null;
+    }
   }
 
   if (toggle && nav) {
-    toggle.addEventListener("click", function () {
-      setNav(!nav.classList.contains("open"));
+    if (isDrawer()) {
+      nav.setAttribute("inert", "");
+      nav.setAttribute("aria-hidden", "true");
+    }
+    nav.setAttribute("aria-label", "Navigation principale");
+    toggle.addEventListener("mousedown", function (event) {
+      event.preventDefault();
     });
+    toggle.addEventListener("click", function () {
+      setNav(!body.classList.contains("nav-open"));
+    });
+    var closeBtn = nav.querySelector("[data-nav-close]");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", function () {
+        setNav(false);
+      });
+    }
+    if (overlay) {
+      overlay.setAttribute("aria-hidden", "true");
+      overlay.addEventListener("click", function () {
+        setNav(false);
+      });
+    }
     nav.querySelectorAll("a").forEach(function (link) {
-      link.addEventListener("click", function () {
+      link.addEventListener("click", function (event) {
+        var href = link.getAttribute("href") || "";
+        var hashAt = href.indexOf("#");
+        var samePage = false;
+        try {
+          var url = new URL(link.href, window.location.href);
+          samePage = url.origin === window.location.origin && url.pathname === window.location.pathname;
+        } catch (err) {
+          samePage = false;
+        }
+        if (samePage && hashAt >= 0) {
+          var id = decodeURIComponent(href.slice(hashAt + 1));
+          var target = id ? document.getElementById(id) : null;
+          if (target) {
+            event.preventDefault();
+            setNav(false, false);
+            if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+            target.focus({ preventScroll: true });
+            var y = target.getBoundingClientRect().top + window.pageYOffset - 96;
+            window.scrollTo({ top: Math.max(0, y), behavior: prefersReducedMotion() ? "auto" : "smooth" });
+            if (history.pushState) history.pushState(null, "", "#" + id);
+            return;
+          }
+        }
         setNav(false);
       });
     });
     document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape") setNav(false);
+      if (!body.classList.contains("nav-open")) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setNav(false);
+        return;
+      }
+      if (event.key !== "Tab" || !isDrawer()) return;
+      var items = focusableIn(nav);
+      if (!items.length) return;
+      var first = items[0];
+      var last = items[items.length - 1];
+      var active = document.activeElement;
+      if (event.shiftKey && (active === first || !nav.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (!nav.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
     });
+    var onDrawerChange = function () {
+      if (!isDrawer()) setNav(false);
+      else if (!body.classList.contains("nav-open")) {
+        nav.setAttribute("inert", "");
+        nav.setAttribute("aria-hidden", "true");
+      }
+    };
+    if (drawerQuery.addEventListener) drawerQuery.addEventListener("change", onDrawerChange);
+    else if (drawerQuery.addListener) drawerQuery.addListener(onDrawerChange);
+  }
+
+  var GOODY_SIZES = {
+    "T-shirt": ["XS", "S", "M", "L", "XL", "XXL"],
+    "Gourde": [],
+    "Tasse": [],
+    "Tote bag": [],
+    "Stickers": [],
+    "Casquette": []
+  };
+
+  var goodyForm = document.querySelector("[data-goody-form]");
+  if (goodyForm) {
+    var itemField = goodyForm.querySelector("[data-goody-item]");
+    var sizeField = goodyForm.querySelector("[data-goody-size]");
+    var sizeLabel = goodyForm.querySelector("[data-goody-size-label]");
+    var qtyField = goodyForm.querySelector("[data-goody-qty]");
+    var linesEl = goodyForm.querySelector("[data-goody-lines]");
+    var waLink = goodyForm.querySelector("[data-goody-wa]");
+    var mailLink = goodyForm.querySelector("[data-goody-mail]");
+    var goodyLines = [];
+
+    function syncSizes() {
+      var sizes = GOODY_SIZES[itemField.value] || [];
+      sizeField.innerHTML = "";
+      if (!sizes.length) {
+        sizeLabel.classList.add("is-hidden");
+        sizeField.disabled = true;
+        return;
+      }
+      sizeLabel.classList.remove("is-hidden");
+      sizeField.disabled = false;
+      sizes.forEach(function (size) {
+        var option = document.createElement("option");
+        option.value = size;
+        option.textContent = size;
+        if (size === "M") option.selected = true;
+        sizeField.appendChild(option);
+      });
+    }
+
+    function currentLine() {
+      var qty = parseInt(qtyField.value, 10);
+      if (!qty || qty < 1) qty = 1;
+      if (qty > 20) qty = 20;
+      qtyField.value = String(qty);
+      return {
+        item: itemField.value,
+        size: sizeField.disabled ? "" : sizeField.value,
+        qty: qty
+      };
+    }
+
+    function lineLabel(line) {
+      var text = line.item;
+      if (line.size) text += ", taille " + line.size;
+      text += ", quantité " + line.qty;
+      return text;
+    }
+
+    function messageFrom(lines) {
+      if (!lines.length) {
+        return "Bonjour, je souhaite précommander des goodies pour le DevFest Lomé 2026. Merci de me confirmer les prix et la disponibilité.";
+      }
+      var text = "Bonjour,\n\nJe souhaite précommander les goodies suivants pour le DevFest Lomé 2026 :\n";
+      lines.forEach(function (line) {
+        text += "- " + lineLabel(line) + "\n";
+      });
+      text += "\nLes prix et la disponibilité seront confirmés avec vous.\nMerci.";
+      return text;
+    }
+
+    function paintLines() {
+      linesEl.innerHTML = "";
+      goodyLines.forEach(function (line, index) {
+        var li = document.createElement("li");
+        var span = document.createElement("span");
+        span.textContent = lineLabel(line);
+        var remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "goody-remove";
+        remove.textContent = "Retirer";
+        remove.setAttribute("aria-label", "Retirer " + lineLabel(line));
+        remove.addEventListener("click", function () {
+          goodyLines.splice(index, 1);
+          paintLines();
+        });
+        li.appendChild(span);
+        li.appendChild(remove);
+        linesEl.appendChild(li);
+      });
+      var lines = goodyLines.length ? goodyLines.slice() : [currentLine()];
+      var message = messageFrom(lines);
+      var subject = "Précommande goodies — DevFest Lomé 2026";
+      waLink.href = "https://wa.me/22899181626?text=" + encodeURIComponent(message);
+      mailLink.href = "mailto:info@gdglome.org?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(message);
+    }
+
+    itemField.addEventListener("change", function () {
+      syncSizes();
+      paintLines();
+    });
+    sizeField.addEventListener("change", paintLines);
+    qtyField.addEventListener("input", paintLines);
+    goodyForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+    });
+    goodyForm.querySelector("[data-goody-add]").addEventListener("click", function () {
+      goodyLines.push(currentLine());
+      paintLines();
+    });
+    document.querySelectorAll("[data-goody-pick]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        itemField.value = button.getAttribute("data-goody-pick");
+        syncSizes();
+        paintLines();
+        goodyForm.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+        if (!sizeField.disabled) sizeField.focus();
+        else qtyField.focus();
+      });
+    });
+    syncSizes();
+    paintLines();
   }
 
   var edition = document.querySelector("[data-edition]");
