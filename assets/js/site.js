@@ -38,7 +38,8 @@
     body.style.left = "";
     body.style.right = "";
     body.style.width = "";
-    window.scrollTo(0, lockedScrollY);
+    // html { scroll-behavior: smooth } animerait ce retour depuis le haut.
+    window.scrollTo({ top: lockedScrollY, left: 0, behavior: "instant" });
   }
 
   function setNav(open, restoreFocus) {
@@ -218,12 +219,15 @@
       var qty = parseInt(qtyField.value, 10);
       if (!qty || qty < 1) qty = 1;
       if (qty > 20) qty = 20;
-      qtyField.value = String(qty);
       return {
         item: itemField.value,
         size: sizeField.disabled ? "" : sizeField.value,
         qty: qty
       };
+    }
+
+    function commitQty() {
+      qtyField.value = String(currentLine().qty);
     }
 
     function lineLabel(line) {
@@ -277,10 +281,12 @@
     });
     sizeField.addEventListener("change", paintLines);
     qtyField.addEventListener("input", paintLines);
+    qtyField.addEventListener("change", commitQty);
     goodyForm.addEventListener("submit", function (event) {
       event.preventDefault();
     });
     goodyForm.querySelector("[data-goody-add]").addEventListener("click", function () {
+      commitQty();
       goodyLines.push(currentLine());
       paintLines();
     });
