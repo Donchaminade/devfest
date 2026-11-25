@@ -38,7 +38,11 @@
     body.style.left = "";
     body.style.right = "";
     body.style.width = "";
+    var root = document.documentElement;
+    var previousScroll = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
     window.scrollTo(0, lockedScrollY);
+    root.style.scrollBehavior = previousScroll;
   }
 
   function setNav(open, restoreFocus) {
@@ -214,11 +218,11 @@
       });
     }
 
-    function currentLine() {
+    function currentLine(commitQty) {
       var qty = parseInt(qtyField.value, 10);
       if (!qty || qty < 1) qty = 1;
       if (qty > 20) qty = 20;
-      qtyField.value = String(qty);
+      if (commitQty) qtyField.value = String(qty);
       return {
         item: itemField.value,
         size: sizeField.disabled ? "" : sizeField.value,
@@ -277,11 +281,15 @@
     });
     sizeField.addEventListener("change", paintLines);
     qtyField.addEventListener("input", paintLines);
+    qtyField.addEventListener("change", function () {
+      currentLine(true);
+      paintLines();
+    });
     goodyForm.addEventListener("submit", function (event) {
       event.preventDefault();
     });
     goodyForm.querySelector("[data-goody-add]").addEventListener("click", function () {
-      goodyLines.push(currentLine());
+      goodyLines.push(currentLine(true));
       paintLines();
     });
     document.querySelectorAll("[data-goody-pick]").forEach(function (button) {
