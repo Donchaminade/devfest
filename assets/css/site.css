@@ -1214,6 +1214,35 @@ body.nav-open .nav-toggle-bars span:nth-child(3) {
   color: var(--rice);
 }
 
+.day-card-media {
+  margin: 0 0 1rem;
+}
+
+.day-card-photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: center;
+  border-radius: 10px;
+  border: 1px solid rgba(11, 61, 46, 0.08);
+  background: var(--sage);
+}
+
+.photo-credit {
+  margin-top: 0.4rem;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.photo-credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .venue-block {
   margin-top: 2.5rem;
 }

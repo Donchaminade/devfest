@@ -13,3 +13,10 @@ Photos Unsplash (licence Unsplash) :
 - axe-trace.jpg — plants / culture
 
 Illustrations SVG originales 2026 (hero-card placeholder, coming soon, séparateurs collines).
+
+Photos des lieux (Wikimedia Commons) :
+
+- lieu-hotel-sarakawa.webp — façade de l'Hôtel SARAKAWA, boulevard du Mono, Lomé.
+  Auteur : Baname LARE. Licence : CC BY 4.0.
+  Source : https://commons.wikimedia.org/wiki/File:H%C3%B4tel_de_Sarakawa.jpg
+  Modification : recadrée au format 16:10 et convertie en WebP.
