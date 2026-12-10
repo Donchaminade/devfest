@@ -6,7 +6,7 @@
  * est fixé par cette page. Un visiteur peut le modifier dans son navigateur :
  * avant de valider un billet à l'accueil, vérifier dans Boussole (tableau de
  * bord Passerelle) que la transaction est « réussie » et que son montant
- * correspond au billet (500 F jour 1, 5 000 F jour 2).
+ * correspond au billet (100 F jour 1, 4 900 F jour 2).
  */
 (function () {
   "use strict";
@@ -24,14 +24,14 @@
     "jour-1": {
       code: "J1",
       label: "Confirmation de présence — Jour 1",
-      amount: 500,
+      amount: 100,
       days: ["jour-1"],
       description: "DevFest Lomé 2026 · Confirmation de présence Jour 1 (12 déc.)"
     },
     "jour-2": {
       code: "J2",
       label: "Réservation — Jour 2 (Jour 1 inclus)",
-      amount: 5000,
+      amount: 4900,
       days: ["jour-1", "jour-2"],
       description: "DevFest Lomé 2026 · Réservation Jour 2 (13 déc.), Jour 1 inclus"
     }
