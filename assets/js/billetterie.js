@@ -18,7 +18,7 @@
   //   pk_live_… : paiements réels, après avoir ajouté
   //               https://devfest.gdglome.org dans « Domaines autorisés ».
   // ---------------------------------------------------------------------
-  var PASSERELLE_KEY = "pk_test_A6pAXezHUqXcRHyOWHaFYdrX";
+  var PASSERELLE_KEY = "pk_live_HBEglow4kbp3fjsZ4Bjc70Le";
 
   var TICKETS = {
     "jour-1": {
