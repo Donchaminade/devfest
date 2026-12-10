@@ -15,4 +15,7 @@ AddCharset UTF-8 .html .css .js .svg
 
   RewriteRule ^programme/?$ programme/index.html [L]
   RewriteRule ^intervenants/?$ intervenants/index.html [L]
+  RewriteRule ^billetterie/?$ billetterie/index.html [L]
+  RewriteRule ^billetterie/jour-1/?$ billetterie/jour-1/index.html [L]
+  RewriteRule ^billetterie/jour-2/?$ billetterie/jour-2/index.html [L]
 </IfModule>
