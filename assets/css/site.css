@@ -1800,3 +1800,278 @@ html.js [data-reveal].is-visible {
     animation: none !important;
   }
 }
+
+/* Billetterie (paiement par le widget Passerelle) */
+.ticket-page {
+  padding-bottom: 5rem;
+}
+
+.ticket-offers {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1.5rem;
+}
+
+@media (min-width: 768px) {
+  .ticket-offers {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.ticket-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.ticket-offer .when {
+  font-weight: 700;
+  color: var(--ochre);
+}
+
+.ticket-price {
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--rice);
+  line-height: 1.1;
+}
+
+.ticket-price small {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ticket-includes {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.ticket-includes li {
+  position: relative;
+  padding-left: 1.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.ticket-includes li::before {
+  content: "";
+  position: absolute;
+  left: 0.2rem;
+  top: 0.5rem;
+  width: 0.6rem;
+  height: 0.35rem;
+  border-left: 2px solid var(--emerald);
+  border-bottom: 2px solid var(--emerald);
+  transform: rotate(-45deg);
+}
+
+.ticket-offer .btn-solid,
+.ticket-offer .btn-outline {
+  margin-top: auto;
+  text-align: center;
+}
+
+.ticket-steps {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1.5rem;
+}
+
+@media (min-width: 984px) {
+  .ticket-steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.ticket-step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--wheat);
+  color: var(--soil);
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.ticket-callout {
+  border-left: 4px solid var(--wheat);
+  background: var(--wheat-soft);
+  border-radius: var(--radius-sm);
+  padding: 0.9rem 1rem;
+  margin: 0.75rem 0 1rem;
+  color: var(--soil);
+}
+
+.ticket-callout a {
+  color: var(--rice);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ticket-form .goody-fields {
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 768px) {
+  .ticket-form .goody-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .ticket-form .goody-fields .is-wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.ticket-check {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  margin: 0.25rem 0 1rem;
+  font-weight: 600;
+  color: var(--foliage);
+}
+
+.ticket-check input {
+  margin-top: 0.3rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--rice);
+}
+
+.ticket-form button[type="submit"] {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.ticket-form button[type="submit"]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ticket-status {
+  margin-top: 1rem;
+  padding: 0.8rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--sky-pale);
+  color: var(--foliage);
+  font-weight: 600;
+}
+
+.ticket-status.is-success {
+  background: var(--sage);
+  color: var(--rice);
+}
+
+.ticket-status.is-error {
+  background: #fdecea;
+  color: #8a1c12;
+}
+
+.ticket-fineprint {
+  margin-top: 1rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.ticket-result,
+.saved-tickets {
+  margin-top: 2rem;
+}
+
+.ticket-pass-grid {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1rem;
+}
+
+@media (min-width: 768px) {
+  .ticket-pass-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.ticket-pass {
+  border-top: 6px solid var(--rice);
+}
+
+.ticket-pass-badge {
+  display: inline-block;
+  background: var(--sage);
+  color: var(--rice);
+  border-radius: var(--radius-pill);
+  font-weight: 700;
+  padding: 4px 12px;
+  margin-bottom: 0.5rem;
+}
+
+.ticket-pass-lines {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0.75rem 0;
+}
+
+.ticket-pass-lines dt {
+  color: var(--muted);
+}
+
+.ticket-pass-lines dd {
+  margin: 0;
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.ticket-pass-note {
+  font-size: 0.95rem;
+}
+
+.ticket-result-actions {
+  margin-top: 1rem;
+}
+
+.day-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+@media print {
+  .site-header,
+  .page-banner,
+  .site-footer,
+  .ticket-form,
+  .ticket-result-actions,
+  .page-intro,
+  .ticket-steps {
+    display: none !important;
+  }
+}
+
+.btn-solid--wheat {
+  background: var(--wheat);
+  color: var(--soil);
+}
+
+.btn-solid--wheat:hover,
+.btn-solid--wheat:focus-visible {
+  background: var(--google-yellow);
+  color: var(--soil);
+}
+
+.hero-note a {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.day-card .ticket-fineprint a {
+  color: var(--rice);
+  font-weight: 700;
+  text-decoration: underline;
+}
