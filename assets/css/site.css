@@ -2075,3 +2075,27 @@ html.js [data-reveal].is-visible {
   font-weight: 700;
   text-decoration: underline;
 }
+
+/* Bouton officiel « Payer avec passerelle. » (dessiné par widget/v1.js) */
+.ticket-total {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 1.1rem;
+  color: var(--foliage);
+}
+
+.ticket-total strong {
+  font-size: 1.35rem;
+  color: var(--rice);
+}
+
+.ticket-pay {
+  max-width: 24rem;
+}
+
+.ticket-pay[hidden] {
+  display: none;
+}
+
+.ticket-form [data-ticket-fallback][hidden] {
+  display: none;
+}

@@ -108,7 +108,9 @@
         <span>Je me suis déjà inscrit·e sur la page GDG Community.</span>
       </label>
       <p class="ticket-callout" data-gdg-hint>Nous vous recommandons de vous inscrire d'abord sur la <a href="https://gdg.community.dev/events/details/google-gdg-lome-presents-devfest-lome-2026-batir-lavenir-de-lagritech/" target="_blank" rel="noopener noreferrer">page GDG Community</a> (gratuit), puis de revenir ici.</p>
-      <button class="btn-solid" type="submit">Réserver le Jour 2 — <span data-ticket-amount></span></button>
+      <p class="ticket-total">Total : <strong data-ticket-amount></strong></p>
+      <div class="ticket-pay" data-passerelle-slot></div>
+      <button class="btn-solid" type="submit" data-ticket-fallback>Réserver le Jour 2 — <span data-ticket-amount></span></button>
       <p class="ticket-status" data-ticket-status hidden role="status" aria-live="polite"></p>
       <p class="ticket-fineprint">Paiement par mobile money via <a href="https://passerelle.abecedaire.tg" target="_blank" rel="noopener noreferrer">Passerelle</a>. Après le paiement, votre billet s'affiche sur cette page : gardez-le (capture d'écran ou PDF). Vous ne venez que le 12 décembre ? <a href="../jour-1/">Confirmez seulement le Jour 1 (100 F).</a></p>
     </form>

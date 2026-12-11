@@ -159,12 +159,16 @@
     box.hidden = !message;
   }
 
+  // Couleurs du bouton passerelle : vert rizière et crème de la charte DevFest.
+  var BUTTON_STYLE = { background: "#1B6B45", color: "#F7F3E9", size: "l", fullWidth: true };
+
   function bindForm(form) {
     var ticketId = form.getAttribute("data-ticket-form");
     var ticket = TICKETS[ticketId];
     if (!ticket) return;
 
-    var submit = form.querySelector("[type=submit]");
+    var fallback = form.querySelector("[data-ticket-fallback]");
+    var slot = form.querySelector("[data-passerelle-slot]");
     var gdgBox = form.querySelector("[name=gdg]");
     var gdgHint = form.querySelector("[data-gdg-hint]");
     var result = document.querySelector("[data-ticket-result]");
@@ -182,97 +186,195 @@
     }
 
     if (!keyIsConfigured()) {
-      submit.disabled = true;
+      if (slot) slot.hidden = true;
+      if (fallback) fallback.disabled = true;
       setStatus(form, "info", "Le paiement en ligne ouvre très bientôt. Revenez dans quelques instants.");
       return;
     }
 
+    // Paiement en cours : participant, référence, paiement créé ou non.
+    var attempt = null;
+
+    function readAttendee() {
+      return {
+        name: form.elements.name.value.trim(),
+        email: form.elements.email.value.trim(),
+        phone: form.elements.phone.value.trim(),
+        gdgRegistered: gdgBox ? gdgBox.checked : null
+      };
+    }
+
+    // Renvoyé tel quel dans la transaction (Boussole) et dans le webhook :
+    // c'est la liste des participants.
+    function fillMetadata(metadata, attendee) {
+      metadata.event = EVENT_ID;
+      metadata.ticket = ticketId;
+      metadata.days = ticket.days;
+      metadata.attendeeName = attendee.name;
+      metadata.attendeeEmail = attendee.email;
+      metadata.attendeePhone = attendee.phone;
+      metadata.gdgRegistered = attendee.gdgRegistered;
+      return metadata;
+    }
+
+    function showTicket(payment) {
+      var entry = {
+        ticket: ticketId,
+        name: attempt.attendee.name,
+        email: attempt.attendee.email,
+        phone: attempt.attendee.phone,
+        amount: payment && payment.amount ? payment.amount : ticket.amount,
+        reference: attempt.reference,
+        code: payment && payment.code ? payment.code : "",
+        sandbox: PASSERELLE_KEY.indexOf("pk_test_") === 0,
+        paidAt: new Date().toISOString()
+      };
+      saveTicket(entry);
+      attempt.succeeded = true;
+      setStatus(form, "success", "Paiement réussi. Votre billet est affiché ci-dessous.");
+      form.reset();
+      if (gdgBox && gdgHint) gdgHint.hidden = false;
+      if (result) {
+        result.innerHTML = "";
+        result.appendChild(ticketCard(entry));
+        var actions = el("div", "ticket-result-actions");
+        var print = el("button", "btn-outline", "Imprimer ou enregistrer en PDF");
+        print.type = "button";
+        print.addEventListener("click", function () {
+          window.print();
+        });
+        actions.appendChild(print);
+        result.appendChild(actions);
+        result.hidden = false;
+        result.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      paintSavedTickets(entry.reference);
+    }
+
+    var callbacks = {
+      onPayment: function () {
+        if (attempt) attempt.created = true;
+        setStatus(form, "info", "Validez le paiement sur votre téléphone (code ou notification de votre opérateur).");
+      },
+      onSuccess: function (payment) {
+        if (attempt) showTicket(payment);
+      },
+      onFailure: function () {
+        setStatus(form, "error", "Le paiement n'a pas abouti. Vous pouvez réessayer depuis la fenêtre ou la fermer.");
+      },
+      onClose: function (payment) {
+        if (fallback) fallback.disabled = false;
+        if (!attempt || attempt.succeeded) return;
+        if (!payment && !attempt.created) setStatus(form, "", "");
+        else if (!payment || payment.status !== "succeeded") {
+          setStatus(form, "error", "Paiement non terminé. Aucun billet n'a été émis ; vous pouvez réessayer.");
+        }
+      }
+    };
+
+    function withCallbacks(options) {
+      for (var name in callbacks) options[name] = callbacks[name];
+      return options;
+    }
+
+    // ---------------------------------------------------------------
+    // Bouton officiel « Payer avec passerelle. » (v1.js, décembre 2026).
+    // Il lit ses options une seule fois, à sa création : metadata et
+    // customer sont donc des objets gardés ici et remplis au clic.
+    // ---------------------------------------------------------------
+    var host = null;
+
+    function innerButton() {
+      return host && host.shadowRoot ? host.shadowRoot.querySelector("button") : null;
+    }
+
+    function mountButton() {
+      if (host && host.parentNode) host.parentNode.removeChild(host);
+      var reference = newReference(ticket);
+      var metadata = {};
+      var customer = {};
+      host = document.createElement("div");
+      host.className = "ticket-pay-button";
+      slot.appendChild(host);
+
+      // Phase de capture : passe avant le bouton (dans son shadow DOM) et
+      // bloque l'ouverture du paiement tant que le formulaire est incomplet.
+      host.addEventListener(
+        "click",
+        function (event) {
+          var origin = event.composedPath ? event.composedPath()[0] : event.target;
+          var onButton = origin && origin.closest && origin.closest("button");
+          if (!onButton) return; // lien « Sécurisé par »
+          if (!form.reportValidity()) {
+            event.stopPropagation();
+            event.preventDefault();
+            return;
+          }
+          var attendee = readAttendee();
+          fillMetadata(metadata, attendee);
+          customer.name = attendee.name;
+          customer.email = attendee.email;
+          attempt = { attendee: attendee, reference: reference, created: false, succeeded: false };
+          setStatus(form, "info", "Fenêtre de paiement ouverte…");
+        },
+        true
+      );
+
+      var options = withCallbacks({
+        key: PASSERELLE_KEY,
+        amount: ticket.amount,
+        description: ticket.description,
+        reference: reference,
+        metadata: metadata,
+        customer: customer
+      });
+      for (var name in BUTTON_STYLE) options[name] = BUTTON_STYLE[name];
+      window.Passerelle.button(host, options);
+    }
+
+    var hasButton = slot && window.Passerelle && typeof window.Passerelle.button === "function";
+    if (hasButton) {
+      mountButton();
+      if (fallback) fallback.hidden = true;
+      // Après un billet payé, le bouton affiche « Payé » : un nouveau bouton
+      // (nouvelle référence) apparaît dès qu'on commence un autre billet.
+      form.addEventListener("input", function () {
+        if (attempt && attempt.succeeded) {
+          attempt = null;
+          mountButton();
+        }
+      });
+    } else if (slot) {
+      slot.hidden = true;
+    }
+
     form.addEventListener("submit", function (event) {
       event.preventDefault();
+      if (hasButton) {
+        var btn = innerButton();
+        if (btn && !btn.disabled) btn.click();
+        return;
+      }
+      // Secours : ancien v1.js sans Passerelle.button, ou script non chargé.
       if (!form.reportValidity()) return;
       if (typeof window.Passerelle === "undefined") {
         setStatus(form, "error", "Le module de paiement n'a pas pu se charger. Vérifiez votre connexion puis rechargez la page.");
         return;
       }
-
-      var data = {
-        name: form.elements.name.value.trim(),
-        email: form.elements.email.value.trim(),
-        phone: form.elements.phone.value.trim()
-      };
-      var gdgRegistered = gdgBox ? gdgBox.checked : null;
-      var reference = newReference(ticket);
-      var created = false;
-
-      submit.disabled = true;
+      var attendee = readAttendee();
+      attempt = { attendee: attendee, reference: newReference(ticket), created: false, succeeded: false };
+      if (fallback) fallback.disabled = true;
       setStatus(form, "info", "Fenêtre de paiement ouverte…");
-
-      window.Passerelle.open({
-        key: PASSERELLE_KEY,
-        amount: ticket.amount,
-        description: ticket.description,
-        reference: reference,
-        // Renvoyé tel quel dans la transaction (Boussole) et dans le webhook :
-        // c'est la liste des participants.
-        metadata: {
-          event: EVENT_ID,
-          ticket: ticketId,
-          days: ticket.days,
-          attendeeName: data.name,
-          attendeeEmail: data.email,
-          attendeePhone: data.phone,
-          gdgRegistered: gdgRegistered
-        },
-        customer: { name: data.name, email: data.email },
-        onPayment: function () {
-          created = true;
-          setStatus(form, "info", "Validez le paiement sur votre téléphone (code ou notification de votre opérateur).");
-        },
-        onSuccess: function (payment) {
-          var entry = {
-            ticket: ticketId,
-            name: data.name,
-            email: data.email,
-            phone: data.phone,
-            amount: payment && payment.amount ? payment.amount : ticket.amount,
-            reference: reference,
-            code: payment && payment.code ? payment.code : "",
-            sandbox: PASSERELLE_KEY.indexOf("pk_test_") === 0,
-            paidAt: new Date().toISOString()
-          };
-          saveTicket(entry);
-          setStatus(form, "success", "Paiement réussi. Votre billet est affiché ci-dessous.");
-          form.reset();
-          if (gdgBox && gdgHint) gdgHint.hidden = false;
-          if (result) {
-            result.innerHTML = "";
-            result.appendChild(ticketCard(entry));
-            var actions = el("div", "ticket-result-actions");
-            var print = el("button", "btn-outline", "Imprimer ou enregistrer en PDF");
-            print.type = "button";
-            print.addEventListener("click", function () {
-              window.print();
-            });
-            actions.appendChild(print);
-            result.appendChild(actions);
-            result.hidden = false;
-            result.scrollIntoView({ behavior: "smooth", block: "start" });
-          }
-          paintSavedTickets(entry.reference);
-        },
-        onFailure: function () {
-          setStatus(form, "error", "Le paiement n'a pas abouti. Vous pouvez réessayer depuis la fenêtre ou la fermer.");
-        },
-        onClose: function (payment) {
-          submit.disabled = false;
-          var box = form.querySelector("[data-ticket-status]");
-          var success = box && box.classList.contains("is-success");
-          if (!payment && !created) setStatus(form, "", "");
-          else if (!success && (!payment || payment.status !== "succeeded")) {
-            setStatus(form, "error", "Paiement non terminé. Aucun billet n'a été émis ; vous pouvez réessayer.");
-          }
-        }
-      });
+      window.Passerelle.open(
+        withCallbacks({
+          key: PASSERELLE_KEY,
+          amount: ticket.amount,
+          description: ticket.description,
+          reference: attempt.reference,
+          metadata: fillMetadata({}, attendee),
+          customer: { name: attendee.name, email: attendee.email }
+        })
+      );
     });
   }
 
