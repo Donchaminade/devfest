@@ -30,10 +30,10 @@
     },
     "jour-2": {
       code: "J2",
-      label: "Réservation — Jour 2 (Jour 1 inclus)",
+      label: "Réservation — Jour 2",
       amount: 4900,
-      days: ["jour-1", "jour-2"],
-      description: "DevFest Lomé 2026 · Réservation Jour 2 (13 déc.), Jour 1 inclus"
+      days: ["jour-2"],
+      description: "DevFest Lomé 2026 · Réservation Jour 2 (13 déc.)"
     }
   };
 
