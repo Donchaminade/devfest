@@ -10,6 +10,8 @@
  *
  * Jour 2 en entrée libre, sans billet (décision 2026-12-12) : la page
  * jour-2 n'a plus de formulaire ni de paiement.
+ * Jour 1 terminé le 2026-12-12 : paiement désactivé, la page jour-1 n'a
+ * plus de formulaire. Ce script n'affiche plus que les billets déjà payés.
  */
 (function () {
   "use strict";
