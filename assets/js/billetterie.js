@@ -6,7 +6,10 @@
  * est fixé par cette page. Un visiteur peut le modifier dans son navigateur :
  * avant de valider un billet à l'accueil, vérifier dans Boussole (tableau de
  * bord Passerelle) que la transaction est « réussie » et que son montant
- * correspond au billet (100 F jour 1, 4 900 F jour 2).
+ * correspond au billet (100 F jour 1).
+ *
+ * Jour 2 en entrée libre, sans billet (décision 2026-12-12) : la page
+ * jour-2 n'a plus de formulaire ni de paiement.
  */
 (function () {
   "use strict";
@@ -28,6 +31,8 @@
       days: ["jour-1"],
       description: "DevFest Lomé 2026 · Confirmation de présence Jour 1 (12 déc.)"
     },
+    // Plus vendu (Jour 2 gratuit depuis le 2026-12-12) : gardé pour afficher
+    // les billets Jour 2 déjà payés sur cet appareil.
     "jour-2": {
       code: "J2",
       label: "Réservation — Jour 2",
