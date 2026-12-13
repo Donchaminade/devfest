@@ -2099,3 +2099,34 @@ html.js [data-reveal].is-visible {
 .ticket-form [data-ticket-fallback][hidden] {
   display: none;
 }
+
+/* Billet d'une journée passée : grisé, paiement désactivé (2026-12-12) */
+.ticket-ended .ticket-price,
+.ticket-ended .ticket-includes,
+.ticket-ended .when {
+  opacity: 0.55;
+}
+
+.ticket-ended .ticket-price {
+  text-decoration: line-through;
+}
+
+.ticket-ended-badge,
+.card .ticket-ended-badge {
+  display: inline-block;
+  align-self: flex-start;
+  background: var(--soil);
+  color: var(--cream);
+  border-radius: var(--radius-pill);
+  font-weight: 700;
+  padding: 4px 12px;
+  margin-bottom: 0.25rem;
+}
+
+.btn-disabled,
+.btn-disabled:hover {
+  background: #c9cfca;
+  color: #4d5a50;
+  cursor: not-allowed;
+  text-align: center;
+}
