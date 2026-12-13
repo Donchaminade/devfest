@@ -2113,3 +2113,8 @@ html.js [data-reveal].is-visible {
   pointer-events: none;
   opacity: 1;
 }
+
+/* « 0 F CFA » reste sur une seule ligne dans « Entrée gratuite · 0 F CFA » */
+.ticket-price-amount {
+  white-space: nowrap;
+}
