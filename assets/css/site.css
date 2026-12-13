@@ -2099,3 +2099,17 @@ html.js [data-reveal].is-visible {
 .ticket-form [data-ticket-fallback][hidden] {
   display: none;
 }
+
+/* Bouton du Jour 2 désactivé (0 F CFA, ticket resto disponible sur place) */
+.btn-solid.btn-jour2-disabled,
+.btn-solid.btn-jour2-disabled:hover,
+.btn-solid.btn-jour2-disabled:focus-visible {
+  border: 0;
+  font: inherit;
+  font-weight: 700;
+  background: #d9dedb;
+  color: #6b7670;
+  cursor: not-allowed;
+  pointer-events: none;
+  opacity: 1;
+}
