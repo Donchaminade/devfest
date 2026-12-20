@@ -3,19 +3,10 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  Archive,
-  Calendar,
-  ExternalLink,
-  Home,
-  Moon,
-  ShoppingBag,
-  Sun,
-  Users,
-} from "lucide-react";
+import { ExternalLink, Menu, Moon, Sun, X } from "lucide-react";
 import { useSiteData } from "@/lib/store";
 
-const DESKTOP_LINKS = [
+const NAV_LINKS = [
   { href: "/", label: "Accueil" },
   { href: "/agenda", label: "Agenda" },
   { href: "/archives", label: "Archives" },
@@ -25,18 +16,11 @@ const DESKTOP_LINKS = [
   { href: "/a-propos", label: "À propos" },
 ];
 
-const MOBILE_LINKS = [
-  { href: "/", label: "Accueil", icon: Home },
-  { href: "/agenda", label: "Agenda", icon: Calendar },
-  { href: "/archives", label: "Archives", icon: Archive },
-  { href: "/boutique", label: "Boutique", icon: ShoppingBag },
-  { href: "/benevoles", label: "Bénévoles", icon: Users },
-];
-
 export function Navbar() {
   const pathname = usePathname();
   const { settings } = useSiteData();
   const [dark, setDark] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     const saved = localStorage.getItem("gdg-lome-theme");
@@ -44,6 +28,24 @@ export function Navbar() {
     setDark(isDark);
     document.documentElement.classList.toggle("dark", isDark);
   }, []);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [menuOpen]);
 
   const toggleTheme = () => {
     const next = !dark;
@@ -102,7 +104,7 @@ export function Navbar() {
               borderColor: "var(--border)",
             }}
           >
-            {DESKTOP_LINKS.map((item) => {
+            {NAV_LINKS.map((item) => {
               const active = isActive(item.href);
               return (
                 <Link
@@ -141,56 +143,117 @@ export function Navbar() {
                 href={settings.registrationUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#4285F4] hover:bg-[#2b6ee0] px-4 py-2 text-xs sm:text-sm font-semibold text-white whitespace-nowrap transition-colors"
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#4285F4] hover:bg-[#2b6ee0] px-4 py-2 text-xs sm:text-sm font-semibold text-white whitespace-nowrap transition-colors"
               >
                 {settings.registrationLabel || "S'inscrire"}
-                <ExternalLink className="h-3.5 w-3.5 hidden sm:inline" />
+                <ExternalLink className="h-3.5 w-3.5" />
               </a>
             ) : (
               <span
-                className="inline-flex items-center rounded-full border px-3.5 py-2 text-xs font-semibold whitespace-nowrap opacity-65"
+                className="hidden sm:inline-flex items-center rounded-full border px-3.5 py-2 text-xs font-semibold whitespace-nowrap opacity-65"
                 style={{ borderColor: "var(--border)", color: "var(--muted)" }}
               >
                 {settings.registrationClosedLabel || "Inscriptions fermées"}
               </span>
             )}
+
+            <button
+              type="button"
+              onClick={() => setMenuOpen((open) => !open)}
+              aria-label={menuOpen ? "Fermer le menu" : "Ouvrir le menu"}
+              aria-expanded={menuOpen}
+              aria-controls="menu-mobile"
+              className="lg:hidden flex h-10 w-10 items-center justify-center rounded-full border transition-colors cursor-pointer"
+              style={{
+                borderColor: "var(--border)",
+                backgroundColor: "var(--surface)",
+                color: "var(--ink)",
+              }}
+            >
+              {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
           </div>
         </div>
       </header>
 
-      <nav
-        aria-label="Navigation mobile"
-        className="fixed inset-x-0 bottom-0 z-40 border-t backdrop-blur-md md:hidden"
-        style={{
-          backgroundColor: "color-mix(in srgb, var(--surface) 96%, transparent)",
-          borderColor: "var(--border)",
-          paddingBottom: "env(safe-area-inset-bottom)",
-        }}
-      >
-        <div className="grid grid-cols-5 h-16">
-          {MOBILE_LINKS.map((item) => {
-            const Icon = item.icon;
-            const active = isActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="relative flex flex-col items-center justify-center gap-1 text-[11px] font-semibold whitespace-nowrap transition-colors"
-                style={{ color: active ? "#4285F4" : "var(--muted)" }}
+      {menuOpen && (
+        <div className="lg:hidden fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu de navigation">
+          <button
+            type="button"
+            aria-label="Fermer le menu"
+            className="absolute inset-0 bg-[#1D1D1B]/45"
+            onClick={() => setMenuOpen(false)}
+          />
+          <div
+            id="menu-mobile"
+            className="absolute inset-x-0 top-0 border-b shadow-lg"
+            style={{
+              backgroundColor: "var(--surface)",
+              borderColor: "var(--border)",
+            }}
+          >
+            <div className="cadre flex h-[74px] items-center justify-between">
+              <span className="text-[17px] font-bold tracking-tight" style={{ color: "var(--title)" }}>
+                Menu
+              </span>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                aria-label="Fermer le menu"
+                className="flex h-10 w-10 items-center justify-center rounded-full border cursor-pointer"
+                style={{
+                  borderColor: "var(--border)",
+                  backgroundColor: "var(--surface)",
+                  color: "var(--ink)",
+                }}
               >
-                {active && (
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <nav aria-label="Navigation mobile" className="cadre pb-6 space-y-1">
+              {NAV_LINKS.map((item) => {
+                const active = isActive(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMenuOpen(false)}
+                    className="flex items-center justify-between rounded-2xl px-4 py-3.5 text-[16px] font-semibold"
+                    style={{
+                      color: active ? "#FFFFFF" : "var(--ink)",
+                      backgroundColor: active ? "#4285F4" : "transparent",
+                    }}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
+
+              <div className="pt-3">
+                {settings.registrationActive && settings.registrationUrl ? (
+                  <a
+                    href={settings.registrationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMenuOpen(false)}
+                    className="flex w-full items-center justify-center gap-2 rounded-full bg-[#4285F4] px-5 py-3.5 text-sm font-semibold text-white"
+                  >
+                    {settings.registrationLabel || "S'inscrire maintenant"}
+                    <ExternalLink className="h-4 w-4" />
+                  </a>
+                ) : (
                   <span
-                    className="absolute top-0 left-1/2 -translate-x-1/2 h-[3px] w-8 rounded-b-full bg-[#4285F4]"
-                    aria-hidden="true"
-                  />
+                    className="flex w-full items-center justify-center rounded-full border px-5 py-3.5 text-sm font-semibold"
+                    style={{ borderColor: "var(--border)", color: "var(--muted)" }}
+                  >
+                    {settings.registrationClosedLabel || "Inscriptions fermées"}
+                  </span>
                 )}
-                <Icon className="h-5 w-5" strokeWidth={active ? 2.2 : 1.8} />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+              </div>
+            </nav>
+          </div>
         </div>
-      </nav>
+      )}
     </>
   );
 }
