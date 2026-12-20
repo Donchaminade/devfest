@@ -55,6 +55,7 @@ import { SpeakersManager } from "@/components/SpeakersManager";
 import { SponsorsManager } from "@/components/SponsorsManager";
 import { LostFoundManager } from "@/components/LostFoundManager";
 import { PromoCodesManager } from "@/components/PromoCodesManager";
+import { AutomationsManager } from "@/components/AutomationsManager";
 import { CallsManager } from "@/components/CallsManager";
 import { NewsletterChat } from "@/components/NewsletterChat";
 import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
@@ -654,16 +655,22 @@ export default function AdminDashboardPage() {
               remoteAutomations && remoteAutomations.length > 0
                 ? remoteAutomations.map((r: Record<string, unknown>) => ({
                     id: Number(r.id),
+                    rule_key: r.rule_key ? str(r.rule_key) : undefined,
                     name: str(r.name),
-                    trigger_type: str(r.trigger_type, "event_j_minus") as AdminDataBundle["automations"][number]["trigger_type"],
+                    trigger_type: str(r.trigger_type, "event_j_minus"),
+                    category: (r.category ? str(r.category) : undefined) as AdminDataBundle["automations"][number]["category"],
+                    description: r.description ? str(r.description) : undefined,
                     enabled: Boolean(Number(r.enabled)),
                     days_before: r.days_before === null || r.days_before === undefined ? null : Number(r.days_before),
                     channel: str(r.channel, "email") as AdminDataBundle["automations"][number]["channel"],
                     target: str(r.target),
-                    template_subject: str(r.template_subject),
-                    template_body: str(r.template_body),
-                    poster_url: r.poster_url ? str(r.poster_url) : null,
-                    require_poster: Boolean(Number(r.require_poster)),
+                    template_subject: str(r.template_subject || r.subject),
+                    template_body: str(r.template_body || r.body),
+                    cta_label: r.cta_label ? str(r.cta_label) : r.ctaLabel ? str(r.ctaLabel) : null,
+                    cta_url: r.cta_url ? str(r.cta_url) : r.ctaUrl ? str(r.ctaUrl) : null,
+                    poster_url: r.poster_url ? str(r.poster_url) : r.posterUrl ? str(r.posterUrl) : null,
+                    require_poster: Boolean(Number(r.require_poster ?? r.requirePoster ?? 0)),
+                    updated_at: r.updated_at ? str(r.updated_at) : null,
                   }))
                 : prev.automations,
             events:
@@ -3173,87 +3180,21 @@ export default function AdminDashboardPage() {
 
           {/* AUTOMATIONS & J- POSTERS */}
           {tab === "automations" && (
-            <div className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                {data.automations.map((rule) => (
-                  <div key={rule.id} className="rounded-2xl border border-[#DFE4ED] bg-white p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-bold text-[#161519]">{rule.name}</p>
-                        <p className="text-[11px] text-[#5F6368]">{rule.template_subject}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = data.automations.map((r) =>
-                            r.id === rule.id ? { ...r, enabled: !r.enabled } : r
-                          );
-                          persist({ ...data, automations: next }, "Règle mise à jour.");
-                          const updatedRule = next.find((r) => r.id === rule.id);
-                          if (updatedRule) void syncToApi("/automations/" + rule.id, "PUT", updatedRule);
-                        }}
-                        className={
-                          "rounded-full px-2.5 py-0.5 text-[11px] font-bold " +
-                          (rule.enabled ? "bg-[#E6F4EA] text-[#137333]" : "bg-[#FCE8E6] text-[#C5221F]")
-                        }
-                      >
-                        {rule.enabled ? "Actif" : "Inactif"}
-                      </button>
-                    </div>
-
-                    {rule.trigger_type === "event_j_minus" && (
-                      <div className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-3 space-y-2">
-                        <div className="flex items-center justify-between text-xs">
-                          <label className="inline-flex items-center gap-1.5 font-semibold">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(rule.require_poster)}
-                              onChange={(e) => {
-                                const next = data.automations.map((r) =>
-                                  r.id === rule.id ? { ...r, require_poster: e.target.checked } : r
-                                );
-                                persist({ ...data, automations: next });
-                                const updatedRule = next.find((r) => r.id === rule.id);
-                                if (updatedRule) void syncToApi("/automations/" + rule.id, "PUT", updatedRule);
-                              }}
-                            />
-                            Attendre l&apos;affiche avant envoi
-                          </label>
-                          <label className="cursor-pointer inline-flex items-center gap-1 rounded-lg bg-[#4285F4] px-2.5 py-1 text-[11px] font-bold text-white">
-                            <Upload className="h-3 w-3" />
-                            Affiche
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={async (e) => {
-                                const f = e.target.files?.[0];
-                                if (f) {
-                                  const url = await handleUploadImage(f);
-                                  const next = data.automations.map((r) =>
-                                    r.id === rule.id ? { ...r, poster_url: url } : r
-                                  );
-                                  persist({ ...data, automations: next }, "Affiche J- ajoutée.");
-                                  const updatedRule = next.find((r) => r.id === rule.id);
-                                  if (updatedRule) void syncToApi("/automations/" + rule.id, "PUT", updatedRule);
-                                }
-                              }}
-                            />
-                          </label>
-                        </div>
-                        {rule.poster_url && (
-                          <img
-                            src={rule.poster_url}
-                            alt="Affiche rappel"
-                            className="h-24 w-full rounded-lg object-cover border border-[#DFE4ED]"
-                          />
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
+            <AutomationsManager
+              automations={data.automations}
+              apiUrl={API_URL}
+              currentUserEmail={currentUser.email || "info@gdglome.org"}
+              isReadOnly={isReadOnlyUser}
+              onSaveRule={async (updatedRule) => {
+                const next = data.automations.map((r) =>
+                  r.id === updatedRule.id ? updatedRule : r
+                );
+                persist({ ...data, automations: next }, "Règle d'automatisation mise à jour.");
+                await syncToApi("/automations/" + updatedRule.id, "PUT", updatedRule);
+              }}
+              onUploadImage={handleUploadImage}
+              onNotify={notify}
+            />
           )}
 
           {tab === "users" && currentUser.role === "super_admin" && (

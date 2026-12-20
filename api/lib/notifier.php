@@ -455,7 +455,8 @@ function buildUnsubscribeUrl(string $token): string {
     return apiPublicBaseUrl() . '/newsletter/unsubscribe?token=' . rawurlencode($token);
 }
 
-function sendNewsletterWelcomeEmail(string $email, string $name, string $unsubscribeToken): bool {
+function sendNewsletterWelcomeEmail(string $email, string $name, string $unsubscribeToken, ?PDO $pdo = null): bool {
+    $prenom = trim($name) !== '' ? explode(' ', trim($name))[0] : 'cher membre';
     $greeting = trim($name) !== '' ? "Bonjour {$name}," : "Bonjour,";
     $unsubUrl = buildUnsubscribeUrl($unsubscribeToken);
     $subject = "[GDG Lomé] Bienvenue dans la newsletter de la communauté !";
@@ -463,12 +464,46 @@ function sendNewsletterWelcomeEmail(string $email, string $name, string $unsubsc
         . "Merci de vous être inscrit(e) à la newsletter officielle du GDG Lomé.\n"
         . "Vous recevrez désormais en avant-première nos nouveaux événements (DevFest, Build with AI, Cloud Study Jams, Meetups), nos appels à speakers et nos ressources communautaires.\n\n"
         . "À très bientôt dans la communauté !";
-    return sendNotificationEmail($email, $subject, $body, null, [
+    $ctaLabel = "Découvrir l'agenda des événements";
+    $ctaUrl = publicSiteBaseUrl() . '/agenda';
+    $posterUrl = null;
+
+    if ($pdo !== null) {
+        $rule = findAutomationRule($pdo, 'newsletter_welcome');
+        if ($rule !== null) {
+            if (empty($rule['enabled'])) {
+                return false;
+            }
+            $vars = [
+                'prenom' => $prenom,
+                'name' => trim($name) !== '' ? trim($name) : $prenom,
+                'email' => $email,
+                'event_url' => publicSiteBaseUrl() . '/agenda',
+            ];
+            if (trim((string)($rule['template_subject'] ?? '')) !== '') {
+                $subject = renderTemplate((string)$rule['template_subject'], $vars);
+            }
+            if (trim((string)($rule['template_body'] ?? '')) !== '') {
+                $body = renderTemplate((string)$rule['template_body'], $vars);
+            }
+            if (trim((string)($rule['cta_label'] ?? '')) !== '') {
+                $ctaLabel = renderTemplate((string)$rule['cta_label'], $vars);
+            }
+            if (trim((string)($rule['cta_url'] ?? '')) !== '') {
+                $ctaUrl = renderTemplate((string)$rule['cta_url'], $vars);
+            }
+            if (!empty($rule['poster_url'])) {
+                $posterUrl = (string)$rule['poster_url'];
+            }
+        }
+    }
+
+    return sendNotificationEmail($email, $subject, $body, $posterUrl, [
         'title' => 'Bienvenue dans la communauté GDG Lomé',
         'badge' => 'Newsletter GDG Lomé',
         'badgeColor' => '#34A853',
-        'ctaLabel' => "Découvrir l'agenda des événements",
-        'ctaUrl' => publicSiteBaseUrl() . '/agenda',
+        'ctaLabel' => $ctaLabel,
+        'ctaUrl' => $ctaUrl,
         'ctaColor' => '#4285F4',
         'unsubscribeUrl' => $unsubUrl,
     ]);
@@ -530,6 +565,41 @@ function sendNewEventAlertToSubscribers(PDO $pdo, array $event): array {
     $body = "Un nouvel événement GDG Lomé vient d'être annoncé !\n\n"
         . ($shortDesc !== '' ? $shortDesc . "\n\n" : '')
         . "Réservez votre place dès maintenant pour ne rien manquer.";
+    $ctaLabel = "S'inscrire à l'événement";
+
+    $eventRule = findAutomationRule($pdo, 'new_event_published');
+    if ($eventRule !== null) {
+        if (empty($eventRule['enabled'])) {
+            return ['total' => count($subscribers), 'sent' => 0, 'failed' => 0, 'skipped' => 'rule_disabled'];
+        }
+        $eVars = [
+            'event_title' => $title,
+            'event_date' => $dateFormatted,
+            'start_time' => $startTime,
+            'event_location' => $venueLine,
+            'venue' => $venueLine,
+            'description' => $shortDesc,
+            'event_url' => $ctaUrl,
+        ];
+        if (trim((string)($eventRule['template_subject'] ?? '')) !== '') {
+            $subject = renderTemplate((string)$eventRule['template_subject'], $eVars);
+        }
+        if (trim((string)($eventRule['template_body'] ?? '')) !== '') {
+            $body = renderTemplate((string)$eventRule['template_body'], $eVars);
+        }
+        if (trim((string)($eventRule['cta_label'] ?? '')) !== '') {
+            $ctaLabel = renderTemplate((string)$eventRule['cta_label'], $eVars);
+        }
+        if (trim((string)($eventRule['cta_url'] ?? '')) !== '') {
+            $customUrl = trim(renderTemplate((string)$eventRule['cta_url'], $eVars));
+            if (preg_match('#^https?://#i', $customUrl)) {
+                $ctaUrl = $customUrl;
+            }
+        }
+        if ($posterUrl === null && !empty($eventRule['poster_url'])) {
+            $posterUrl = resolvePublicAssetUrl((string)$eventRule['poster_url']);
+        }
+    }
 
     $sent = 0;
     $failed = 0;
@@ -549,7 +619,7 @@ function sendNewEventAlertToSubscribers(PDO $pdo, array $event): array {
                 'Horaire' => "{$startTime} – {$endTime} (GMT)",
                 'Lieu' => $venueLine,
             ],
-            'ctaLabel' => "S'inscrire à l'événement",
+            'ctaLabel' => $ctaLabel,
             'ctaUrl' => $ctaUrl,
             'ctaColor' => '#4285F4',
             'unsubscribeUrl' => $unsubUrl,
@@ -583,7 +653,7 @@ function sendNewEventAlertToSubscribers(PDO $pdo, array $event): array {
 /**
  * Automatisation 2 : Confirmation ou approbation d'inscription participant.
  */
-function sendParticipantRegistrationEmail(array $event, array $registration, string $mode = 'confirmation'): bool {
+function sendParticipantRegistrationEmail(array $event, array $registration, string $mode = 'confirmation', ?PDO $pdo = null): bool {
     $email = trim((string)($registration['email'] ?? ''));
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         return false;
@@ -635,6 +705,46 @@ function sendParticipantRegistrationEmail(array $event, array $registration, str
             : "Bonjour {$fullName},\n\nVotre inscription à « {$eventTitle} » est bien confirmée !\nConservez votre référence ci-dessus pour l'accueil sur place.";
     }
 
+    $ctaLabel = "Voir la fiche de l'événement";
+    if ($mode === 'confirmation' && !$isPending && $pdo !== null) {
+        $pRule = findAutomationRule($pdo, 'participant_registration_confirm');
+        if ($pRule !== null) {
+            if (empty($pRule['enabled'])) {
+                return false;
+            }
+            $prenom = trim($fullName) !== '' ? explode(' ', trim($fullName))[0] : 'Participant';
+            $pVars = [
+                'prenom' => $prenom,
+                'name' => $fullName,
+                'email' => $email,
+                'event_title' => $eventTitle,
+                'event_date' => $dateFormatted,
+                'start_time' => $startTime,
+                'event_location' => $venue,
+                'venue' => $venue,
+                'event_url' => $eventUrl,
+            ];
+            if (trim((string)($pRule['template_subject'] ?? '')) !== '') {
+                $subject = renderTemplate((string)$pRule['template_subject'], $pVars);
+            }
+            if (trim((string)($pRule['template_body'] ?? '')) !== '') {
+                $body = renderTemplate((string)$pRule['template_body'], $pVars);
+            }
+            if (trim((string)($pRule['cta_label'] ?? '')) !== '') {
+                $ctaLabel = renderTemplate((string)$pRule['cta_label'], $pVars);
+            }
+            if (trim((string)($pRule['cta_url'] ?? '')) !== '') {
+                $customUrl = trim(renderTemplate((string)$pRule['cta_url'], $pVars));
+                if (preg_match('#^https?://#i', $customUrl)) {
+                    $eventUrl = $customUrl;
+                }
+            }
+            if ($posterUrl === null && !empty($pRule['poster_url'])) {
+                $posterUrl = resolvePublicAssetUrl((string)$pRule['poster_url']);
+            }
+        }
+    }
+
     return sendNotificationEmail($email, $subject, $body, $posterUrl, [
         'title' => $eventTitle,
         'badge' => $badge,
@@ -646,7 +756,7 @@ function sendParticipantRegistrationEmail(array $event, array $registration, str
             'Horaire' => "{$startTime} – {$endTime} (GMT)",
             'Lieu' => $venue,
         ],
-        'ctaLabel' => "Voir la fiche de l'événement",
+        'ctaLabel' => $ctaLabel,
         'ctaUrl' => $eventUrl,
         'ctaColor' => $ctaColor,
     ]);
@@ -684,8 +794,13 @@ function fireAutomationRules(PDO $pdo, string $triggerType, array $vars, ?string
         $channel = (string)$rule['channel'];
 
         $sent = false;
+        $ruleCtaLabel = trim((string)($rule['cta_label'] ?? '')) !== '' ? renderTemplate((string)$rule['cta_label'], $vars) : '';
+        $ruleCtaUrl = trim((string)($rule['cta_url'] ?? '')) !== '' ? renderTemplate((string)$rule['cta_url'], $vars) : '';
         if ($channel === 'email' && filter_var($target, FILTER_VALIDATE_EMAIL)) {
-            $sent = sendNotificationEmail($target, $subject, $body, $posterUrl);
+            $sent = sendNotificationEmail($target, $subject, $body, $posterUrl, [
+                'ctaLabel' => $ruleCtaLabel,
+                'ctaUrl' => $ruleCtaUrl,
+            ]);
         } elseif ($channel === 'webhook' && filter_var($target, FILTER_VALIDATE_URL)) {
             $sent = sendWebhook($target, [
                 'rule' => $rule['name'],
@@ -828,6 +943,30 @@ Détails : {$description}" : '');
     }
 
     $pageUrl = publicSiteBaseUrl() . '/objets-perdus';
+    $lfCtaLabel = 'Voir la fiche sur GDG Lomé';
+    $lfRule = findAutomationRule($pdo, 'lost_found_alert');
+    if ($lfRule !== null) {
+        if (empty($lfRule['enabled'])) {
+            return ['total' => count($subscribers), 'sent' => 0, 'failed' => 0, 'skipped' => 'rule_disabled'];
+        }
+        $lfVars = [
+            'item_name' => $itemTitle,
+            'item_title' => $itemTitle,
+            'event_title' => $eventTitle,
+            'prenom' => $personName !== '' ? $personName : 'un participant',
+            'location_hint' => $locationHint,
+            'description' => $description,
+        ];
+        if (trim((string)($lfRule['cta_label'] ?? '')) !== '') {
+            $lfCtaLabel = renderTemplate((string)$lfRule['cta_label'], $lfVars);
+        }
+        if (trim((string)($lfRule['cta_url'] ?? '')) !== '') {
+            $customLfUrl = trim(renderTemplate((string)$lfRule['cta_url'], $lfVars));
+            if (preg_match('#^https?://#i', $customLfUrl)) {
+                $pageUrl = $customLfUrl;
+            }
+        }
+    }
     $whatsappUrl = 'https://wa.me/22899181625?text=' . rawurlencode($waText);
 
     $sent = 0;
@@ -845,7 +984,7 @@ Détails : {$description}" : '');
             'badgeColor' => $badgeColor,
             'meta' => $meta,
             'extraHtml' => $extraImagesHtml,
-            'ctaLabel' => 'Voir la fiche sur GDG Lomé',
+            'ctaLabel' => $lfCtaLabel,
             'ctaUrl' => $pageUrl,
             'ctaColor' => '#4285F4',
             'secondaryCtaLabel' => 'Envoyer un message sur WhatsApp',
@@ -886,4 +1025,635 @@ Détails : {$description}" : '');
     }
 
     return ['total' => count($subscribers), 'sent' => $sent, 'failed' => $failed];
+}
+
+
+// =========================================================================
+// Catalogue complet des 24 Automatisations Email (7 existantes + 17 nouvelles)
+// =========================================================================
+
+function getDefaultAutomationDefinitions(): array {
+    $site = publicSiteBaseUrl();
+    return [
+        // --- 7 règles historiques (préservées et catégorisées) ---
+        [
+            'rule_key' => 'new_registration',
+            'trigger_type' => 'new_registration',
+            'category' => 'events',
+            'days_before' => null,
+            'name' => 'Alerte admin · Nouvelle inscription',
+            'description' => "Notifie l'équipe organisatrice dès qu'un participant s'inscrit à un événement.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[GDG Lomé] Nouvelle inscription : {{event_title}}',
+            'template_body' => "Bonjour l'équipe,\n\nUne nouvelle inscription vient d'être enregistrée pour {{event_title}} ({{name}} · {{email}}).\n\nConsultez la console d'administration pour suivre la liste des participants.",
+            'cta_label' => 'Ouvrir les inscriptions',
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'new_sponsor',
+            'trigger_type' => 'new_sponsor',
+            'category' => 'partners',
+            'days_before' => null,
+            'name' => 'Alerte admin · Nouvelle demande Sponsor',
+            'description' => "Alerte l'équipe dès qu'une entreprise soumet un dossier de sponsoring.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[GDG Lomé] Nouvelle demande Sponsor — {{company}}',
+            'template_body' => "Bonjour l'équipe,\n\nUn nouveau dossier de partenariat / sponsoring vient d'être reçu de la part de {{company}} ({{name}} · {{email}}).\n\nPensez à reprendre contact sous 48h.",
+            'cta_label' => 'Voir les sponsors',
+            'cta_url' => $site . '/sponsors',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'new_volunteer',
+            'trigger_type' => 'new_volunteer',
+            'category' => 'community',
+            'days_before' => null,
+            'name' => 'Alerte admin · Candidature bénévole',
+            'description' => "Prévient les coordinateurs lorsqu'un membre candidate pour devenir bénévole.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[GDG Lomé] Nouvelle candidature Bénévole — {{name}}',
+            'template_body' => "Bonjour l'équipe,\n\nUne nouvelle candidature bénévole ({{name}} · {{email}}) attend votre validation dans la console d'administration.",
+            'cta_label' => 'Gérer les bénévoles',
+            'cta_url' => $site . '/benevoles',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'reminder_j7',
+            'trigger_type' => 'event_j_minus',
+            'category' => 'events',
+            'days_before' => 7,
+            'name' => 'Rappel événement J-7',
+            'description' => "Envoyé 7 jours avant l'événement aux inscrits et organisateurs avec l'affiche.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[J-7] {{event_title}} approche à grands pas !',
+            'template_body' => "Bonjour {{prenom}},\n\nPlus que 7 jours avant {{event_title}} !\n\nNous vous donnons rendez-vous le {{event_date}} à {{event_location}}. Préparez vos questions et votre énergie pour une journée tech mémorable avec la communauté GDG Lomé.",
+            'cta_label' => 'Voir le programme',
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 1,
+        ],
+        [
+            'rule_key' => 'reminder_j3',
+            'trigger_type' => 'event_j_minus',
+            'category' => 'events',
+            'days_before' => 3,
+            'name' => 'Rappel événement J-3',
+            'description' => "Rappel intermédiaire à J-3 avec les informations pratiques essentielles.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[J-3] Derniers préparatifs pour {{event_title}}',
+            'template_body' => "Bonjour {{prenom}},\n\nDans 3 jours, c'est {{event_title}} à {{event_location}} !\n\nPensez à vérifier votre itinéraire, à charger votre ordinateur si vous participez aux ateliers pratiques, et à arriver dès l'ouverture des portes.",
+            'cta_label' => 'Infos pratiques & accès',
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 1,
+        ],
+        [
+            'rule_key' => 'reminder_j1',
+            'trigger_type' => 'event_j_minus',
+            'category' => 'events',
+            'days_before' => 1,
+            'name' => 'Rappel événement J-1',
+            'description' => "Rappel de la veille pour maximiser le taux de présence des inscrits.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[J-1] Demain : {{event_title}} à {{event_location}}',
+            'template_body' => "Bonjour {{prenom}},\n\nC'est demain ! Toute l'équipe du GDG Lomé a hâte de vous accueillir pour {{event_title}} dès {{start_time}} à {{event_location}}.\n\nÀ demain !",
+            'cta_label' => 'Consulter le programme',
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 1,
+        ],
+        [
+            'rule_key' => 'reminder_j0',
+            'trigger_type' => 'event_j_minus',
+            'category' => 'events',
+            'days_before' => 0,
+            'name' => 'Rappel Jour J',
+            'description' => "Envoyé le matin même de l'événement avec l'adresse et l'heure d'ouverture.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => "[JOUR J] C'est aujourd'hui : {{event_title}} !",
+            'template_body' => "Bonjour {{prenom}},\n\nLe grand jour est arrivé ! {{event_title}} démarre aujourd'hui à {{start_time}} à {{event_location}}.\n\nLes badges et l'accueil vous attendent sur place. Bonne journée avec GDG Lomé !",
+            'cta_label' => "Voir le lieu et l'agenda",
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 1,
+        ],
+
+        // --- Partenaires & Sponsors (4 nouvelles) ---
+        [
+            'rule_key' => 'sponsor_received',
+            'trigger_type' => 'sponsor_received',
+            'category' => 'partners',
+            'days_before' => null,
+            'name' => 'Accusé de réception Sponsor / Partenaire',
+            'description' => "Envoyé automatiquement à l'entreprise dès la réception de sa demande de partenariat.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[GDG Lomé] Merci pour votre demande de partenariat — {{company}}',
+            'template_body' => "Bonjour {{prenom}},\n\nNous avons bien reçu la demande de partenariat de {{company}} pour soutenir les activités du GDG Lomé.\n\nNotre équipe partenariats étudie votre dossier et reviendra vers vous sous 48 heures ouvrées pour échanger sur les modalités de collaboration et la visibilité de votre marque.\n\nMerci pour votre confiance envers la communauté tech togolaise !",
+            'cta_label' => 'Découvrir le dossier Sponsoring',
+            'cta_url' => $site . '/sponsors',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'sponsor_approved',
+            'trigger_type' => 'sponsor_approved',
+            'category' => 'partners',
+            'days_before' => null,
+            'name' => 'Confirmation Partenaire validé',
+            'description' => "Envoyé lors de la validation d'un sponsor : remerciement officiel + demande de logo HD.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[GDG Lomé] Bienvenue parmi nos partenaires officiels, {{company}} !',
+            'template_body' => "Bonjour {{prenom}},\n\nC'est officiel : nous sommes ravis de compter {{company}} parmi les partenaires officiels de {{event_title}} ({{tier}}) !\n\nPour préparer votre mise en avant sur le site, les supports imprimés et les réseaux sociaux, merci de nous transmettre en réponse :\n• Votre logo haute définition (SVG ou PNG transparent)\n• Un court texte de présentation (2 à 3 lignes)\n• Le lien vers votre site web ou page LinkedIn\n\nUn grand merci pour votre engagement auprès des développeurs de Lomé.",
+            'cta_label' => 'Voir notre espace partenaires',
+            'cta_url' => $site . '/sponsors',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'partner_logistics_reminder',
+            'trigger_type' => 'partner_logistics_reminder',
+            'category' => 'partners',
+            'days_before' => 2,
+            'name' => 'Rappel logistique Partenaires (J-7 / J-2)',
+            'description' => "Horaires d'installation des stands, accès VIP et contacts de l'équipe sur place.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[Logistique Partenaire] Installation & accès — {{event_title}}',
+            'template_body' => "Bonjour {{prenom}},\n\n{{event_title}} approche à grands pas ! Voici les informations logistiques pour l'équipe {{company}} :\n\n• Lieu : {{event_location}}\n• Date : {{event_date}}\n• Installation des stands : dès 07h30 (accueil dédié partenaires)\n• Contact coordination sur place : +228 99 18 16 25\n\nN'hésitez pas à nous signaler tout besoin spécifique (prises électriques, badges supplémentaires, roll-ups).",
+            'cta_label' => 'Consulter le programme',
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'partner_post_event_thanks',
+            'trigger_type' => 'partner_post_event_thanks',
+            'category' => 'partners',
+            'days_before' => -2,
+            'name' => 'Remerciement & bilan Partenaires (J+2)',
+            'description' => "Remerciement après l'événement avec lien vers la galerie photos et le bilan.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => 'Merci {{company}} ! Retour en images sur {{event_title}}',
+            'template_body' => "Bonjour {{prenom}},\n\nAu nom de toute l'équipe du GDG Lomé et des centaines de participants, un immense merci à {{company}} pour avoir rendu {{event_title}} possible !\n\nLes photos officielles de l'événement sont déjà en ligne et notre rapport de bilan (fréquentation, portée sociale, temps forts) vous sera partagé très prochainement.\n\nNous serions ravis de poursuivre cette belle collaboration lors de nos prochains rendez-vous.",
+            'cta_label' => 'Voir les photos officielles',
+            'cta_url' => $site . '/galerie',
+            'require_poster' => 0,
+        ],
+
+        // --- Speakers / Intervenants (5 nouvelles) ---
+        [
+            'rule_key' => 'speaker_cfp_received',
+            'trigger_type' => 'speaker_cfp_received',
+            'category' => 'speakers',
+            'days_before' => null,
+            'name' => 'Accusé de réception candidature Speaker (CFP)',
+            'description' => "Confirme immédiatement la bonne réception d'une proposition de talk.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[GDG Lomé · CFP] Proposition bien reçue : {{talk_title}}',
+            'template_body' => "Bonjour {{prenom}},\n\nMerci d'avoir soumis votre proposition de session « {{talk_title}} » pour {{event_title}} !\n\nNotre comité de sélection examine chaque candidature avec attention. Vous recevrez notre retour dès la clôture de la phase d'évaluation.\n\nMerci de contribuer au partage de connaissances dans la communauté tech à Lomé.",
+            'cta_label' => "Découvrir l'événement",
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'speaker_selected',
+            'trigger_type' => 'speaker_selected',
+            'category' => 'speakers',
+            'days_before' => null,
+            'name' => 'Sélection Speaker validée',
+            'description' => "Annonce la sélection du speaker et demande sa bio, photo HD et slides.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => 'Félicitations {{prenom}} ! Votre talk est retenu pour {{event_title}}',
+            'template_body' => "Bonjour {{prenom}},\n\nExcellente nouvelle : votre session « {{talk_title}} » a été sélectionnée pour {{event_title}} le {{event_date}} à {{event_location}} !\n\nAfin de publier votre fiche speaker et préparer votre visuel d'annonce, merci de nous confirmer votre présence et de nous envoyer :\n• Votre photo portrait HD\n• Une courte bio (3 à 4 lignes)\n• Vos liens LinkedIn / X / GitHub\n\nBienvenue dans le line-up GDG Lomé !",
+            'cta_label' => 'Voir la page événement',
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'speaker_not_selected',
+            'trigger_type' => 'speaker_not_selected',
+            'category' => 'speakers',
+            'days_before' => null,
+            'name' => 'Réponse courtoise Speaker non retenu',
+            'description' => "Message bienveillant avec invitation à assister à l'événement et aux prochains CFP.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[GDG Lomé · CFP] Merci pour votre proposition pour {{event_title}}',
+            'template_body' => "Bonjour {{prenom}},\n\nMerci sincèrement d'avoir proposé la session « {{talk_title}} » pour {{event_title}}.\n\nNous avons reçu un très grand nombre de propositions de grande qualité et, avec un nombre limité de créneaux, nous n'avons malheureusement pas pu retenir votre sujet pour cette édition.\n\nNous serions toutefois ravis de vous accueillir parmi nous le {{event_date}} et vous encourageons vivement à soumettre vos prochains sujets lors de nos meetups mensuels !",
+            'cta_label' => 'Réserver ma place participant',
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'speaker_slides_reminder',
+            'trigger_type' => 'speaker_slides_reminder',
+            'category' => 'speakers',
+            'days_before' => 5,
+            'name' => 'Rappel Speaker & soumission des slides (J-5)',
+            'description' => "Rappel du créneau, du matériel disponible en salle et de l'envoi des slides.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[J-5 Speaker] Vos slides & infos techniques — {{event_title}}',
+            'template_body' => "Bonjour {{prenom}},\n\nPlus que 5 jours avant votre intervention « {{talk_title}} » à {{event_title}} !\n\n• Créneau prévu : {{time_slot}}\n• Lieu : {{event_location}}\n• Équipement salle : vidéoprojecteur HDMI, micro sans fil et Wi-Fi dédié speakers\n\nMerci de nous transmettre une copie PDF ou lien Google Slides de votre support avant la veille afin d'assurer un passage fluide sur scène.",
+            'cta_label' => 'Consulter le programme',
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'speaker_post_event_thanks',
+            'trigger_type' => 'speaker_post_event_thanks',
+            'category' => 'speakers',
+            'days_before' => -1,
+            'name' => 'Remerciement Speaker (J+1)',
+            'description' => "Remerciement chaleureux après la session avec lien vers les photos.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => 'Un grand merci {{prenom}} pour votre talk à {{event_title}} !',
+            'template_body' => "Bonjour {{prenom}},\n\nMerci infiniment pour votre intervention « {{talk_title}} » lors de {{event_title}} ! Votre partage d'expérience a inspiré toute la communauté.\n\nRetrouvez dès maintenant les premiers clichés de l'événement dans notre galerie communautaire et n'hésitez pas à partager vos slides avec les participants.",
+            'cta_label' => 'Voir les photos de la session',
+            'cta_url' => $site . '/galerie',
+            'require_poster' => 0,
+        ],
+
+        // --- Participants & Événements (4 nouvelles) ---
+        [
+            'rule_key' => 'participant_registration_confirm',
+            'trigger_type' => 'participant_registration_confirm',
+            'category' => 'events',
+            'days_before' => null,
+            'name' => "Confirmation d'inscription participant",
+            'description' => "Confirmation immédiate envoyée au participant dès la validation de son inscription.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => "[GDG Lomé] Inscription confirmée : {{event_title}}",
+            'template_body' => "Bonjour {{prenom}},\n\nVotre inscription à {{event_title}} est bien confirmée !\n\nNous vous donnons rendez-vous le {{event_date}} à {{event_location}}. Conservez cet email, il vous servira de référence lors de votre arrivée à l'accueil.\n\nÀ très vite !",
+            'cta_label' => "Voir la fiche de l'événement",
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'new_event_published',
+            'trigger_type' => 'new_event_published',
+            'category' => 'events',
+            'days_before' => null,
+            'name' => "Annonce d'un nouvel événement (newsletter)",
+            'description' => "Alerte envoyée aux abonnés newsletter dès la publication d'un nouvel événement.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[GDG Lomé] Nouvel événement : {{event_title}}',
+            'template_body' => "Bonjour,\n\nUn nouvel événement GDG Lomé vient d'être annoncé : {{event_title}} !\n\nRendez-vous le {{event_date}} à {{event_location}}. Les places étant limitées, réservez la vôtre dès maintenant pour ne rien manquer.",
+            'cta_label' => "S'inscrire à l'événement",
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'post_event_feedback',
+            'trigger_type' => 'post_event_feedback',
+            'category' => 'events',
+            'days_before' => -1,
+            'name' => 'Remerciement & sondage de satisfaction (J+1)',
+            'description' => "Recueil des retours participants le lendemain + lien vers la galerie photos.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => 'Merci pour votre participation à {{event_title}} ! Votre avis compte',
+            'template_body' => "Bonjour {{prenom}},\n\nMerci d'avoir participé à {{event_title}} ! Votre présence et votre énergie font la force du GDG Lomé.\n\nPrenez 2 minutes pour partager votre avis afin de nous aider à rendre les prochains événements encore meilleurs, et revivez les meilleurs moments dans notre galerie photos.",
+            'cta_label' => 'Voir la galerie photos',
+            'cta_url' => $site . '/galerie',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'post_event_certificate',
+            'trigger_type' => 'post_event_certificate',
+            'category' => 'events',
+            'days_before' => -2,
+            'name' => 'Disponibilité des attestations / certificats (J+2)',
+            'description' => "Notification envoyée aux participants dès que leurs attestations sont prêtes.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[GDG Lomé] Votre attestation {{event_title}} est disponible',
+            'template_body' => "Bonjour {{prenom}},\n\nBonne nouvelle ! Les attestations officielles de participation à {{event_title}} sont désormais disponibles.\n\nVous pouvez récupérer la vôtre et la partager sur LinkedIn en mentionnant @GDGLome. Encore bravo pour votre participation active !",
+            'cta_label' => 'Accéder à mon attestation',
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 0,
+        ],
+
+        // --- Bénévoles & Communauté (3 nouvelles) ---
+        [
+            'rule_key' => 'volunteer_received_welcome',
+            'trigger_type' => 'volunteer_received_welcome',
+            'category' => 'community',
+            'days_before' => null,
+            'name' => 'Accusé de réception & accueil Bénévole',
+            'description' => "Confirme la candidature bénévole, puis accueille les membres acceptés (WhatsApp + briefing).",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[GDG Lomé] Bienvenue dans la team Bénévoles, {{prenom}} !',
+            'template_body' => "Bonjour {{prenom}},\n\nMerci de vous engager à nos côtés comme bénévole au sein du GDG Lomé !\n\nVotre profil a bien été enregistré. Une fois votre cellule confirmée, vous recevrez l'invitation au groupe WhatsApp des bénévoles ainsi que la date de notre session de briefing avant {{event_title}}.\n\nEnsemble, faisons rayonner la tech au Togo !",
+            'cta_label' => 'Rejoindre la communauté',
+            'cta_url' => $site . '/benevoles',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'newsletter_welcome',
+            'trigger_type' => 'newsletter_welcome',
+            'category' => 'community',
+            'days_before' => null,
+            'name' => 'Bienvenue abonné Newsletter',
+            'description' => "Email d'accueil envoyé automatiquement dès l'inscription depuis le site.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[GDG Lomé] Bienvenue dans la newsletter de la communauté !',
+            'template_body' => "Bonjour {{prenom}},\n\nMerci de vous être inscrit(e) à la newsletter officielle du GDG Lomé.\n\nVous recevrez désormais en avant-première nos prochains événements (DevFest, Build with AI, Cloud Study Jams, Meetups), nos appels à speakers et les actualités de la communauté.\n\nÀ très bientôt !",
+            'cta_label' => "Découvrir l'agenda des événements",
+            'cta_url' => $site . '/agenda',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'lost_found_alert',
+            'trigger_type' => 'lost_found_alert',
+            'category' => 'community',
+            'days_before' => null,
+            'name' => 'Alerte Objet perdu / trouvé',
+            'description' => "Modèle d'alerte communautaire envoyé aux abonnés lorsqu'un objet est signalé.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[Objet perdu / trouvé] {{item_name}} — {{event_title}} · GDG Lomé',
+            'template_body' => "Bonjour,\n\nLors de l'événement {{event_title}}, un objet a été signalé : {{item_name}}.\n\nSi vous avez la moindre information ou si cet objet vous appartient, merci de nous contacter rapidement sur WhatsApp ou via la page dédiée.",
+            'cta_label' => 'Voir la fiche Objets perdus',
+            'cta_url' => $site . '/objets-perdus',
+            'require_poster' => 0,
+        ],
+
+        // --- Boutique Goodies (1 nouvelle) ---
+        [
+            'rule_key' => 'goodies_promo_alert',
+            'trigger_type' => 'goodies_promo_alert',
+            'category' => 'shop',
+            'days_before' => null,
+            'name' => 'Alerte nouvelle collection / promo Goodies',
+            'description' => "Annonce aux abonnés lorsqu'une nouvelle collection ou promo sort en boutique.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => 'info@gdglome.org',
+            'template_subject' => '[Boutique GDG Lomé] Nouveauté : {{goodie_name}} disponible !',
+            'template_body' => "Bonjour {{prenom}},\n\nLa boutique officielle GDG Lomé fait peau neuve ! Découvrez {{goodie_name}} (offre communauté : {{promo_price}}) disponible en quantité limitée.\n\nCommandez le vôtre dès aujourd'hui et portez fièrement les couleurs de la communauté tech de Lomé.",
+            'cta_label' => 'Découvrir la boutique Goodies',
+            'cta_url' => $site . '/goodies',
+            'require_poster' => 0,
+        ],
+    ];
+}
+
+function ensureAutomationsReady(PDO $pdo): void {
+    static $ready = false;
+    if ($ready) {
+        return;
+    }
+
+    try {
+        $cols = [];
+        foreach ($pdo->query('SHOW COLUMNS FROM automation_rules')->fetchAll() as $c) {
+            $cols[strtolower((string)$c['Field'])] = $c;
+        }
+
+        if (isset($cols['trigger_type']) && stripos((string)$cols['trigger_type']['Type'], 'enum') !== false) {
+            $pdo->exec('ALTER TABLE automation_rules MODIFY COLUMN trigger_type VARCHAR(64) NOT NULL');
+        }
+        if (!isset($cols['rule_key'])) {
+            $pdo->exec('ALTER TABLE automation_rules ADD COLUMN rule_key VARCHAR(64) NULL UNIQUE AFTER id');
+        }
+        if (!isset($cols['category'])) {
+            $pdo->exec("ALTER TABLE automation_rules ADD COLUMN category VARCHAR(40) NOT NULL DEFAULT 'events' AFTER trigger_type");
+        }
+        if (!isset($cols['description'])) {
+            $pdo->exec('ALTER TABLE automation_rules ADD COLUMN description VARCHAR(255) NULL AFTER category');
+        }
+        if (!isset($cols['cta_label'])) {
+            $pdo->exec('ALTER TABLE automation_rules ADD COLUMN cta_label VARCHAR(120) NULL AFTER template_body');
+        }
+        if (!isset($cols['cta_url'])) {
+            $pdo->exec('ALTER TABLE automation_rules ADD COLUMN cta_url VARCHAR(500) NULL AFTER cta_label');
+        }
+    } catch (Throwable $e) {
+        // Non-blocking if ALTER is restricted
+    }
+
+    $defs = getDefaultAutomationDefinitions();
+    try {
+        $existing = $pdo->query('SELECT id, rule_key, trigger_type, days_before, category, description, cta_label, cta_url FROM automation_rules')->fetchAll();
+        $byKey = [];
+        $byTriggerDays = [];
+        foreach ($existing as $row) {
+            if (!empty($row['rule_key'])) {
+                $byKey[(string)$row['rule_key']] = $row;
+            }
+            $tdKey = (string)$row['trigger_type'] . '::' . ($row['days_before'] === null ? 'null' : (string)$row['days_before']);
+            $byTriggerDays[$tdKey] = $row;
+        }
+
+        $updMeta = $pdo->prepare(
+            "UPDATE automation_rules
+             SET rule_key = ?,
+                 category = ?,
+                 description = COALESCE(NULLIF(description, ''), ?),
+                 cta_label = COALESCE(NULLIF(cta_label, ''), ?),
+                 cta_url = COALESCE(NULLIF(cta_url, ''), ?)
+             WHERE id = ?"
+        );
+
+        $ins = $pdo->prepare(
+            'INSERT IGNORE INTO automation_rules
+             (rule_key, name, trigger_type, category, description, enabled, days_before, channel, target, template_subject, template_body, cta_label, cta_url, require_poster)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+        );
+
+        foreach ($defs as $def) {
+            $rk = (string)$def['rule_key'];
+            $tdKey = (string)$def['trigger_type'] . '::' . ($def['days_before'] === null ? 'null' : (string)$def['days_before']);
+            if (isset($byKey[$rk])) {
+                continue;
+            }
+            if (isset($byTriggerDays[$tdKey])) {
+                $match = $byTriggerDays[$tdKey];
+                $updMeta->execute([
+                    $rk,
+                    $def['category'],
+                    $def['description'],
+                    $def['cta_label'],
+                    $def['cta_url'],
+                    (int)$match['id'],
+                ]);
+                continue;
+            }
+            $ins->execute([
+                $rk,
+                $def['name'],
+                $def['trigger_type'],
+                $def['category'],
+                $def['description'],
+                (int)$def['enabled'],
+                $def['days_before'],
+                $def['channel'],
+                $def['target'],
+                $def['template_subject'],
+                $def['template_body'],
+                $def['cta_label'],
+                $def['cta_url'],
+                (int)$def['require_poster'],
+            ]);
+        }
+    } catch (Throwable $e) {
+        // Non-blocking
+    }
+
+    $ready = true;
+}
+
+function findAutomationRule(PDO $pdo, string $ruleKey): ?array {
+    try {
+        ensureAutomationsReady($pdo);
+        $stmt = $pdo->prepare('SELECT * FROM automation_rules WHERE rule_key = ? OR trigger_type = ? LIMIT 1');
+        $stmt->execute([$ruleKey, $ruleKey]);
+        $row = $stmt->fetch();
+        return is_array($row) ? $row : null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+function formatAutomationRow(array $row): array {
+    $enabled = (int)($row['enabled'] ?? 0) === 1;
+    $requirePoster = (int)($row['require_poster'] ?? 0) === 1;
+    $daysBefore = ($row['days_before'] === null || $row['days_before'] === '') ? null : (int)$row['days_before'];
+    $category = trim((string)($row['category'] ?? '')) ?: 'events';
+    $ruleKey = trim((string)($row['rule_key'] ?? '')) ?: (string)($row['trigger_type'] ?? '');
+    return [
+        'id' => (int)($row['id'] ?? 0),
+        'rule_key' => $ruleKey,
+        'type' => $ruleKey,
+        'name' => (string)($row['name'] ?? ''),
+        'trigger_type' => (string)($row['trigger_type'] ?? ''),
+        'category' => $category,
+        'description' => (string)($row['description'] ?? ''),
+        'enabled' => $enabled ? 1 : 0,
+        'days_before' => $daysBefore,
+        'channel' => (string)($row['channel'] ?? 'email'),
+        'target' => (string)($row['target'] ?? 'info@gdglome.org'),
+        'template_subject' => (string)($row['template_subject'] ?? ''),
+        'subject' => (string)($row['template_subject'] ?? ''),
+        'template_body' => (string)($row['template_body'] ?? ''),
+        'body' => (string)($row['template_body'] ?? ''),
+        'cta_label' => isset($row['cta_label']) && $row['cta_label'] !== null ? (string)$row['cta_label'] : null,
+        'ctaLabel' => isset($row['cta_label']) && $row['cta_label'] !== null ? (string)$row['cta_label'] : null,
+        'cta_url' => isset($row['cta_url']) && $row['cta_url'] !== null ? (string)$row['cta_url'] : null,
+        'ctaUrl' => isset($row['cta_url']) && $row['cta_url'] !== null ? (string)$row['cta_url'] : null,
+        'poster_url' => !empty($row['poster_url']) ? (string)$row['poster_url'] : null,
+        'posterUrl' => !empty($row['poster_url']) ? (string)$row['poster_url'] : null,
+        'require_poster' => $requirePoster ? 1 : 0,
+        'requirePoster' => $requirePoster,
+        'updated_at' => $row['updated_at'] ?? null,
+        'updatedAt' => $row['updated_at'] ?? null,
+    ];
+}
+
+function getAutomationSampleVars(): array {
+    $site = publicSiteBaseUrl();
+    return [
+        'prenom' => 'Kofi',
+        'name' => 'Kofi Mensah',
+        'full_name' => 'Kofi Mensah',
+        'email' => 'kofi.mensah@example.tg',
+        'event_title' => 'DevFest Lomé 2027',
+        'event_date' => 'Samedi 12 décembre 2027 · 09h00',
+        'start_time' => '09h00',
+        'event_location' => 'Blue Zone Canal Olympia, Lomé',
+        'venue' => 'Blue Zone Canal Olympia, Lomé',
+        'company' => 'TechTogo SARL',
+        'tier' => 'Gold Sponsor',
+        'talk_title' => 'Construire des agents IA en production',
+        'time_slot' => '11h00 – 11h45 (Salle A)',
+        'item_name' => 'Chargeur USB-C 65W',
+        'item_title' => 'Chargeur USB-C 65W',
+        'location_hint' => 'Salle principale près du stand GDG',
+        'goodie_name' => 'T-shirt DevFest Lomé Édition Limitée',
+        'promo_price' => '5 000 FCFA',
+        'event_url' => $site . '/agenda',
+        'gallery_url' => $site . '/galerie',
+        'whatsapp_url' => 'https://chat.whatsapp.com/gdglome',
+    ];
+}
+
+function renderAutomationEmailPreview(array $rule, array $overrides = []): array {
+    $vars = getAutomationSampleVars();
+
+    $rawSubject = (string)($overrides['subject'] ?? $overrides['template_subject'] ?? $rule['template_subject'] ?? '[GDG Lomé] Notification');
+    $rawBody = (string)($overrides['body'] ?? $overrides['template_body'] ?? $rule['template_body'] ?? '');
+    $rawCtaLabel = (string)($overrides['ctaLabel'] ?? $overrides['cta_label'] ?? $rule['cta_label'] ?? '');
+    $rawCtaUrl = (string)($overrides['ctaUrl'] ?? $overrides['cta_url'] ?? $rule['cta_url'] ?? '');
+    $posterUrl = $overrides['posterUrl'] ?? $overrides['poster_url'] ?? ($rule['poster_url'] ?? null);
+    $posterUrl = is_string($posterUrl) && trim($posterUrl) !== '' ? trim($posterUrl) : null;
+    $category = (string)($overrides['category'] ?? $rule['category'] ?? 'events');
+
+    $subject = renderTemplate($rawSubject, $vars);
+    $body = renderTemplate($rawBody, $vars);
+    $ctaLabel = renderTemplate($rawCtaLabel, $vars);
+    $ctaUrl = renderTemplate($rawCtaUrl, $vars);
+
+    $badgeMap = [
+        'partners' => ['Partenaires & Sponsors', '#F9AB00'],
+        'speakers' => ['Speakers · CFP GDG Lomé', '#EA4335'],
+        'events' => ['Événements · GDG Lomé', '#4285F4'],
+        'community' => ['Communauté GDG Lomé', '#34A853'],
+        'shop' => ['Boutique Goodies GDG', '#4285F4'],
+    ];
+    [$badge, $badgeColor] = $badgeMap[$category] ?? ['GDG Lomé · Notification', '#4285F4'];
+
+    $html = buildGdgEmailHtml([
+        'title' => $subject,
+        'badge' => $badge,
+        'badgeColor' => $badgeColor,
+        'body' => $body,
+        'posterUrl' => $posterUrl,
+        'ctaLabel' => $ctaLabel,
+        'ctaUrl' => $ctaUrl,
+        'ctaColor' => $badgeColor === '#F9AB00' ? '#111827' : $badgeColor,
+    ]);
+
+    return [
+        'subject' => $subject,
+        'body' => $body,
+        'ctaLabel' => $ctaLabel,
+        'ctaUrl' => $ctaUrl,
+        'posterUrl' => $posterUrl,
+        'html' => $html,
+    ];
 }

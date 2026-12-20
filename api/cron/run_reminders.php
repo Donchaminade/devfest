@@ -5,13 +5,14 @@ require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../lib/notifier.php';
 
 function runEventReminders(PDO $pdo): array {
+    ensureAutomationsReady($pdo);
     $rulesStmt = $pdo->query(
-        "SELECT * FROM automation_rules WHERE trigger_type = 'event_j_minus' AND enabled = 1 AND days_before IS NOT NULL"
+        "SELECT * FROM automation_rules WHERE enabled = 1 AND days_before IS NOT NULL"
     );
     $rules = $rulesStmt->fetchAll();
 
     $eventsStmt = $pdo->query(
-        "SELECT * FROM events WHERE status = 'upcoming' AND event_date >= CURDATE()"
+        "SELECT * FROM events WHERE event_date >= DATE_SUB(CURDATE(), INTERVAL 3 DAY)"
     );
     $events = $eventsStmt->fetchAll();
 
@@ -72,12 +73,15 @@ function runEventReminders(PDO $pdo): array {
                 'start_time' => $evt['start_time'],
                 'end_time' => $evt['end_time'] ?? '16:00',
                 'venue' => $evt['venue'],
+                'event_location' => $evt['venue'],
                 'days_left' => (string)$daysLeft,
             ];
             $subject = renderTemplate((string)$rule['template_subject'], $vars);
             $body = renderTemplate((string)$rule['template_body'], $vars);
             $eventUrl = publicSiteBaseUrl() . '/agenda/' . rawurlencode($evtSlug);
-            $dayBadge = $daysLeft === 0 ? 'Jour J · Rappel événement' : "Rappel J-{$daysLeft}";
+            $dayBadge = $daysLeft === 0
+                ? 'Jour J · Rappel événement'
+                : ($daysLeft > 0 ? "Rappel J-{$daysLeft}" : ('Suivi J+' . abs($daysLeft)));
 
             $meta = [
                 'Date' => formatFrenchEventDate((string)$evt['event_date']),
@@ -100,7 +104,7 @@ function runEventReminders(PDO $pdo): array {
                         'badgeColor' => $daysLeft === 0 ? '#EA4335' : '#F9AB00',
                         'meta' => $meta,
                         'ctaLabel' => "Voir la fiche de l'événement",
-                        'ctaUrl' => $eventUrl,
+                        'ctaUrl' => trim((string)($rule['cta_url'] ?? '')) !== '' ? renderTemplate((string)$rule['cta_url'], $vars) : $eventUrl,
                         'ctaColor' => '#4285F4',
                     ]);
                 } elseif ($channel === 'webhook' && filter_var($target, FILTER_VALIDATE_URL)) {
@@ -176,7 +180,7 @@ function runEventReminders(PDO $pdo): array {
                     'badge' => $dayBadge,
                     'badgeColor' => $daysLeft === 0 ? '#EA4335' : '#F9AB00',
                     'meta' => $meta,
-                    'ctaLabel' => "Infos pratiques & programme",
+                    'ctaLabel' => trim((string)($rule['cta_label'] ?? '')) !== '' ? renderTemplate((string)$rule['cta_label'], $vars) : "Infos pratiques & programme",
                     'ctaUrl' => $eventUrl,
                     'ctaColor' => '#4285F4',
                 ]);
