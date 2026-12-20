@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS site_settings (
   sponsor_deck_url VARCHAR(500) NULL,
   sponsor_deck_enabled TINYINT(1) NOT NULL DEFAULT 1,
   sponsor_tiers_json JSON NULL,
+  gallery_seeded TINYINT(1) NOT NULL DEFAULT 0,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -120,6 +121,7 @@ CREATE TABLE IF NOT EXISTS volunteers (
   cellule VARCHAR(80) NOT NULL DEFAULT 'Organisation',
   roles_json JSON NULL,
   cellules_json JSON NULL,
+  event_ids_json JSON NULL,
   editions_json JSON NULL,
   bio TEXT NOT NULL,
   contribution TEXT NOT NULL,

@@ -23,6 +23,7 @@ function ensureVolunteerTaxonomyColumns(PDO $pdo): void {
     $alters = [
         ['volunteers', 'roles_json', 'JSON NULL'],
         ['volunteers', 'cellules_json', 'JSON NULL'],
+        ['volunteers', 'event_ids_json', 'JSON NULL'],
         ['site_settings', 'volunteer_roles_json', 'JSON NULL'],
         ['site_settings', 'volunteer_cellules_json', 'JSON NULL'],
     ];
@@ -56,6 +57,7 @@ function mapVolunteerRow(array $row): array {
         'photo' => $row['photo'],
         'cellule' => $row['cellule'],
         'cellules' => $cellules,
+        'eventIds' => decodeJsonList($row['event_ids_json'] ?? ($row['eventIds'] ?? ($row['event_ids'] ?? null))),
         'editions' => decodeJsonList($row['editions_json'] ?? null),
         'bio' => $row['bio'],
         'contribution' => $row['contribution'],
@@ -207,7 +209,6 @@ function ensureGalleryTable(PDO $pdo): void {
     if ($done) return;
     $done = true;
     try {
-        $exists = (int)$pdo->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'gallery_photos'")->fetchColumn() > 0;
         $pdo->exec("CREATE TABLE IF NOT EXISTS gallery_photos (
           id INT AUTO_INCREMENT PRIMARY KEY,
           src VARCHAR(500) NOT NULL,
@@ -216,30 +217,52 @@ function ensureGalleryTable(PDO $pdo): void {
           sort_order INT NOT NULL DEFAULT 0,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        $count = (int)$pdo->query('SELECT COUNT(*) FROM gallery_photos')->fetchColumn();
-        if ($count === 0 && !$exists) {
-            // Premiere creation : on reprend les photos actuellement affichees sur /galerie.
-            $seed = [
-                ['/images/gallery/devfest-2026-01.webp', 'Photo de groupe DevFest Lomé 2026 — Blue Zone', 'DevFest 2026'],
-                ['/images/gallery/devfest-2026-j2-01.webp', 'DevFest Lomé 2026 · Jour 2 Hôtel SARAKAWA', 'DevFest 2026'],
-                ['/images/gallery/io-extended-2026-01.webp', 'Google I/O Extended Lomé 2026 · Atelier IA', 'Google I/O Extended'],
-                ['/images/gallery/devfest-2025-01.webp', 'Communauté DevFest Lomé 2025', 'DevFest 2025'],
-                ['/images/gallery/devfest-2026-j2-02.webp', 'Panel & networking DevFest 2026', 'DevFest 2026'],
-                ['/images/gallery/io-extended-2026-02.webp', 'Codelabs Gemini & Android — I/O Extended', 'Google I/O Extended'],
-                ['/images/gallery/devfest-2025-02.webp', 'Conférence plénière DevFest Lomé 2025', 'DevFest 2025'],
-                ['/images/gallery/devfest-2026-05.webp', 'Public & échanges DevFest Lomé 2026', 'DevFest 2026'],
-                ['/images/gallery/devfest-2026-02.webp', 'Keynote d\'ouverture DevFest Lomé 2026', 'DevFest 2026'],
-                ['/images/gallery/devfest-2026-03.webp', 'Session technique Cloud & IA', 'DevFest 2026'],
-                ['/images/gallery/devfest-2026-04.webp', 'Équipe d\'organisation & bénévoles', 'DevFest 2026'],
-                ['/images/gallery/devfest-2026-06.webp', 'Ambiance communauté GDG Lomé', 'DevFest 2026'],
-                ['/images/gallery/devfest-2026-07.webp', 'Intervenants & Q&A sur scène', 'DevFest 2026'],
-                ['/images/gallery/devfest-2026-08.webp', 'Rencontres partenaires & développeurs', 'DevFest 2026'],
-                ['/images/gallery/devfest-2025-03.webp', 'Souvenirs DevFest Lomé 2025', 'DevFest 2025'],
-                ['/images/gallery/devfest-2026-j2-03.webp', 'Clôture & chill-out Hôtel SARAKAWA', 'DevFest 2026'],
-            ];
-            $ins = $pdo->prepare('INSERT INTO gallery_photos (src, caption, edition, sort_order) VALUES (?,?,?,?)');
-            foreach ($seed as $i => $row) {
-                $ins->execute([$row[0], $row[1], $row[2], $i]);
+
+        $hasFlagColumn = false;
+        $alreadySeeded = false;
+        try {
+            $colCheck = $pdo->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'site_settings' AND COLUMN_NAME = 'gallery_seeded'");
+            $colCheck->execute();
+            if ((int)$colCheck->fetchColumn() === 0) {
+                $pdo->exec('ALTER TABLE site_settings ADD COLUMN gallery_seeded TINYINT(1) NOT NULL DEFAULT 0');
+            }
+            $pdo->exec('INSERT IGNORE INTO site_settings (id) VALUES (1)');
+            $alreadySeeded = (int)$pdo->query('SELECT gallery_seeded FROM site_settings WHERE id = 1')->fetchColumn() > 0;
+            $hasFlagColumn = true;
+        } catch (Throwable $e) {
+            $autoInc = $pdo->query("SELECT AUTO_INCREMENT FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'gallery_photos'")->fetchColumn();
+            $alreadySeeded = $autoInc !== false && $autoInc !== null && (int)$autoInc > 1;
+        }
+
+        if (!$alreadySeeded) {
+            $count = (int)$pdo->query('SELECT COUNT(*) FROM gallery_photos')->fetchColumn();
+            if ($count === 0) {
+                // Premiere initialisation : on reprend les photos actuellement affichees sur /galerie.
+                $seed = [
+                    ['/images/gallery/devfest-2026-01.webp', 'Photo de groupe DevFest Lomé 2026 — Blue Zone', 'DevFest 2026'],
+                    ['/images/gallery/devfest-2026-j2-01.webp', 'DevFest Lomé 2026 · Jour 2 Hôtel SARAKAWA', 'DevFest 2026'],
+                    ['/images/gallery/io-extended-2026-01.webp', 'Google I/O Extended Lomé 2026 · Atelier IA', 'Google I/O Extended'],
+                    ['/images/gallery/devfest-2025-01.webp', 'Communauté DevFest Lomé 2025', 'DevFest 2025'],
+                    ['/images/gallery/devfest-2026-j2-02.webp', 'Panel & networking DevFest 2026', 'DevFest 2026'],
+                    ['/images/gallery/io-extended-2026-02.webp', 'Codelabs Gemini & Android — I/O Extended', 'Google I/O Extended'],
+                    ['/images/gallery/devfest-2025-02.webp', 'Conférence plénière DevFest Lomé 2025', 'DevFest 2025'],
+                    ['/images/gallery/devfest-2026-05.webp', 'Public & échanges DevFest Lomé 2026', 'DevFest 2026'],
+                    ['/images/gallery/devfest-2026-02.webp', 'Keynote d\'ouverture DevFest Lomé 2026', 'DevFest 2026'],
+                    ['/images/gallery/devfest-2026-03.webp', 'Session technique Cloud & IA', 'DevFest 2026'],
+                    ['/images/gallery/devfest-2026-04.webp', 'Équipe d\'organisation & bénévoles', 'DevFest 2026'],
+                    ['/images/gallery/devfest-2026-06.webp', 'Ambiance communauté GDG Lomé', 'DevFest 2026'],
+                    ['/images/gallery/devfest-2026-07.webp', 'Intervenants & Q&A sur scène', 'DevFest 2026'],
+                    ['/images/gallery/devfest-2026-08.webp', 'Rencontres partenaires & développeurs', 'DevFest 2026'],
+                    ['/images/gallery/devfest-2025-03.webp', 'Souvenirs DevFest Lomé 2025', 'DevFest 2025'],
+                    ['/images/gallery/devfest-2026-j2-03.webp', 'Clôture & chill-out Hôtel SARAKAWA', 'DevFest 2026'],
+                ];
+                $ins = $pdo->prepare('INSERT INTO gallery_photos (src, caption, edition, sort_order) VALUES (?,?,?,?)');
+                foreach ($seed as $i => $row) {
+                    $ins->execute([$row[0], $row[1], $row[2], $i]);
+                }
+            }
+            if ($hasFlagColumn) {
+                $pdo->exec('UPDATE site_settings SET gallery_seeded = 1 WHERE id = 1');
             }
         }
     } catch (Throwable $e) {
@@ -988,15 +1011,16 @@ try {
             $slug = trim((string)($b['slug'] ?? strtolower(preg_replace('/[^a-z0-9]+/i', '-', (string)($b['name'] ?? $id)))));
             ensureVolunteerTaxonomyColumns($pdo);
             [$role, $cellule, $roles, $cellules] = volunteerListsFromBody($b);
+            $eventIds = decodeJsonList($b['eventIds'] ?? ($b['event_ids'] ?? null));
             $stmt = $pdo->prepare(
-                'INSERT INTO volunteers (id, slug, name, role, badge, is_example, photo, cellule, roles_json, cellules_json, editions_json, bio, contribution, missions_json, socials_json)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                'INSERT INTO volunteers (id, slug, name, role, badge, is_example, photo, cellule, roles_json, cellules_json, event_ids_json, editions_json, bio, contribution, missions_json, socials_json)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
             );
             $stmt->execute([
                 $id, $slug, (string)($b['name'] ?? ''), $role,
                 (string)($b['badge'] ?? 'Bénévole'), !empty($b['isExample']) ? 1 : 0,
                 (string)($b['photo'] ?? ''), $cellule, json_encode($roles), json_encode($cellules),
-                json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
+                json_encode($eventIds), json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
                 (string)($b['contribution'] ?? ''), json_encode($b['missions'] ?? []),
                 json_encode($b['socials'] ?? new stdClass()),
             ]);
@@ -1007,6 +1031,7 @@ try {
     if (preg_match('#^/volunteers/([^/]+)$#', $path, $m)) {
         $key = urldecode($m[1]);
         if ($method === 'GET') {
+            ensureVolunteerTaxonomyColumns($pdo);
             $stmt = $pdo->prepare('SELECT * FROM volunteers WHERE slug = ? OR id = ? LIMIT 1');
             $stmt->execute([$key, $key]);
             $row = $stmt->fetch();
@@ -1018,13 +1043,14 @@ try {
             $b = readJsonBody();
             ensureVolunteerTaxonomyColumns($pdo);
             [$role, $cellule, $roles, $cellules] = volunteerListsFromBody($b);
+            $eventIds = decodeJsonList($b['eventIds'] ?? ($b['event_ids'] ?? null));
             $stmt = $pdo->prepare(
-                'UPDATE volunteers SET name=?, role=?, badge=?, photo=?, cellule=?, roles_json=?, cellules_json=?, editions_json=?, bio=?, contribution=?, missions_json=?, socials_json=? WHERE id=? OR slug=?'
+                'UPDATE volunteers SET name=?, role=?, badge=?, photo=?, cellule=?, roles_json=?, cellules_json=?, event_ids_json=?, editions_json=?, bio=?, contribution=?, missions_json=?, socials_json=? WHERE id=? OR slug=?'
             );
             $stmt->execute([
                 (string)($b['name'] ?? ''), $role, (string)($b['badge'] ?? 'Bénévole'),
                 (string)($b['photo'] ?? ''), $cellule, json_encode($roles), json_encode($cellules),
-                json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
+                json_encode($eventIds), json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
                 (string)($b['contribution'] ?? ''), json_encode($b['missions'] ?? []),
                 json_encode($b['socials'] ?? new stdClass()), $key, $key,
             ]);

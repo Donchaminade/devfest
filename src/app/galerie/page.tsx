@@ -41,7 +41,7 @@ export default function GaleriePage() {
         .then((res) => (res.ok ? res.json() : null))
         .then((json) => {
           const rows = json?.data;
-          if (!active || !Array.isArray(rows) || rows.length === 0) return;
+          if (!active || !Array.isArray(rows)) return;
           setAllPhotos(
             rows
               .filter((r: Record<string, unknown>) => r && typeof r.src === "string" && r.src !== "")

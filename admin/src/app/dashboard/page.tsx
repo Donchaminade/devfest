@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Archive,
@@ -140,6 +140,22 @@ const TAB_LABELS: Record<SectionTab, string> = {
 
 const PAGE_SIZE = 6;
 
+const PUBLIC_SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL || "https://devfest-beta.vercel.app"
+).replace(/\/+$/, "");
+
+function resolvePublicImageUrl(url: string): string {
+  const clean = (url || "").trim();
+  if (!clean) return "";
+  if (clean.startsWith("/uploads/")) {
+    return API_URL ? API_URL + clean : clean;
+  }
+  if (clean.startsWith("/") && !clean.startsWith("//")) {
+    return PUBLIC_SITE_URL + clean;
+  }
+  return clean;
+}
+
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -190,7 +206,7 @@ function normalizeAdminEvent(
     registrationUrl: str(raw.registrationUrl ?? raw.registration_url, local?.registrationUrl ?? ""),
     registrationLabel: str(raw.registrationLabel ?? raw.registration_label, local?.registrationLabel ?? "S'inscrire"),
     registrationActive: bool(raw.registrationActive ?? raw.registration_active, local?.registrationActive ?? status === "upcoming"),
-    image: str(raw.image ?? raw.coverImage ?? raw.cover_image, local?.image ?? ""),
+    image: resolvePublicImageUrl(str(raw.image ?? raw.coverImage ?? raw.cover_image, local?.image ?? "")),
     featured: bool(raw.featured, local?.featured ?? false),
   };
 }
@@ -300,6 +316,16 @@ export default function AdminDashboardPage() {
   }, [currentUser]);
 
   const isReadOnlyUser = currentUser.role === "viewer";
+  const canDelete = !isReadOnlyUser && hasPermission(currentUser, "can_delete");
+
+  const galleryQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const galleryIdMapRef = useRef<Map<string, string>>(new Map());
+  const galleryDeletedLocalIdsRef = useRef<Set<string>>(new Set());
+  const galleryPublishedLocalIdsRef = useRef<Set<string>>(new Set());
+
+  const enqueueGalleryOp = (op: () => Promise<void>) => {
+    galleryQueueRef.current = galleryQueueRef.current.then(op, op);
+  };
 
   const authHeaders = () => {
     const token = typeof window !== "undefined" ? localStorage.getItem("gdg-admin-token") || "" : "";
@@ -376,32 +402,13 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const deleteSponsorFromApi = async (id: string) => {
-    if (!API_URL) return;
-    setApiSyncStatus("syncing");
-    try {
-      const res = await fetch(API_URL + "/sponsors/" + encodeURIComponent(id), {
-        method: "DELETE",
-        headers: authHeaders(),
-      });
-      if (res.status === 401) {
-        localStorage.removeItem("gdg-admin-token");
-        router.replace("/");
-        return;
-      }
-      setApiSyncStatus(res.ok ? "connected" : "error");
-    } catch {
-      setApiSyncStatus("error");
-    }
-  };
-
   // Envoi générique vers l'API Hostinger (source de vérité du site public)
   const syncToApi = async (
     path: string,
     method: "POST" | "PUT" | "DELETE",
     body?: unknown
-  ): Promise<{ ok: boolean; data: Record<string, unknown> | null }> => {
-    if (!API_URL) return { ok: false, data: null };
+  ): Promise<{ ok: boolean; status: number; data: Record<string, unknown> | null }> => {
+    if (!API_URL) return { ok: false, status: 0, data: null };
     setApiSyncStatus("syncing");
     try {
       const res = await fetch(API_URL + path, {
@@ -412,22 +419,49 @@ export default function AdminDashboardPage() {
       if (res.status === 401) {
         localStorage.removeItem("gdg-admin-token");
         router.replace("/");
-        return { ok: false, data: null };
+        return { ok: false, status: 401, data: null };
       }
       const json = await res.json().catch(() => null);
       setApiSyncStatus(res.ok ? "connected" : "error");
-      if (!res.ok) {
+      if (res.status === 403) {
+        notify(
+          json?.error
+            ? String(json.error)
+            : "Action refusée : vous n'avez pas la permission requise."
+        );
+      } else if (!res.ok) {
         notify(
           "Enregistrement local effectué, mais la synchronisation avec le site public a échoué" +
             (json?.error ? " : " + String(json.error) : ".")
         );
       }
-      return { ok: res.ok, data: json?.data ?? null };
+      return { ok: res.ok, status: res.status, data: json?.data ?? null };
     } catch {
       setApiSyncStatus("error");
       notify("Enregistrement local effectué, mais l'API du site public est injoignable.");
-      return { ok: false, data: null };
+      return { ok: false, status: 0, data: null };
     }
+  };
+
+  const handleDeleteEntity = async (
+    apiPath: string,
+    updater: (prev: AdminDataBundle) => AdminDataBundle,
+    successMsg: string
+  ) => {
+    if (!canDelete) {
+      notify("Action bloquée : vous n'avez pas la permission de supprimer cet élément.");
+      return;
+    }
+    if (API_URL) {
+      const res = await syncToApi(apiPath, "DELETE");
+      if (res.status === 403) return;
+    }
+    setData((prev) => {
+      const next = updater(prev);
+      saveLocalAdminData(next);
+      return next;
+    });
+    notify(successMsg);
   };
 
   const speakerPayload = (spk: AdminSpeaker) => ({
@@ -582,10 +616,8 @@ export default function AdminDashboardPage() {
             sponsors: remoteSponsors && remoteSponsors.length > 0 ? remoteSponsors : prev.sponsors,
             newsletterSubscribers: remoteSubs ?? prev.newsletterSubscribers,
             newsletterBroadcasts: remoteBcs ?? prev.newsletterBroadcasts,
-            // Speakers : la base peut être vide tant qu'aucun speaker n'a été publié ;
-            // dans ce cas on garde la liste locale (publiée à la première modification).
             speakers:
-              remoteSpeakers && remoteSpeakers.length > 0
+              remoteSpeakers !== null
                 ? remoteSpeakers.map((r: Record<string, unknown>) => ({
                     id: str(r.id),
                     eventId: str(r.eventId ?? r.event_id),
@@ -595,29 +627,36 @@ export default function AdminDashboardPage() {
                     topic: str(r.topic),
                     timeSlot: str(r.timeSlot ?? r.time_slot),
                     bio: str(r.bio),
-                    photo: str(r.photo),
+                    photo: resolvePublicImageUrl(str(r.photo)),
                   }))
                 : prev.speakers,
             volunteers:
-              remoteVolunteers && remoteVolunteers.length > 0
-                ? remoteVolunteers.map((r: Record<string, unknown>) => ({
-                    id: str(r.id),
-                    slug: str(r.slug),
-                    name: str(r.name),
-                    role: str(r.role),
-                    badge: str(r.badge, "Bénévole"),
-                    cellule: str(r.cellule, "Organisation"),
-                    editions: Array.isArray(r.editions) ? r.editions.map(String) : [],
-                    bio: str(r.bio),
-                    contribution: str(r.contribution),
-                    photo: str(r.photo),
-                    roles: Array.isArray(r.roles) ? r.roles.map(String) : undefined,
-                    cellules: Array.isArray(r.cellules) ? r.cellules.map(String) : undefined,
-                    eventIds: Array.isArray(r.eventIds) ? r.eventIds.map(String) : [],
-                  }))
+              remoteVolunteers !== null
+                ? remoteVolunteers.map((r: Record<string, unknown>) => {
+                    const id = str(r.id);
+                    const rawEventIds = r.eventIds ?? r.event_ids;
+                    const existing = prev.volunteers.find((v) => v.id === id);
+                    return {
+                      id,
+                      slug: str(r.slug),
+                      name: str(r.name),
+                      role: str(r.role),
+                      badge: str(r.badge, "Bénévole"),
+                      cellule: str(r.cellule, "Organisation"),
+                      editions: Array.isArray(r.editions) ? r.editions.map(String) : [],
+                      bio: str(r.bio),
+                      contribution: str(r.contribution),
+                      photo: resolvePublicImageUrl(str(r.photo)),
+                      roles: Array.isArray(r.roles) ? r.roles.map(String) : undefined,
+                      cellules: Array.isArray(r.cellules) ? r.cellules.map(String) : undefined,
+                      eventIds: Array.isArray(rawEventIds)
+                        ? rawEventIds.map(String)
+                        : existing?.eventIds ?? [],
+                    };
+                  })
                 : prev.volunteers,
             goodies:
-              remoteGoodies && remoteGoodies.length > 0
+              remoteGoodies !== null
                 ? remoteGoodies.map((r: Record<string, unknown>) => ({
                     id: str(r.id),
                     name: str(r.name),
@@ -628,21 +667,21 @@ export default function AdminDashboardPage() {
                     status: (str(r.status, "Disponible") as AdminDataBundle["goodies"][number]["status"]),
                     sizes: Array.isArray(r.sizes) ? r.sizes.map(String) : [],
                     description: str(r.description),
-                    image: str(r.image),
+                    image: resolvePublicImageUrl(str(r.image)),
                   }))
                 : prev.goodies,
             archives: remoteArchives && remoteArchives.length > 0 ? (remoteArchives as AdminDataBundle["archives"]) : prev.archives,
             gallery:
-              remoteGallery && remoteGallery.length > 0
+              remoteGallery !== null
                 ? remoteGallery.map((r: Record<string, unknown>) => ({
                     id: str(r.id),
-                    src: str(r.src),
+                    src: resolvePublicImageUrl(str(r.src)),
                     caption: str(r.caption),
                     edition: str(r.edition, "DevFest 2026"),
                   }))
                 : prev.gallery,
             automations:
-              remoteAutomations && remoteAutomations.length > 0
+              remoteAutomations !== null
                 ? remoteAutomations.map((r: Record<string, unknown>) => ({
                     id: Number(r.id),
                     name: str(r.name),
@@ -653,7 +692,7 @@ export default function AdminDashboardPage() {
                     target: str(r.target),
                     template_subject: str(r.template_subject),
                     template_body: str(r.template_body),
-                    poster_url: r.poster_url ? str(r.poster_url) : null,
+                    poster_url: r.poster_url ? resolvePublicImageUrl(str(r.poster_url)) : null,
                     require_poster: Boolean(Number(r.require_poster)),
                   }))
                 : prev.automations,
@@ -2063,11 +2102,11 @@ export default function AdminDashboardPage() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  persist(
-                                    { ...data, events: data.events.filter((x) => x.id !== ev.id) },
+                                  void handleDeleteEntity(
+                                    "/events/" + encodeURIComponent(ev.id),
+                                    (prev) => ({ ...prev, events: prev.events.filter((x) => x.id !== ev.id) }),
                                     "Événement supprimé."
                                   );
-                                  void syncToApi("/events/" + encodeURIComponent(ev.id), "DELETE");
                                 }}
                                 className="inline-flex items-center rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2 py-1 text-[#C5221F]"
                               >
@@ -2100,11 +2139,11 @@ export default function AdminDashboardPage() {
                 void syncSponsorToApi(sp, isEdit);
               }}
               onDeleteSponsor={(id: string) => {
-                persist(
-                  { ...data, sponsors: data.sponsors.filter((x) => x.id !== id) },
+                void handleDeleteEntity(
+                  "/sponsors/" + encodeURIComponent(id),
+                  (prev) => ({ ...prev, sponsors: prev.sponsors.filter((x) => x.id !== id) }),
                   "Sponsor supprimé."
                 );
-                void deleteSponsorFromApi(id);
               }}
             />
           )}
@@ -2121,21 +2160,14 @@ export default function AdminDashboardPage() {
                   ? data.speakers.map((s) => (s.id === spk.id ? spk : s))
                   : [spk, ...data.speakers];
                 persist({ ...data, speakers: next }, exists ? "Speaker mis à jour." : "Speaker ajouté.");
-                // Publie toute la liste affichée : la base peut être vide au départ,
-                // sinon le site public perdrait les autres speakers.
-                void (async () => {
-                  for (const s of next) {
-                    const r = await syncToApi("/admin/speakers", "POST", speakerPayload(s));
-                    if (!r.ok) break;
-                  }
-                })();
+                void syncToApi("/admin/speakers", "POST", speakerPayload(spk));
               }}
               onDeleteSpeaker={(id) => {
-                persist(
-                  { ...data, speakers: data.speakers.filter((s) => s.id !== id) },
+                void handleDeleteEntity(
+                  "/admin/speakers/" + encodeURIComponent(id),
+                  (prev) => ({ ...prev, speakers: prev.speakers.filter((s) => s.id !== id) }),
                   "Speaker supprimé."
                 );
-                void syncToApi("/admin/speakers/" + encodeURIComponent(id), "DELETE");
               }}
             />
           )}
@@ -2147,46 +2179,80 @@ export default function AdminDashboardPage() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!newPhoto.src.trim() || !newPhoto.caption.trim()) return;
+                  if (isReadOnlyUser) {
+                    notify("Action bloquée : le rôle Lecteur est en consultation seule.");
+                    return;
+                  }
                   const item = {
-                    id: "g-" + Date.now(),
+                    id: "g-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
                     src: newPhoto.src.trim(),
                     caption: newPhoto.caption.trim(),
                     edition: newPhoto.edition.trim() || "DevFest 2026",
                   };
-                  persist({ ...data, gallery: [item, ...data.gallery] }, "Photo ajoutée à la galerie.");
-                  void (async () => {
-                    // Photos encore locales (jamais publiées) : on les publie d'abord pour que
-                    // le site public conserve la galerie affichée dans l'admin.
-                    const idMap = new Map<string, string>();
-                    const unpublished = data.gallery.filter((g) => !/^\d+$/.test(g.id));
-                    for (const g of [...unpublished].reverse()) {
+                  const unpublishedSnapshot = data.gallery.filter((g) => !/^\d+$/.test(g.id));
+                  setData((prev) => {
+                    const next = { ...prev, gallery: [item, ...prev.gallery] };
+                    saveLocalAdminData(next);
+                    return next;
+                  });
+                  notify("Photo ajoutée à la galerie.");
+                  enqueueGalleryOp(async () => {
+                    const remapLocalId = (localId: string, serverId: string) => {
+                      galleryIdMapRef.current.set(localId, serverId);
+                      setData((prev) => {
+                        const merged = {
+                          ...prev,
+                          gallery: prev.gallery.map((g) => (g.id === localId ? { ...g, id: serverId } : g)),
+                        };
+                        saveLocalAdminData(merged);
+                        return merged;
+                      });
+                    };
+
+                    for (const g of [...unpublishedSnapshot].reverse()) {
+                      if (
+                        galleryPublishedLocalIdsRef.current.has(g.id) ||
+                        galleryIdMapRef.current.has(g.id) ||
+                        galleryDeletedLocalIdsRef.current.has(g.id)
+                      ) {
+                        continue;
+                      }
+                      galleryPublishedLocalIdsRef.current.add(g.id);
                       const r = await syncToApi("/admin/gallery", "POST", {
                         src: g.src,
                         caption: g.caption,
                         edition: g.edition,
                       });
-                      if (!r.ok) return;
-                      if (r.data?.id !== undefined && r.data?.id !== null) idMap.set(g.id, String(r.data.id));
+                      if (!r.ok) {
+                        galleryPublishedLocalIdsRef.current.delete(g.id);
+                        break;
+                      }
+                      if (r.data?.id !== undefined && r.data?.id !== null) {
+                        remapLocalId(g.id, String(r.data.id));
+                      }
                     }
+
+                    if (
+                      galleryDeletedLocalIdsRef.current.has(item.id) ||
+                      galleryPublishedLocalIdsRef.current.has(item.id)
+                    ) {
+                      return;
+                    }
+                    galleryPublishedLocalIdsRef.current.add(item.id);
                     const created = await syncToApi("/admin/gallery", "POST", {
                       src: item.src,
                       caption: item.caption,
                       edition: item.edition,
                     });
-                    const newId = created.data?.id;
-                    if (created.ok && newId !== undefined && newId !== null) idMap.set(item.id, String(newId));
-                    if (idMap.size > 0) {
-                      // L'API attribue l'identifiant définitif (nécessaire pour supprimer ensuite).
-                      setData((prev) => {
-                        const merged = {
-                          ...prev,
-                          gallery: prev.gallery.map((g) => (idMap.has(g.id) ? { ...g, id: idMap.get(g.id)! } : g)),
-                        };
-                        saveLocalAdminData(merged);
-                        return merged;
-                      });
+                    if (!created.ok) {
+                      galleryPublishedLocalIdsRef.current.delete(item.id);
+                      return;
                     }
-                  })();
+                    const newId = created.data?.id;
+                    if (newId !== undefined && newId !== null) {
+                      remapLocalId(item.id, String(newId));
+                    }
+                  });
                   setNewPhoto({ src: "", caption: "", edition: "DevFest 2026" });
                 }}
                 className="rounded-2xl border border-[#DFE4ED] bg-white p-5 grid gap-3 sm:grid-cols-12 items-end"
@@ -2307,13 +2373,68 @@ export default function AdminDashboardPage() {
                             <button
                               type="button"
                               onClick={() => {
-                                persist(
-                                  { ...data, gallery: data.gallery.filter((x) => x.id !== ph.id) },
-                                  "Photo supprimée."
-                                );
-                                if (/^\d+$/.test(ph.id)) {
-                                  void syncToApi("/admin/gallery/" + encodeURIComponent(ph.id), "DELETE");
+                                if (!canDelete) {
+                                  notify("Action bloquée : vous n'avez pas la permission de supprimer cet élément.");
+                                  return;
                                 }
+                                if (!/^\d+$/.test(ph.id)) {
+                                  galleryDeletedLocalIdsRef.current.add(ph.id);
+                                }
+                                enqueueGalleryOp(async () => {
+                                  let serverId: string | null = /^\d+$/.test(ph.id)
+                                    ? ph.id
+                                    : galleryIdMapRef.current.get(ph.id) ?? null;
+
+                                  if (!serverId && API_URL) {
+                                    try {
+                                      const listRes = await fetch(API_URL + "/gallery", { cache: "no-store" });
+                                      if (listRes.ok) {
+                                        const listJson = await listRes.json().catch(() => null);
+                                        const rows = Array.isArray(listJson?.data)
+                                          ? (listJson.data as Record<string, unknown>[])
+                                          : [];
+                                        const targetSrc = resolvePublicImageUrl(ph.src);
+                                        const match =
+                                          rows.find(
+                                            (r) =>
+                                              resolvePublicImageUrl(String(r.src ?? "")) === targetSrc &&
+                                              String(r.caption ?? "") === ph.caption
+                                          ) ??
+                                          rows.find(
+                                            (r) => resolvePublicImageUrl(String(r.src ?? "")) === targetSrc
+                                          );
+                                        if (match && match.id !== undefined && match.id !== null) {
+                                          serverId = String(match.id);
+                                        }
+                                      }
+                                    } catch {
+                                      // ignore lookup errors
+                                    }
+                                  }
+
+                                  if (serverId && API_URL) {
+                                    const res = await syncToApi(
+                                      "/admin/gallery/" + encodeURIComponent(serverId),
+                                      "DELETE"
+                                    );
+                                    if (res.status === 403) {
+                                      galleryDeletedLocalIdsRef.current.delete(ph.id);
+                                      return;
+                                    }
+                                  }
+
+                                  setData((prev) => {
+                                    const next = {
+                                      ...prev,
+                                      gallery: prev.gallery.filter(
+                                        (x) => x.id !== ph.id && (!serverId || x.id !== serverId)
+                                      ),
+                                    };
+                                    saveLocalAdminData(next);
+                                    return next;
+                                  });
+                                  notify("Photo supprimée.");
+                                });
                               }}
                               className="inline-flex items-center gap-1 rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2.5 py-1 text-[11px] font-semibold text-[#C5221F]"
                             >
@@ -2798,11 +2919,11 @@ export default function AdminDashboardPage() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  persist(
-                                    { ...data, volunteers: data.volunteers.filter((x) => x.id !== v.id) },
+                                  void handleDeleteEntity(
+                                    "/volunteers/" + encodeURIComponent(v.id),
+                                    (prev) => ({ ...prev, volunteers: prev.volunteers.filter((x) => x.id !== v.id) }),
                                     "Bénévole supprimé."
                                   );
-                                  void syncToApi("/volunteers/" + encodeURIComponent(v.id), "DELETE");
                                 }}
                                 className="inline-flex items-center rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2 py-1 text-[#C5221F]"
                               >
@@ -2971,11 +3092,11 @@ export default function AdminDashboardPage() {
                             <button
                               type="button"
                               onClick={() => {
-                                persist(
-                                  { ...data, goodies: data.goodies.filter((x) => x.id !== g.id) },
+                                void handleDeleteEntity(
+                                  "/goodies/" + encodeURIComponent(g.id),
+                                  (prev) => ({ ...prev, goodies: prev.goodies.filter((x) => x.id !== g.id) }),
                                   "Article supprimé."
                                 );
-                                void syncToApi("/goodies/" + encodeURIComponent(g.id), "DELETE");
                               }}
                               className="inline-flex items-center rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2 py-1 text-[#C5221F]"
                             >
