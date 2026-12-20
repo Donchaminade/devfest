@@ -127,7 +127,7 @@ export function CallsManager({
           <button
             type="button"
             onClick={() => setShowTemplates((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs font-bold text-[#161519] hover:border-[#4285F4]"
+            className="adm-btn-soft inline-flex items-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs font-bold text-[#161519] "
           >
             <Mail className="h-3.5 w-3.5 text-[#4285F4]" />
             {showTemplates ? "Masquer" : "Modèles"}
@@ -350,7 +350,7 @@ export function CallsManager({
                   <button
                     type="button"
                     onClick={() => setSelectedApp(app)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#DFE4ED] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#161519] hover:border-[#4285F4]"
+                    className="adm-btn-soft inline-flex items-center gap-1 rounded-lg border border-[#DFE4ED] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#161519] "
                   >
                     <Eye className="h-3 w-3" />
                     Détails

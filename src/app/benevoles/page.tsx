@@ -112,12 +112,7 @@ export default function BenevolesPage() {
                   key={ed}
                   type="button"
                   onClick={() => setEditionFilter(ed)}
-                  className="rounded-full px-3 py-1.5 text-xs font-semibold border cursor-pointer"
-                  style={{
-                    backgroundColor: active ? "#4285F4" : "var(--surface)",
-                    borderColor: active ? "#4285F4" : "var(--border)",
-                    color: active ? "#FFFFFF" : "var(--ink)",
-                  }}
+                  className={`gdg-filter rounded-full px-3 py-1.5 text-xs font-semibold border ${active ? " is-active" : ""}`}
                 >
                   {ed}
                 </button>
@@ -134,12 +129,7 @@ export default function BenevolesPage() {
                 key={cel}
                 type="button"
                 onClick={() => setCelluleFilter(cel)}
-                className="rounded-full px-3 py-1 text-xs font-semibold border cursor-pointer"
-                style={{
-                  backgroundColor: active ? "#111827" : "var(--surface)",
-                  borderColor: active ? "#111827" : "var(--border)",
-                  color: active ? "#FFFFFF" : "var(--ink)",
-                }}
+                className={`gdg-filter rounded-full px-3 py-1 text-xs font-semibold border ${active ? " is-active-ink" : ""}`}
               >
                 {cel}
               </button>

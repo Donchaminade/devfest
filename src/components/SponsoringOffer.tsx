@@ -65,8 +65,7 @@ export function SponsorDeckBanner({ settings }: { settings: SiteSettings }) {
             href={downloadUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-sm font-bold transition-colors hover:border-[#4285F4]"
-            style={{ borderColor: "var(--border)", color: "var(--ink)", backgroundColor: "var(--surface)" }}
+            className="gdg-btn-outline inline-flex items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-sm font-bold"
           >
             <Download className="h-4 w-4" />
             Télécharger le PDF
@@ -149,16 +148,17 @@ export function SponsorPricingGrid({
                 type="button"
                 onClick={() => onChoose(tier)}
                 aria-pressed={selected}
+                data-accent={tier.highlighted || selected ? undefined : tier.accent}
                 className={
-                  "mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold transition-colors " +
+                  "mt-5 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold transition-all duration-200 " +
                   (tier.highlighted || selected
-                    ? "text-white"
-                    : "border hover:border-[#4285F4]")
+                    ? "text-white hover:-translate-y-0.5 hover:brightness-95"
+                    : "gdg-btn-outline border")
                 }
                 style={
                   tier.highlighted || selected
                     ? { backgroundColor: tier.highlighted ? "#4285F4" : accent }
-                    : { borderColor: "var(--border)", color: "var(--ink)" }
+                    : undefined
                 }
               >
                 {selected && <CheckCircle2 className="h-4 w-4" />}

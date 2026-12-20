@@ -75,12 +75,7 @@ export default function ArchiveEditionPage() {
               aria-selected={active}
               type="button"
               onClick={() => setTab(item.id)}
-              className="rounded-full px-4 py-2 text-sm font-semibold border transition-colors cursor-pointer"
-              style={{
-                backgroundColor: active ? "#4285F4" : "var(--surface)",
-                borderColor: active ? "#4285F4" : "var(--border)",
-                color: active ? "#FFFFFF" : "var(--ink)",
-              }}
+              className={`gdg-filter rounded-full px-4 py-2 text-sm font-semibold border ${active ? " is-active" : ""}`}
             >
               {item.label}
             </button>

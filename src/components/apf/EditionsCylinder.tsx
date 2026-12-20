@@ -175,7 +175,7 @@ export function EditionsCylinder({ slides }: { slides: CylinderSlide[] }) {
         </button>
         <Link
           href={current.href}
-          className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-5 py-2 text-xs font-bold text-[var(--title)] hover:border-[#4285F4] transition-colors"
+          className="gdg-btn-soft rounded-full px-5 py-2 text-xs font-bold"
         >
           {current.label} · Voir l&apos;archive
         </Link>

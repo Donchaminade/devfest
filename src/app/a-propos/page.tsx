@@ -29,8 +29,7 @@ export default function AProposPage() {
             </Link>
             <Link
               href="/agenda"
-              className="inline-flex items-center gap-2 rounded-full border px-6 py-3 text-sm font-bold"
-              style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)", color: "var(--ink)" }}
+              className="gdg-btn-outline inline-flex items-center gap-2 rounded-full border px-6 py-3 text-sm font-bold"
             >
               Voir l&apos;agenda 2027
             </Link>

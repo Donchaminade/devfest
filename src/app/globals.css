@@ -628,3 +628,181 @@ main { padding-top: 4.5rem; }
   background: #4285F4;
   color: #FFFFFF;
 }
+
+/* === Hover des boutons blancs / contours / transparents (GDG) === */
+button:not(:disabled),
+label:has(> input[type="file"]),
+label:has(> input[type="radio"]),
+[role="button"] {
+  cursor: pointer;
+}
+
+/* CTA contour principal : remplissage bleu GDG, texte blanc, léger soulèvement */
+.gdg-btn-outline {
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+.gdg-btn-outline:hover,
+.gdg-btn-outline:focus-visible {
+  background-color: #4285F4;
+  border-color: #4285F4;
+  color: #FFFFFF;
+}
+.gdg-btn-outline:hover {
+  transform: translateY(-2px);
+}
+.gdg-btn-outline:focus-visible {
+  outline: 2px solid #4285F4;
+  outline-offset: 2px;
+}
+html.dark .gdg-btn-outline:hover,
+html.dark .gdg-btn-outline:focus-visible {
+  background-color: #4285F4;
+  border-color: #8AB4F8;
+  color: #FFFFFF;
+}
+
+/* Variantes d'accent (packs sponsoring) */
+.gdg-btn-outline[data-accent="red"]:hover,
+.gdg-btn-outline[data-accent="red"]:focus-visible {
+  background-color: #EA4335;
+  border-color: #EA4335;
+  color: #FFFFFF;
+}
+.gdg-btn-outline[data-accent="green"]:hover,
+.gdg-btn-outline[data-accent="green"]:focus-visible {
+  background-color: #34A853;
+  border-color: #34A853;
+  color: #FFFFFF;
+}
+.gdg-btn-outline[data-accent="yellow"]:hover,
+.gdg-btn-outline[data-accent="yellow"]:focus-visible {
+  background-color: #F9AB00;
+  border-color: #F9AB00;
+  color: #111827;
+}
+
+/* Boutons utilitaires blancs : teinte bleu douce */
+.gdg-btn-soft {
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.gdg-btn-soft:hover:not(:disabled),
+.gdg-btn-soft:focus-visible {
+  background-color: #E8F0FE;
+  border-color: #4285F4;
+  color: #1967D2;
+}
+html.dark .gdg-btn-soft:hover:not(:disabled),
+html.dark .gdg-btn-soft:focus-visible {
+  background-color: rgba(66, 133, 244, 0.2);
+  border-color: #8AB4F8;
+  color: #FFFFFF;
+}
+
+/* Pastilles de filtre */
+.gdg-filter {
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.gdg-filter.is-active {
+  background-color: #4285F4;
+  border-color: #4285F4;
+  color: #FFFFFF;
+}
+.gdg-filter.is-active-ink {
+  background-color: #111827;
+  border-color: #111827;
+  color: #FFFFFF;
+}
+html.dark .gdg-filter.is-active-ink {
+  background-color: #ECEFF4;
+  border-color: #ECEFF4;
+  color: #111827;
+}
+.gdg-filter:hover:not(.is-active):not(.is-active-ink),
+.gdg-filter:focus-visible:not(.is-active):not(.is-active-ink) {
+  background-color: #E8F0FE;
+  border-color: #4285F4;
+  color: #1967D2;
+}
+html.dark .gdg-filter:hover:not(.is-active):not(.is-active-ink),
+html.dark .gdg-filter:focus-visible:not(.is-active):not(.is-active-ink) {
+  background-color: rgba(66, 133, 244, 0.2);
+  border-color: #8AB4F8;
+  color: #FFFFFF;
+}
+
+/* Onglets (Liste / Mois / Passés) */
+.apf-tabs button {
+  cursor: pointer;
+}
+.apf-tabs button:hover:not(.is-active) {
+  background: #E8F0FE;
+  color: #1967D2;
+}
+html.dark .apf-tabs button:hover:not(.is-active) {
+  background: rgba(66, 133, 244, 0.2);
+  color: #FFFFFF;
+}
+
+/* Boutons icônes ronds de la navbar (thème, burger) */
+.apf-icon-btn {
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.apf-icon-btn:hover,
+.apf-icon-btn:focus-visible {
+  background: #E8F0FE;
+  border-color: #4285F4;
+  color: #1967D2;
+}
+html.dark .apf-icon-btn:hover,
+html.dark .apf-icon-btn:focus-visible {
+  background: rgba(66, 133, 244, 0.2);
+  border-color: #8AB4F8;
+  color: #FFFFFF;
+}
+
+/* Liens du tiroir mobile */
+.apf-mobile-link {
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.apf-mobile-link:hover {
+  background-color: #E8F0FE;
+  color: #1967D2;
+}
+html.dark .apf-mobile-link:hover {
+  background-color: rgba(66, 133, 244, 0.2);
+  color: #FFFFFF;
+}
+
+/* Boutons contour sur fond sombre (bandeau bénévoles) */
+.gdg-btn-ondark {
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+.gdg-btn-ondark:hover,
+.gdg-btn-ondark:focus-visible {
+  background-color: #4285F4;
+  border-color: #4285F4;
+  color: #FFFFFF;
+}
+.gdg-btn-ondark:hover {
+  transform: translateY(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gdg-btn-outline:hover,
+  .gdg-btn-ondark:hover {
+    transform: none;
+  }
+}

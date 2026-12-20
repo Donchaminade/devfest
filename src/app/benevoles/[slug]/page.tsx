@@ -89,8 +89,7 @@ export default function VolunteerDetailPage() {
                   href={vol.socials.linkedin}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold hover:border-[#4285F4] hover:text-[#4285F4] transition-colors"
-                  style={{ borderColor: "var(--border)", color: "var(--ink)" }}
+                  className="gdg-btn-soft inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold"
                 >
                   <Linkedin className="h-3.5 w-3.5" />
                   LinkedIn
@@ -102,8 +101,7 @@ export default function VolunteerDetailPage() {
                   href={vol.socials.github}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold hover:border-[#4285F4] hover:text-[#4285F4] transition-colors"
-                  style={{ borderColor: "var(--border)", color: "var(--ink)" }}
+                  className="gdg-btn-soft inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold"
                 >
                   <Github className="h-3.5 w-3.5" />
                   GitHub

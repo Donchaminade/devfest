@@ -264,7 +264,7 @@ export function CallPageClient({ callType }: { callType: CallType }) {
           <div className="mb-6">
             <Link
               href="/nous-rejoindre"
-              className="inline-flex items-center gap-1.5 text-sm font-bold text-[#4285F4] hover:underline"
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-[#4285F4] transition-colors hover:text-[#2b6ee0] hover:underline"
             >
               <ArrowLeft className="h-4 w-4" />
               Retour à Nous rejoindre
@@ -386,8 +386,7 @@ export function CallPageClient({ callType }: { callType: CallType }) {
                   <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                     <Link
                       href="/nous-rejoindre"
-                      className="inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-bold"
-                      style={{ borderColor: "var(--border)", color: "var(--ink)" }}
+                      className="gdg-btn-outline inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-bold"
                     >
                       Voir les autres appels
                     </Link>
@@ -442,8 +441,7 @@ export function CallPageClient({ callType }: { callType: CallType }) {
                         setDetails("");
                         setLinks("");
                       }}
-                      className="inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-bold"
-                      style={{ borderColor: "var(--border)", color: "var(--ink)" }}
+                      className="gdg-btn-outline inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-bold"
                     >
                       Soumettre un autre dossier
                     </button>

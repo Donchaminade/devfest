@@ -191,8 +191,7 @@ export default function AgendaPage() {
             </div>
             <a
               href="/api/agenda.ics"
-              className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-xs font-bold transition-colors hover:border-[#4285F4] hover:text-[#4285F4]"
-              style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)", color: "var(--ink)" }}
+              className="gdg-btn-soft inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-xs font-bold"
             >
               <Download className="h-3.5 w-3.5" />
               Exporter .ics
@@ -214,12 +213,7 @@ export default function AgendaPage() {
                   key={t}
                   type="button"
                   onClick={() => setThemeFilter(t)}
-                  className="rounded-full px-3.5 py-1.5 text-xs font-semibold border transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor: active ? "#4285F4" : "var(--surface)",
-                    borderColor: active ? "#4285F4" : "var(--border)",
-                    color: active ? "#FFFFFF" : "var(--ink)",
-                  }}
+                  className={`gdg-filter rounded-full px-3.5 py-1.5 text-xs font-semibold border ${active ? " is-active" : ""}`}
                 >
                   {t}
                 </button>
@@ -412,11 +406,7 @@ export default function AgendaPage() {
                 type="button"
                 onClick={() => shiftMonth(-1)}
                 aria-label="Mois précédent"
-                className="flex h-9 w-9 items-center justify-center rounded-full border cursor-pointer"
-                style={{
-                  borderColor: "var(--border)",
-                  backgroundColor: "var(--surface)",
-                }}
+                className="gdg-btn-soft flex h-9 w-9 items-center justify-center rounded-full border"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -427,11 +417,7 @@ export default function AgendaPage() {
                   setCalYear(now.getFullYear());
                   setCalMonth(now.getMonth());
                 }}
-                className="rounded-full border px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
-                style={{
-                  borderColor: "var(--border)",
-                  backgroundColor: "var(--surface)",
-                }}
+                className="gdg-btn-soft rounded-full border px-3.5 py-1.5 text-xs font-semibold"
               >
                 Aujourd&apos;hui
               </button>
@@ -439,11 +425,7 @@ export default function AgendaPage() {
                 type="button"
                 onClick={() => shiftMonth(1)}
                 aria-label="Mois suivant"
-                className="flex h-9 w-9 items-center justify-center rounded-full border cursor-pointer"
-                style={{
-                  borderColor: "var(--border)",
-                  backgroundColor: "var(--surface)",
-                }}
+                className="gdg-btn-soft flex h-9 w-9 items-center justify-center rounded-full border"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -567,14 +549,7 @@ export default function AgendaPage() {
                   key={y}
                   type="button"
                   onClick={() => setPastYearFilter(y)}
-                  className="rounded-full px-3.5 py-1.5 text-xs font-semibold border cursor-pointer"
-                  style={{
-                    backgroundColor:
-                      pastYearFilter === y ? "#4285F4" : "var(--surface)",
-                    borderColor:
-                      pastYearFilter === y ? "#4285F4" : "var(--border)",
-                    color: pastYearFilter === y ? "#FFFFFF" : "var(--ink)",
-                  }}
+                  className={`gdg-filter rounded-full px-3.5 py-1.5 text-xs font-semibold border ${pastYearFilter === y ? " is-active" : ""}`}
                 >
                   {y}
                 </button>
@@ -587,14 +562,7 @@ export default function AgendaPage() {
                   key={f}
                   type="button"
                   onClick={() => setPastFormatFilter(f)}
-                  className="rounded-full px-3.5 py-1.5 text-xs font-semibold border cursor-pointer"
-                  style={{
-                    backgroundColor:
-                      pastFormatFilter === f ? "#111827" : "var(--surface)",
-                    borderColor:
-                      pastFormatFilter === f ? "#111827" : "var(--border)",
-                    color: pastFormatFilter === f ? "#FFFFFF" : "var(--ink)",
-                  }}
+                  className={`gdg-filter rounded-full px-3.5 py-1.5 text-xs font-semibold border ${pastFormatFilter === f ? " is-active-ink" : ""}`}
                 >
                   {f}
                 </button>
