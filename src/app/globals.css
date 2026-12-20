@@ -21,7 +21,7 @@
   --border: #E2E6EE;
   --banner-bg: #1D1D1B;
   --shadow-card: 0 1px 2px rgba(29, 29, 27, 0.04), 0 8px 24px rgba(29, 29, 27, 0.05);
-  --grid-line: rgba(29, 29, 27, 0.055);
+  --grid-line: rgba(29, 29, 27, 0.06);
 }
 
 html.dark {
@@ -34,24 +34,32 @@ html.dark {
   --border: #2D333B;
   --banner-bg: #141413;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.3);
-  --grid-line: rgba(255, 255, 255, 0.06);
+  --grid-line: rgba(255, 255, 255, 0.065);
 }
 
 html,
 body {
   background-color: var(--bg);
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 64px 64px;
   color: var(--ink);
-  font-family: var(--font-barlow), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-space-grotesk), system-ui, -apple-system, "Segoe UI", sans-serif;
   overflow-x: clip;
   scroll-behavior: smooth;
 }
 
+h1, h2, h3 {
+  font-family: var(--font-unbounded), var(--font-space-grotesk), system-ui, sans-serif;
+}
+
 .font-display {
-  font-family: var(--font-barlow-condensed), var(--font-barlow), sans-serif;
+  font-family: var(--font-unbounded), var(--font-space-grotesk), sans-serif;
 }
 
 .font-apf {
-  font-family: var(--font-unbounded), var(--font-barlow), system-ui, sans-serif;
+  font-family: var(--font-unbounded), var(--font-space-grotesk), system-ui, sans-serif;
 }
 
 .font-mono-badge {
@@ -126,6 +134,10 @@ body {
 
 .apf-section-dark {
   background-color: #1D1D1B;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 64px 64px;
   color: #F8F8F8;
 }
 
