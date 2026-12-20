@@ -145,14 +145,19 @@ CREATE TABLE IF NOT EXISTS inquiries (
 
 CREATE TABLE IF NOT EXISTS automation_rules (
   id INT AUTO_INCREMENT PRIMARY KEY,
+  rule_key VARCHAR(64) NULL UNIQUE,
   name VARCHAR(180) NOT NULL,
-  trigger_type ENUM('new_registration', 'new_sponsor', 'new_partner', 'new_volunteer', 'event_j_minus') NOT NULL,
+  trigger_type VARCHAR(64) NOT NULL,
+  category VARCHAR(40) NOT NULL DEFAULT 'events',
+  description VARCHAR(255) NULL,
   enabled TINYINT(1) NOT NULL DEFAULT 1,
   days_before INT NULL,
   channel ENUM('email', 'webhook', 'whatsapp_link') NOT NULL DEFAULT 'email',
   target VARCHAR(320) NOT NULL,
   template_subject VARCHAR(220) NOT NULL,
   template_body TEXT NOT NULL,
+  cta_label VARCHAR(120) NULL,
+  cta_url VARCHAR(500) NULL,
   poster_url VARCHAR(500) NULL,
   require_poster TINYINT(1) NOT NULL DEFAULT 0,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP

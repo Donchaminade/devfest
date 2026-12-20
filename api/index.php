@@ -1124,53 +1124,173 @@ try {
         }
     }
 
-    // 9. Automations & Alerts CRUD + Logs + Manual Reminder Trigger
-    if ($path === '/automations') {
+    // 9. Automations & Alerts CRUD + Live Preview + Test Send + Logs + Manual Reminder Trigger
+    if ($path === '/automations' || $path === '/admin/automations') {
         requirePermission($pdo, 'manage_automations');
+        ensureAutomationsReady($pdo);
         if ($method === 'GET') {
-            jsonSuccess($pdo->query('SELECT * FROM automation_rules ORDER BY id ASC')->fetchAll());
+            $rows = $pdo->query('SELECT * FROM automation_rules ORDER BY id ASC')->fetchAll();
+            jsonSuccess(array_map('formatAutomationRow', $rows));
         }
         if ($method === 'POST') {
             $b = readJsonBody();
+            $triggerType = trim((string)($b['trigger_type'] ?? $b['type'] ?? 'event_j_minus'));
+            $ruleKey = trim((string)($b['rule_key'] ?? '')) ?: null;
             $stmt = $pdo->prepare(
-                'INSERT INTO automation_rules (name, trigger_type, enabled, days_before, channel, target, template_subject, template_body)
-                 VALUES (?,?,?,?,?,?,?,?)'
+                'INSERT INTO automation_rules (rule_key, name, trigger_type, category, description, enabled, days_before, channel, target, template_subject, template_body, cta_label, cta_url, poster_url, require_poster)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
             );
             $stmt->execute([
+                $ruleKey,
                 (string)($b['name'] ?? 'Nouvelle règle'),
-                (string)($b['trigger_type'] ?? 'event_j_minus'),
+                $triggerType,
+                trim((string)($b['category'] ?? 'events')) ?: 'events',
+                isset($b['description']) ? (string)$b['description'] : null,
                 !empty($b['enabled']) ? 1 : 0,
                 isset($b['days_before']) && $b['days_before'] !== '' ? (int)$b['days_before'] : null,
                 (string)($b['channel'] ?? 'email'),
                 (string)($b['target'] ?? 'info@gdglome.org'),
-                (string)($b['template_subject'] ?? ''),
-                (string)($b['template_body'] ?? ''),
+                (string)($b['template_subject'] ?? $b['subject'] ?? ''),
+                (string)($b['template_body'] ?? $b['body'] ?? ''),
+                isset($b['cta_label']) || isset($b['ctaLabel']) ? (string)($b['cta_label'] ?? $b['ctaLabel']) : null,
+                isset($b['cta_url']) || isset($b['ctaUrl']) ? (string)($b['cta_url'] ?? $b['ctaUrl']) : null,
+                $b['poster_url'] ?? $b['posterUrl'] ?? null,
+                !empty($b['require_poster'] ?? $b['requirePoster'] ?? false) ? 1 : 0,
             ]);
             jsonSuccess(['id' => (int)$pdo->lastInsertId()], 201);
         }
     }
 
-    if (preg_match('#^/automations/(\d+)$#', $path, $m)) {
+    if (preg_match('#^/(?:admin/)?automations/(\d+)/preview$#', $path, $m) && $method === 'POST') {
         requirePermission($pdo, 'manage_automations');
+        ensureAutomationsReady($pdo);
+        $ruleId = (int)$m[1];
+        $stmt = $pdo->prepare('SELECT * FROM automation_rules WHERE id = ?');
+        $stmt->execute([$ruleId]);
+        $rule = $stmt->fetch();
+        if (!$rule) {
+            jsonError('Automatisation introuvable.', 404);
+        }
+        $b = readJsonBody();
+        $preview = renderAutomationEmailPreview($rule, $b);
+        jsonSuccess([
+            'subject' => $preview['subject'],
+            'html' => $preview['html'],
+            'ctaLabel' => $preview['ctaLabel'],
+            'ctaUrl' => $preview['ctaUrl'],
+        ]);
+    }
+
+    if (preg_match('#^/(?:admin/)?automations/(\d+)/test$#', $path, $m) && $method === 'POST') {
+        requirePermission($pdo, 'manage_automations');
+        ensureAutomationsReady($pdo);
+        $ruleId = (int)$m[1];
+        $stmt = $pdo->prepare('SELECT * FROM automation_rules WHERE id = ?');
+        $stmt->execute([$ruleId]);
+        $rule = $stmt->fetch();
+        if (!$rule) {
+            jsonError('Automatisation introuvable.', 404);
+        }
+        $b = readJsonBody();
+        $to = trim((string)($b['to'] ?? $b['email'] ?? ''));
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            jsonError('Veuillez renseigner une adresse email destinataire valide.', 400);
+        }
+        $preview = renderAutomationEmailPreview($rule, $b);
+        $testSubject = '[TEST] ' . $preview['subject'];
+        $sent = sendHtmlEmail($to, $testSubject, $preview['html']);
+
+        try {
+            $log = $pdo->prepare(
+                'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
+                 VALUES (?, ?, ?, ?, ?, ?, NOW())'
+            );
+            $log->execute([
+                $ruleId,
+                'test-preview',
+                $to,
+                'email',
+                $sent ? 'sent' : 'failed',
+                safeSubstr('Test : ' . $preview['subject'], 0, 240),
+            ]);
+        } catch (Throwable $e) {
+            // non-blocking
+        }
+
+        if (!$sent) {
+            jsonError("L'envoi de l'email de test a échoué. Vérifiez la configuration SMTP.", 500);
+        }
+        jsonSuccess([
+            'sent' => true,
+            'to' => $to,
+            'subject' => $testSubject,
+        ]);
+    }
+
+    if (preg_match('#^/(?:admin/)?automations/(\d+)$#', $path, $m)) {
+        requirePermission($pdo, 'manage_automations');
+        ensureAutomationsReady($pdo);
         $ruleId = (int)$m[1];
         if ($method === 'PUT') {
             $b = readJsonBody();
+            $curStmt = $pdo->prepare('SELECT * FROM automation_rules WHERE id = ?');
+            $curStmt->execute([$ruleId]);
+            $cur = $curStmt->fetch();
+            if (!$cur) {
+                jsonError('Automatisation introuvable.', 404);
+            }
+            $name = array_key_exists('name', $b) ? (string)$b['name'] : (string)$cur['name'];
+            $enabled = array_key_exists('enabled', $b) ? (!empty($b['enabled']) ? 1 : 0) : (int)$cur['enabled'];
+            $daysBefore = array_key_exists('days_before', $b)
+                ? (($b['days_before'] !== '' && $b['days_before'] !== null) ? (int)$b['days_before'] : null)
+                : ($cur['days_before'] !== null ? (int)$cur['days_before'] : null);
+            $channel = array_key_exists('channel', $b) ? (string)$b['channel'] : (string)$cur['channel'];
+            $target = array_key_exists('target', $b) ? (string)$b['target'] : (string)$cur['target'];
+            $subject = array_key_exists('template_subject', $b)
+                ? (string)$b['template_subject']
+                : (array_key_exists('subject', $b) ? (string)$b['subject'] : (string)$cur['template_subject']);
+            $body = array_key_exists('template_body', $b)
+                ? (string)$b['template_body']
+                : (array_key_exists('body', $b) ? (string)$b['body'] : (string)$cur['template_body']);
+            $ctaLabel = array_key_exists('cta_label', $b)
+                ? ($b['cta_label'] !== null ? (string)$b['cta_label'] : null)
+                : (array_key_exists('ctaLabel', $b) ? ($b['ctaLabel'] !== null ? (string)$b['ctaLabel'] : null) : ($cur['cta_label'] ?? null));
+            $ctaUrl = array_key_exists('cta_url', $b)
+                ? ($b['cta_url'] !== null ? (string)$b['cta_url'] : null)
+                : (array_key_exists('ctaUrl', $b) ? ($b['ctaUrl'] !== null ? (string)$b['ctaUrl'] : null) : ($cur['cta_url'] ?? null));
+            $posterUrl = array_key_exists('poster_url', $b)
+                ? ($b['poster_url'] ? (string)$b['poster_url'] : null)
+                : (array_key_exists('posterUrl', $b) ? ($b['posterUrl'] ? (string)$b['posterUrl'] : null) : ($cur['poster_url'] ?? null));
+            $requirePoster = array_key_exists('require_poster', $b)
+                ? (!empty($b['require_poster']) ? 1 : 0)
+                : (array_key_exists('requirePoster', $b) ? (!empty($b['requirePoster']) ? 1 : 0) : (int)$cur['require_poster']);
+            $category = array_key_exists('category', $b) ? (string)$b['category'] : (string)($cur['category'] ?? 'events');
+            $description = array_key_exists('description', $b) ? (string)$b['description'] : ($cur['description'] ?? null);
+
             $stmt = $pdo->prepare(
-                'UPDATE automation_rules SET name=?, enabled=?, days_before=?, channel=?, target=?, template_subject=?, template_body=?, poster_url=?, require_poster=? WHERE id=?'
+                'UPDATE automation_rules
+                 SET name=?, category=?, description=?, enabled=?, days_before=?, channel=?, target=?, template_subject=?, template_body=?, cta_label=?, cta_url=?, poster_url=?, require_poster=?
+                 WHERE id=?'
             );
             $stmt->execute([
-                (string)($b['name'] ?? ''),
-                !empty($b['enabled']) ? 1 : 0,
-                isset($b['days_before']) && $b['days_before'] !== '' ? (int)$b['days_before'] : null,
-                (string)($b['channel'] ?? 'email'),
-                (string)($b['target'] ?? ''),
-                (string)($b['template_subject'] ?? ''),
-                (string)($b['template_body'] ?? ''),
-                $b['poster_url'] ?? null,
-                !empty($b['require_poster']) ? 1 : 0,
+                $name,
+                $category,
+                $description,
+                $enabled,
+                $daysBefore,
+                $channel,
+                $target,
+                $subject,
+                $body,
+                $ctaLabel,
+                $ctaUrl,
+                $posterUrl,
+                $requirePoster,
                 $ruleId,
             ]);
-            jsonSuccess(['updated' => true]);
+            $curStmt->execute([$ruleId]);
+            $updatedRow = $curStmt->fetch();
+            jsonSuccess(['updated' => true, 'rule' => $updatedRow ? formatAutomationRow($updatedRow) : null]);
         }
         if ($method === 'DELETE') {
             requirePermission($pdo, 'can_delete');
@@ -1355,7 +1475,8 @@ try {
                 'email' => $email,
                 'status' => $regStatus,
             ],
-            'confirmation'
+            'confirmation',
+            $pdo
         );
 
         try {
@@ -1441,7 +1562,7 @@ try {
         $emailSent = false;
         if ($newStatus === 'approved' || $newStatus === 'rejected') {
             $reg['status'] = $newStatus;
-            $emailSent = sendParticipantRegistrationEmail($evtRow, $reg, $newStatus);
+            $emailSent = sendParticipantRegistrationEmail($evtRow, $reg, $newStatus, $pdo);
             try {
                 $pdo->prepare(
                     'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
@@ -1690,7 +1811,7 @@ try {
         }
 
         // Email de bienvenue natif Hostinger avec lien de désinscription
-        $welcomeEmailSent = sendNewsletterWelcomeEmail($email, $name, $token);
+        $welcomeEmailSent = sendNewsletterWelcomeEmail($email, $name, $token, $pdo);
 
         jsonSuccess([
             'subscribed' => true,
