@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
   Bot,
+  CalendarClock,
   CheckCircle2,
   ExternalLink,
   Eye,
@@ -19,6 +20,8 @@ interface AiSettingsState {
   enabled: boolean;
   chatbotEnabled: boolean;
   autoVaryEmails: boolean;
+  monthlyAutoRefresh: boolean;
+  lastMonthlyRegenAt: string | null;
   model: string;
   systemPromptExtra: string;
   hasApiKey: boolean;
@@ -36,6 +39,8 @@ const DEFAULT_SETTINGS: AiSettingsState = {
   enabled: true,
   chatbotEnabled: true,
   autoVaryEmails: false,
+  monthlyAutoRefresh: true,
+  lastMonthlyRegenAt: null,
   model: "grok-3-mini",
   systemPromptExtra: "",
   hasApiKey: false,
@@ -77,6 +82,8 @@ export function AiSettingsManager({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenNotice, setRegenNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [keyUnlocked, setKeyUnlocked] = useState(false);
   const [showKey, setShowKey] = useState(false);
@@ -104,6 +111,11 @@ export function AiSettingsManager({
           enabled: d.enabled !== false,
           chatbotEnabled: d.chatbotEnabled !== false,
           autoVaryEmails: Boolean(d.autoVaryEmails),
+          monthlyAutoRefresh: d.monthlyAutoRefresh !== false,
+          lastMonthlyRegenAt:
+            typeof d.lastMonthlyRegenAt === "string" && d.lastMonthlyRegenAt
+              ? d.lastMonthlyRegenAt
+              : null,
           model: typeof d.model === "string" && d.model ? d.model : "grok-3-mini",
           systemPromptExtra:
             typeof d.systemPromptExtra === "string" ? d.systemPromptExtra : "",
@@ -133,6 +145,7 @@ export function AiSettingsManager({
         enabled: settings.enabled,
         chatbotEnabled: settings.chatbotEnabled,
         autoVaryEmails: settings.autoVaryEmails,
+        monthlyAutoRefresh: settings.monthlyAutoRefresh,
         model: settings.model,
         systemPromptExtra: settings.systemPromptExtra,
       };
@@ -156,6 +169,11 @@ export function AiSettingsManager({
         enabled: d.enabled !== false,
         chatbotEnabled: d.chatbotEnabled !== false,
         autoVaryEmails: Boolean(d.autoVaryEmails),
+        monthlyAutoRefresh: d.monthlyAutoRefresh !== false,
+        lastMonthlyRegenAt:
+          typeof d.lastMonthlyRegenAt === "string" && d.lastMonthlyRegenAt
+            ? d.lastMonthlyRegenAt
+            : settings.lastMonthlyRegenAt,
         model: typeof d.model === "string" && d.model ? d.model : settings.model,
         systemPromptExtra:
           typeof d.systemPromptExtra === "string"
@@ -180,6 +198,56 @@ export function AiSettingsManager({
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const formatRegenDate = (iso: string | null): string => {
+    if (!iso) return "Jamais effectuée";
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return iso;
+    return (
+      parsed.toLocaleDateString("fr-FR", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Africa/Lome",
+      }) + " (GMT)"
+    );
+  };
+
+  const handleRegenerateAll = async () => {
+    if (isReadOnly || regenerating) return;
+    setRegenerating(true);
+    setRegenNotice(null);
+    try {
+      const res = await fetch(`${apiUrl}/admin/ai/regenerate-all-emails`, {
+        method: "POST",
+        headers: getAuthHeaders(true),
+        body: JSON.stringify({ tone: "variante" }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json?.ok === false) {
+        throw new Error(json?.error || "Impossible de régénérer les automatisations.");
+      }
+      const d = json?.data ?? json;
+      const updatedCount = Number(d?.updatedCount ?? 0);
+      const lastRegen =
+        typeof d?.lastMonthlyRegenAt === "string" ? d.lastMonthlyRegenAt : new Date().toISOString();
+      setSettings((prev) => ({ ...prev, lastMonthlyRegenAt: lastRegen }));
+      const msg = `${updatedCount} automatisation${updatedCount > 1 ? "s" : ""} rafraîchie${updatedCount > 1 ? "s" : ""} avec succès.`;
+      setRegenNotice({ kind: "ok", text: msg });
+      onNotify(msg);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Erreur lors de la régénération des automatisations.";
+      setRegenNotice({ kind: "err", text: msg });
+      onNotify(msg);
+    } finally {
+      setRegenerating(false);
     }
   };
 
@@ -448,8 +516,84 @@ export function AiSettingsManager({
           </div>
         </div>
 
-        {/* Colonne droite : Activations (Toggles) */}
+        {/* Colonne droite : Régénération mensuelle + Activations */}
         <div className="space-y-4 lg:col-span-5">
+          {/* Carte dédiée : Régénération mensuelle des automatisations (1x / mois) */}
+          <div className="rounded-2xl border border-[#DFE4ED] bg-white p-5 space-y-4">
+            <div className="flex items-start gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#E8F0FE] text-[#1967D2]">
+                <CalendarClock className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-[#111827]">
+                  Régénération mensuelle des automatisations (1× / mois)
+                </h3>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-[#5F6368]">
+                  Rafraîchit automatiquement les textes de vos emails actifs une seule fois par mois pour éviter la répétition tout en économisant vos tokens API.
+                </p>
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-3.5">
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-[#111827]">
+                  Régénération automatique mensuelle (le 1er du mois — économie de tokens)
+                </p>
+                <p className="text-[11px] leading-relaxed text-[#5F6368]">
+                  Exécutée automatiquement 1 fois par mois par la routine planifiée, en conservant 100 % des variables dynamiques.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                disabled={isReadOnly}
+                checked={settings.monthlyAutoRefresh}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    monthlyAutoRefresh: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#34A853]"
+              />
+            </label>
+
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#DFE4ED] bg-white px-3.5 py-2.5 text-xs">
+              <span className="font-medium text-[#5F6368]">Dernière régénération</span>
+              <span className="font-bold text-[#111827]">
+                {formatRegenDate(settings.lastMonthlyRegenAt)}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={isReadOnly || regenerating}
+              onClick={() => void handleRegenerateAll()}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#4285F4] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#1967D2] disabled:opacity-50"
+            >
+              {regenerating ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              {regenerating
+                ? "Régénération des automatisations en cours..."
+                : "Forcer une régénération maintenant"}
+            </button>
+
+            {regenNotice && (
+              <div
+                className={
+                  "rounded-xl border px-3 py-2 text-xs font-semibold " +
+                  (regenNotice.kind === "ok"
+                    ? "border-[#A8DAB5] bg-[#E6F4EA] text-[#137333]"
+                    : "border-[#F6AEA9] bg-[#FCE8E6] text-[#C5221F]")
+                }
+              >
+                {regenNotice.text}
+              </div>
+            )}
+          </div>
+
           <div className="rounded-2xl border border-[#DFE4ED] bg-white p-5 space-y-4">
             <h3 className="text-sm font-bold text-[#111827]">
               Modules IA actifs
@@ -479,14 +623,14 @@ export function AiSettingsManager({
               />
             </label>
 
-            {/* Toggle 2 : Rafraîchissement automatique des emails */}
+            {/* Toggle 2 : Variation à chaque envoi (optionnel, off par défaut) */}
             <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-3.5">
               <div className="space-y-1">
                 <p className="text-xs font-bold text-[#111827]">
-                  Rafraîchissement automatique des emails
+                  Variation à chaque envoi (optionnel — consomme plus de tokens)
                 </p>
                 <p className="text-[11px] leading-relaxed text-[#5F6368]">
-                  Varie naturellement la formulation des emails d&apos;automatisation avant envoi pour éviter des textes identiques, tout en conservant 100 % des variables et informations clés (fallback silencieux en cas d&apos;erreur).
+                  Désactivé par défaut au profit du mode mensuel économique. Si activé, reformule chaque email individuellement juste avant l&apos;envoi (fallback silencieux en cas d&apos;erreur).
                 </p>
               </div>
               <input

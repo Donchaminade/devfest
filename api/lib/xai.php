@@ -54,6 +54,8 @@ function xaiLoadConfig(PDO $pdo): array {
         'enabled' => true,
         'chatbotEnabled' => true,
         'autoVaryEmails' => false,
+        'monthlyAutoRefresh' => true,
+        'lastMonthlyRegenAt' => null,
         'model' => XAI_DEFAULT_MODEL,
         'apiKey' => '',
         'systemPromptExtra' => '',
@@ -97,6 +99,8 @@ function xaiLoadConfig(PDO $pdo): array {
         'enabled' => (bool)$merged['enabled'],
         'chatbotEnabled' => (bool)$merged['chatbotEnabled'],
         'autoVaryEmails' => (bool)$merged['autoVaryEmails'],
+        'monthlyAutoRefresh' => array_key_exists('monthlyAutoRefresh', $merged) ? (bool)$merged['monthlyAutoRefresh'] : true,
+        'lastMonthlyRegenAt' => !empty($merged['lastMonthlyRegenAt']) ? (string)$merged['lastMonthlyRegenAt'] : null,
         'model' => $model,
         'apiKey' => $dbKey,
         'effectiveApiKey' => $effectiveKey,
@@ -112,6 +116,8 @@ function xaiPublicSettingsView(array $cfg): array {
         'enabled' => (bool)($cfg['enabled'] ?? true),
         'chatbotEnabled' => (bool)($cfg['chatbotEnabled'] ?? true),
         'autoVaryEmails' => (bool)($cfg['autoVaryEmails'] ?? false),
+        'monthlyAutoRefresh' => array_key_exists('monthlyAutoRefresh', $cfg) ? (bool)$cfg['monthlyAutoRefresh'] : true,
+        'lastMonthlyRegenAt' => !empty($cfg['lastMonthlyRegenAt']) ? (string)$cfg['lastMonthlyRegenAt'] : null,
         'model' => (string)($cfg['model'] ?? XAI_DEFAULT_MODEL),
         'systemPromptExtra' => (string)($cfg['systemPromptExtra'] ?? ''),
         'hasApiKey' => (bool)($cfg['hasApiKey'] ?? false),
@@ -150,10 +156,16 @@ function xaiSaveConfig(PDO $pdo, array $input): array {
         $extra = substr($extra, 0, 2000);
     }
 
+    $lastRegen = array_key_exists('lastMonthlyRegenAt', $input)
+        ? (!empty($input['lastMonthlyRegenAt']) ? (string)$input['lastMonthlyRegenAt'] : null)
+        : (!empty($current['lastMonthlyRegenAt']) ? (string)$current['lastMonthlyRegenAt'] : null);
+
     $toStore = [
         'enabled' => array_key_exists('enabled', $input) ? (bool)$input['enabled'] : (bool)$current['enabled'],
         'chatbotEnabled' => array_key_exists('chatbotEnabled', $input) ? (bool)$input['chatbotEnabled'] : (bool)$current['chatbotEnabled'],
         'autoVaryEmails' => array_key_exists('autoVaryEmails', $input) ? (bool)$input['autoVaryEmails'] : (bool)$current['autoVaryEmails'],
+        'monthlyAutoRefresh' => array_key_exists('monthlyAutoRefresh', $input) ? (bool)$input['monthlyAutoRefresh'] : (bool)($current['monthlyAutoRefresh'] ?? true),
+        'lastMonthlyRegenAt' => $lastRegen,
         'model' => $model,
         'apiKey' => $dbKey,
         'systemPromptExtra' => $extra,
@@ -816,4 +828,102 @@ function xaiSummarizeOrders(PDO $pdo): array {
         'model' => $res['model'],
         'mode' => 'xai',
     ];
+}
+
+/**
+ * Régénère toutes les automatisations email actives (1x/mois ou à la demande)
+ * en préservant strictement 100 % des variables {{...}}.
+ */
+function xaiRegenerateAllAutomations(PDO $pdo, string $tone = 'variante'): array {
+    if (!function_exists('ensureAutomationsReady') && is_file(__DIR__ . '/notifier.php')) {
+        require_once __DIR__ . '/notifier.php';
+    }
+    if (function_exists('ensureAutomationsReady')) {
+        ensureAutomationsReady($pdo);
+    }
+
+    $rows = $pdo->query(
+        'SELECT id, name, enabled, template_subject, template_body, cta_label FROM automation_rules ORDER BY id ASC'
+    )->fetchAll();
+
+    $updatedCount = 0;
+    $skippedCount = 0;
+    $failedCount = 0;
+    $lastMode = 'fallback';
+
+    $upd = $pdo->prepare(
+        'UPDATE automation_rules SET template_subject = ?, template_body = ?, cta_label = ? WHERE id = ?'
+    );
+
+    foreach ($rows as $row) {
+        if (empty($row['enabled'])) {
+            $skippedCount++;
+            continue;
+        }
+        $origSubject = (string)($row['template_subject'] ?? '');
+        $origBody = (string)($row['template_body'] ?? '');
+        $origCta = (string)($row['cta_label'] ?? '');
+        $ruleName = (string)($row['name'] ?? 'Automatisation GDG Lomé');
+
+        if (trim($origSubject) === '' && trim($origBody) === '') {
+            $skippedCount++;
+            continue;
+        }
+
+        try {
+            $opt = xaiOptimizeEmail($pdo, $origSubject, $origBody, $origCta, $tone, $ruleName);
+            $newSubject = xaiEnsurePlaceholdersPreserved($origSubject, (string)($opt['subject'] ?? $origSubject));
+            $newBody = xaiEnsurePlaceholdersPreserved($origBody, (string)($opt['body'] ?? $origBody));
+            $newCta = xaiEnsurePlaceholdersPreserved($origCta, (string)($opt['ctaLabel'] ?? $origCta));
+            if (!empty($opt['mode'])) {
+                $lastMode = (string)$opt['mode'];
+            }
+
+            $upd->execute([$newSubject, $newBody, $newCta, (int)$row['id']]);
+            $updatedCount++;
+        } catch (Throwable $e) {
+            error_log('[gdg-lome-xai] xaiRegenerateAllAutomations rule #' . (int)$row['id'] . ' error: ' . $e->getMessage());
+            $failedCount++;
+        }
+    }
+
+    $nowIso = gmdate('Y-m-d\TH:i:s\Z');
+    xaiSaveConfig($pdo, ['lastMonthlyRegenAt' => $nowIso]);
+
+    return [
+        'updatedCount' => $updatedCount,
+        'skippedCount' => $skippedCount,
+        'failedCount' => $failedCount,
+        'lastMonthlyRegenAt' => $nowIso,
+        'mode' => $lastMode,
+    ];
+}
+
+/**
+ * Vérification mensuelle (1x par mois, jamais deux fois le même YYYY-MM) appelée par le cron.
+ */
+function xaiMaybeRunMonthlyRegen(PDO $pdo): ?array {
+    $cfg = xaiLoadConfig($pdo);
+    if (!$cfg['enabled'] || empty($cfg['monthlyAutoRefresh']) || !$cfg['hasApiKey']) {
+        return null;
+    }
+
+    $currentMonth = gmdate('Y-m');
+    $dayOfMonth = (int)gmdate('j');
+    $last = trim((string)($cfg['lastMonthlyRegenAt'] ?? ''));
+    $lastMonth = strlen($last) >= 7 ? substr($last, 0, 7) : '';
+
+    if ($dayOfMonth < 1 || ($lastMonth !== '' && $lastMonth >= $currentMonth)) {
+        return null;
+    }
+
+    $result = xaiRegenerateAllAutomations($pdo, 'variante');
+    error_log(sprintf(
+        '[gdg-lome-xai-cron] Régénération mensuelle (%s) : %d mises à jour, %d ignorées, %d erreurs.',
+        $currentMonth,
+        (int)$result['updatedCount'],
+        (int)$result['skippedCount'],
+        (int)$result['failedCount']
+    ));
+    return $result;
 }

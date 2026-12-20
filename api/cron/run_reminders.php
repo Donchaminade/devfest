@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../lib/notifier.php';
+require_once __DIR__ . '/../lib/xai.php';
 
 function runEventReminders(PDO $pdo): array {
     ensureAutomationsReady($pdo);
@@ -211,6 +212,25 @@ function runEventReminders(PDO $pdo): array {
                     'participants_failed' => $participantsFailed,
                 ];
             }
+        }
+    }
+
+    // Régénération IA mensuelle des textes d'automatisations (1x/mois maximum, économie de tokens)
+    if (function_exists('xaiMaybeRunMonthlyRegen')) {
+        try {
+            $monthlyRes = xaiMaybeRunMonthlyRegen($pdo);
+            if (is_array($monthlyRes)) {
+                $fired[] = [
+                    'rule' => 'xai_monthly_email_regeneration',
+                    'status' => 'completed',
+                    'updated_count' => (int)($monthlyRes['updatedCount'] ?? 0),
+                    'skipped_count' => (int)($monthlyRes['skippedCount'] ?? 0),
+                    'failed_count' => (int)($monthlyRes['failedCount'] ?? 0),
+                    'last_monthly_regen_at' => $monthlyRes['lastMonthlyRegenAt'] ?? null,
+                ];
+            }
+        } catch (Throwable $e) {
+            error_log('[gdg-lome-cron] xaiMaybeRunMonthlyRegen error: ' . $e->getMessage());
         }
     }
 
