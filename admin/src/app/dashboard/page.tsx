@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Archive,
@@ -252,6 +252,7 @@ export default function AdminDashboardPage() {
   const [apiSyncStatus, setApiSyncStatus] = useState<"idle" | "syncing" | "connected" | "error">(
     API_URL ? "syncing" : "idle"
   );
+  const eventsDirtyRef = useRef(false);
 
   const authHeaders = () => {
     const token = typeof window !== "undefined" ? localStorage.getItem("gdg-admin-token") || "" : "";
@@ -333,6 +334,50 @@ export default function AdminDashboardPage() {
     setApiSyncStatus("syncing");
     try {
       const res = await fetch(API_URL + "/sponsors/" + encodeURIComponent(id), {
+        method: "DELETE",
+        headers: authHeaders(),
+      });
+      if (res.status === 401) {
+        localStorage.removeItem("gdg-admin-token");
+        router.replace("/");
+        return;
+      }
+      setApiSyncStatus(res.ok ? "connected" : "error");
+    } catch {
+      setApiSyncStatus("error");
+    }
+  };
+
+  const syncEventToApi = async (event: AdminEvent, isEdit: boolean) => {
+    if (!API_URL) return;
+    setApiSyncStatus("syncing");
+    try {
+      const res = await fetch(
+        isEdit
+          ? API_URL + "/events/" + encodeURIComponent(event.id)
+          : API_URL + "/events",
+        {
+          method: isEdit ? "PUT" : "POST",
+          headers: authHeaders(),
+          body: JSON.stringify(event),
+        }
+      );
+      if (res.status === 401) {
+        localStorage.removeItem("gdg-admin-token");
+        router.replace("/");
+        return;
+      }
+      setApiSyncStatus(res.ok ? "connected" : "error");
+    } catch {
+      setApiSyncStatus("error");
+    }
+  };
+
+  const deleteEventFromApi = async (id: string) => {
+    if (!API_URL) return;
+    setApiSyncStatus("syncing");
+    try {
+      const res = await fetch(API_URL + "/events/" + encodeURIComponent(id), {
         method: "DELETE",
         headers: authHeaders(),
       });
@@ -436,7 +481,7 @@ export default function AdminDashboardPage() {
             applications: remoteApps ?? prev.applications,
             sponsors: remoteSponsors && remoteSponsors.length > 0 ? remoteSponsors : prev.sponsors,
             events:
-              remoteEvents && remoteEvents.length > 0
+              !eventsDirtyRef.current && remoteEvents && remoteEvents.length > 0
                 ? remoteEvents.map((raw: Record<string, unknown>, idx: number) => {
                     const local = prev.events.find((x) => x.id === raw.id || x.slug === raw.slug);
                     return normalizeAdminEvent(raw, idx, local);
@@ -524,6 +569,9 @@ export default function AdminDashboardPage() {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
+        if (Array.isArray(parsed?.events)) {
+          eventsDirtyRef.current = true;
+        }
         persist({ ...INITIAL_ADMIN_DATA, ...parsed }, "Configuration importée avec succès.");
       } catch {
         notify("Fichier JSON invalide.");
@@ -630,6 +678,8 @@ export default function AdminDashboardPage() {
   const handleSaveEvent = (e: React.FormEvent) => {
     e.preventDefault();
     if (!evtForm.title.trim()) return;
+    const isEdit = Boolean(editingEvtId);
+    const existingEvt = editingEvtId ? data.events.find((x) => x.id === editingEvtId) : undefined;
     const slug = evtForm.title
       .toLowerCase()
       .normalize("NFD")
@@ -638,7 +688,7 @@ export default function AdminDashboardPage() {
       .replace(/(^-|-$)/g, "");
     const evt: AdminEvent = {
       id: editingEvtId || "evt-" + Date.now(),
-      slug,
+      slug: existingEvt?.slug || slug,
       title: evtForm.title.trim(),
       subtitle: evtForm.subtitle.trim(),
       category: evtForm.category,
@@ -663,10 +713,12 @@ export default function AdminDashboardPage() {
         "https://devfest-beta.vercel.app/images/posters/build-with-ai-2027.svg",
       featured: evtForm.featured,
     };
+    eventsDirtyRef.current = true;
     const nextEvents = editingEvtId
       ? data.events.map((x) => (x.id === editingEvtId ? evt : x))
       : [evt, ...data.events];
-    persist({ ...data, events: nextEvents }, editingEvtId ? "Événement mis à jour." : "Événement créé.");
+    persist({ ...data, events: nextEvents }, isEdit ? "Événement mis à jour." : "Événement créé.");
+    void syncEventToApi(evt, isEdit);
     resetEvtForm();
   };
 
@@ -1684,12 +1736,14 @@ export default function AdminDashboardPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
+                                  eventsDirtyRef.current = true;
                                   persist(
                                     { ...data, events: data.events.filter((x) => x.id !== ev.id) },
                                     "Événement supprimé."
-                                  )
-                                }
+                                  );
+                                  void deleteEventFromApi(ev.id);
+                                }}
                                 className="inline-flex items-center rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2 py-1 text-[#C5221F]"
                               >
                                 <Trash2 className="h-3 w-3" />

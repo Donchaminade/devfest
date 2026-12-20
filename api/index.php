@@ -570,12 +570,14 @@ try {
             requireAdmin();
             $b = readJsonBody();
             $stmt = $pdo->prepare(
-                'UPDATE events SET title=?, subtitle=?, category=?, event_date=?, start_time=?, end_time=?, venue=?, format=?, description=?, themes_json=?, image=?, featured=?, status=?, registration_url=?, registration_label=?, registration_active=?, price_label=? WHERE id=? OR slug=?'
+                'UPDATE events SET title=?, subtitle=?, category=?, event_date=?, start_time=?, end_time=?, venue=?, address=?, capacity=?, format=?, description=?, themes_json=?, image=?, featured=?, status=?, registration_url=?, registration_label=?, registration_active=?, price_label=? WHERE id=? OR slug=?'
             );
             $stmt->execute([
                 (string)($b['title'] ?? ''), $b['subtitle'] ?? null, (string)($b['category'] ?? 'Meetup'),
                 (string)($b['date'] ?? date('Y-m-d')), (string)($b['startTime'] ?? '09:00'), (string)($b['endTime'] ?? '16:00'),
-                (string)($b['venue'] ?? ''), (string)($b['format'] ?? 'Présentiel'), (string)($b['description'] ?? ''),
+                (string)($b['venue'] ?? ''), $b['address'] ?? null,
+                isset($b['capacity']) && $b['capacity'] !== '' ? (int)$b['capacity'] : null,
+                (string)($b['format'] ?? 'Présentiel'), (string)($b['description'] ?? ''),
                 json_encode($b['themes'] ?? []), (string)($b['image'] ?? ''),
                 !empty($b['featured']) ? 1 : 0, (string)($b['status'] ?? 'upcoming'),
                 $b['registrationUrl'] ?? null, $b['registrationLabel'] ?? null,
