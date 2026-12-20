@@ -85,6 +85,9 @@ CREATE TABLE IF NOT EXISTS goodies (
   description TEXT NOT NULL,
   price INT NULL,
   price_label VARCHAR(80) NOT NULL,
+  promo_price_fcfa INT NULL,
+  promo_price_label VARCHAR(80) NULL,
+  on_promo TINYINT(1) NOT NULL DEFAULT 0,
   status ENUM('Disponible', 'Précommande', 'Épuisé') NOT NULL DEFAULT 'Disponible',
   sizes_json JSON NULL,
   image VARCHAR(500) NOT NULL DEFAULT '',
@@ -151,3 +154,13 @@ CREATE TABLE IF NOT EXISTS automation_logs (
   sent_at DATETIME NOT NULL,
   INDEX idx_rule_event (rule_id, event_slug)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 10. Photos de la Galerie communautaire (gérées depuis l'admin)
+CREATE TABLE IF NOT EXISTS gallery_photos (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  src VARCHAR(500) NOT NULL,
+  caption VARCHAR(255) NOT NULL,
+  edition VARCHAR(80) NOT NULL DEFAULT 'DevFest 2026',
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;

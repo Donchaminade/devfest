@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Barlow, Barlow_Condensed, JetBrains_Mono } from "next/font/google";
+import { Barlow, Barlow_Condensed, JetBrains_Mono, Unbounded } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -19,6 +19,13 @@ const barlowCondensed = Barlow_Condensed({
   display: "swap",
 });
 
+const unbounded = Unbounded({
+  subsets: ["latin"],
+  weight: ["700", "800", "900"],
+  variable: "--font-unbounded",
+  display: "swap",
+});
+
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["500", "600"],
@@ -29,7 +36,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "GDG Lomé · DevFest, Agenda & Communauté Tech du Togo",
   description:
-    "Plateforme officielle de GDG Lomé (Google Developer Group) : agenda annuel des événements, archives DevFest, boutique goodies et équipe de bénévoles.",
+    "Plateforme officielle de GDG Lomé (Google Developer Group) : agenda annuel des événements, archives DevFest, galerie, boutique goodies et équipe de bénévoles.",
   icons: {
     icon: "/images/logos/devfest-icon.svg",
   },
@@ -43,7 +50,7 @@ export default function RootLayout({
   return (
     <html
       lang="fr"
-      className={`${barlow.variable} ${barlowCondensed.variable} ${jetbrainsMono.variable}`}
+      className={`${barlow.variable} ${barlowCondensed.variable} ${unbounded.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
       <body className="min-h-screen flex flex-col antialiased">

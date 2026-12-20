@@ -5,7 +5,7 @@ import { buildWhatsAppUrl, CONTACT_EMAIL } from "@/lib/seed-data";
 
 export function Footer() {
   return (
-    <footer className="mt-20 bg-[#111827] text-slate-300 pb-20 md:pb-0">
+    <footer className="mt-20 bg-[#1D1D1B] text-slate-300 pb-20 md:pb-0">
       <div className="cadre py-14 grid grid-cols-1 gap-10 md:grid-cols-12">
         <div className="md:col-span-5 space-y-4">
           <div className="flex items-center gap-3">
@@ -144,6 +144,11 @@ export function Footer() {
         </div>
       </div>
 
+      <div className="cadre overflow-hidden pb-6 select-none" aria-hidden="true">
+        <p className="font-apf text-4xl sm:text-6xl md:text-7xl font-black tracking-tight text-white/[0.06] text-center">
+          GDG Lomé <span className="text-[#4285F4]/25">2027</span>
+        </p>
+      </div>
       {/* Crisp 4-color Google bar */}
       <div className="grid grid-cols-4 h-1 w-full" aria-hidden="true">
         <div className="bg-[#4285F4]" />
