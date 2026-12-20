@@ -17,6 +17,7 @@ import {
   AdminSponsorTier,
   DEFAULT_SPONSOR_DECK_URL,
   DEFAULT_SPONSOR_TIERS,
+  resolvePublicSiteUrl,
 } from "@/lib/admin-store";
 
 export interface SponsoringValue {
@@ -204,7 +205,7 @@ export function SponsoringManager({ value, onSave }: SponsoringManagerProps) {
           {deckUrl.trim() && (
             <>
               <a
-                href={deckUrl.trim()}
+                href={resolvePublicSiteUrl(deckUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 font-bold text-[#4285F4] hover:underline"

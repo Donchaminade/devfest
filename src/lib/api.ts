@@ -6,6 +6,8 @@ import {
   SEED_GOODIES,
   SEED_SPEAKERS,
   SEED_VOLUNTEERS,
+  isLegacyIndicativeSponsorTiers,
+  resolveSponsorDeckUrl,
 } from "./seed-data";
 import type {
   ArchiveEdition,
@@ -68,6 +70,7 @@ function normalizeSettings(raw: Partial<SiteSettings>): SiteSettings {
       typeof raw.registrationActive === "boolean"
         ? raw.registrationActive
         : DEFAULT_SITE_SETTINGS.registrationActive,
+    sponsorDeckUrl: resolveSponsorDeckUrl(raw.sponsorDeckUrl),
     sponsorDeckEnabled:
       typeof raw.sponsorDeckEnabled === "boolean"
         ? raw.sponsorDeckEnabled
@@ -77,7 +80,9 @@ function normalizeSettings(raw: Partial<SiteSettings>): SiteSettings {
         ? raw.homeCtas
         : DEFAULT_SITE_SETTINGS.homeCtas,
     sponsorTiers:
-      Array.isArray(raw.sponsorTiers) && raw.sponsorTiers.length > 0
+      Array.isArray(raw.sponsorTiers) &&
+      raw.sponsorTiers.length > 0 &&
+      !isLegacyIndicativeSponsorTiers(raw.sponsorTiers)
         ? raw.sponsorTiers
         : DEFAULT_SITE_SETTINGS.sponsorTiers,
   };

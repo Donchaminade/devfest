@@ -238,6 +238,9 @@ export interface AdminDataBundle {
 }
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
+export const PUBLIC_SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL || "https://devfest-beta.vercel.app"
+).replace(/\/+$/, "");
 
 export const DEFAULT_VOLUNTEER_ROLES = [
   "Organisateur",
@@ -322,6 +325,107 @@ export const DEFAULT_SPONSOR_TIERS: AdminSponsorTier[] = [
 // Dossier de partenariat officiel GDG DevFest Lomé 2026 (PDF hébergé dans /public/docs/).
 export const DEFAULT_SPONSOR_DECK_URL =
   "/docs/dossier-partenariat-gdg-devfest-lome-2026.pdf";
+
+const LEGACY_INDICATIVE_SPONSOR_TIERS = [
+  {
+    id: "tier-bronze",
+    name: "Bronze / Communauté",
+    price: "250 000 FCFA",
+    subtitle: "Startups, écoles et partenaires de proximité",
+    perks: [
+      "Logo sur le site officiel et les supports digitaux",
+      "Mention dans les publications réseaux sociaux",
+      "2 pass participants",
+      "Flyers ou goodies dans le kit participant",
+    ],
+  },
+  {
+    id: "tier-silver",
+    name: "Silver",
+    price: "500 000 FCFA",
+    subtitle: "Visibilité renforcée pendant toute la saison",
+    perks: [
+      "Tout le pack Bronze / Communauté",
+      "Logo sur les affiches et kakémonos de l'événement",
+      "Stand partagé dans l'espace partenaires",
+      "4 pass participants",
+    ],
+  },
+  {
+    id: "tier-gold",
+    name: "Gold",
+    price: "1 000 000 FCFA",
+    subtitle: "Présence forte sur scène et auprès des talents",
+    perks: [
+      "Tout le pack Silver",
+      "Stand dédié dans l'espace partenaires",
+      "Prise de parole courte en plénière (5 min)",
+      "Accès aux CV des participants (recrutement)",
+      "8 pass participants dont 2 VIP",
+    ],
+  },
+  {
+    id: "tier-platinum",
+    name: "Platinum · Partenaire Principal",
+    price: "2 000 000 FCFA",
+    subtitle: "Association premium de votre marque à GDG Lomé",
+    perks: [
+      "Tout le pack Gold",
+      "Logo principal « Partenaire Principal » sur tous les supports",
+      "Keynote ou atelier sponsorisé dans le programme",
+      "Stand premium à l'entrée de l'événement",
+      "15 pass participants dont 5 VIP",
+    ],
+  },
+] as const;
+
+export function isLegacyPlaceholderSponsorDeckUrl(url?: string | null): boolean {
+  const clean = (url ?? "").trim();
+  return clean !== "" && clean.includes("1GDGLomeDossierSponsoring2027");
+}
+
+export function resolveSponsorDeckUrl(url?: string | null): string {
+  if (url == null) return DEFAULT_SPONSOR_DECK_URL;
+  const clean = url.trim();
+  if (isLegacyPlaceholderSponsorDeckUrl(clean)) {
+    return DEFAULT_SPONSOR_DECK_URL;
+  }
+  return clean;
+}
+
+export function isLegacyIndicativeSponsorTiers(tiers?: AdminSponsorTier[] | null): boolean {
+  if (!Array.isArray(tiers) || tiers.length !== LEGACY_INDICATIVE_SPONSOR_TIERS.length) {
+    return false;
+  }
+  return LEGACY_INDICATIVE_SPONSOR_TIERS.every((expected, index) => {
+    const actual = tiers[index];
+    if (!actual) return false;
+    return (
+      actual.id === expected.id &&
+      actual.name === expected.name &&
+      actual.price === expected.price &&
+      actual.subtitle === expected.subtitle &&
+      Array.isArray(actual.perks) &&
+      actual.perks.length === expected.perks.length &&
+      actual.perks.every((perk, i) => perk === expected.perks[i])
+    );
+  });
+}
+
+export function resolveSponsorTiers(tiers?: AdminSponsorTier[] | null): AdminSponsorTier[] {
+  return Array.isArray(tiers) && tiers.length > 0 && !isLegacyIndicativeSponsorTiers(tiers)
+    ? tiers
+    : DEFAULT_SPONSOR_TIERS;
+}
+
+export function resolvePublicSiteUrl(url: string): string {
+  const clean = (url || "").trim();
+  if (!clean) return "";
+  if (clean.startsWith("/") && !clean.startsWith("//")) {
+    return `${PUBLIC_SITE_URL}${clean}`;
+  }
+  return clean;
+}
 
 export function getSponsorDeckLinks(url: string): { viewUrl: string; downloadUrl: string } {
   const clean = (url || "").trim();
@@ -1031,10 +1135,18 @@ export function loadLocalAdminData(): AdminDataBundle {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return INITIAL_ADMIN_DATA;
     const parsed = JSON.parse(raw);
+    const mergedSettings = {
+      ...INITIAL_ADMIN_DATA.settings,
+      ...(parsed.settings || {}),
+    };
     return {
       ...INITIAL_ADMIN_DATA,
       ...parsed,
-      settings: { ...INITIAL_ADMIN_DATA.settings, ...(parsed.settings || {}) },
+      settings: {
+        ...mergedSettings,
+        sponsorDeckUrl: resolveSponsorDeckUrl(mergedSettings.sponsorDeckUrl),
+        sponsorTiers: resolveSponsorTiers(mergedSettings.sponsorTiers),
+      },
       decisionTemplates: {
         ...INITIAL_ADMIN_DATA.decisionTemplates,
         ...(parsed.decisionTemplates || {}),

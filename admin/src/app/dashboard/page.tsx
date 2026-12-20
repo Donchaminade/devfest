@@ -36,14 +36,14 @@ import {
   AdminDataBundle,
   AdminEvent,
   AdminSpeaker,
-  DEFAULT_SPONSOR_DECK_URL,
-  DEFAULT_SPONSOR_TIERS,
   DEFAULT_VOLUNTEER_CELLULES,
   DEFAULT_VOLUNTEER_ROLES,
   DecisionTemplates,
   INITIAL_ADMIN_DATA,
   MailerLiteConfig,
   loadLocalAdminData,
+  resolveSponsorDeckUrl,
+  resolveSponsorTiers,
   saveLocalAdminData,
 } from "@/lib/admin-store";
 import { DataTableShell } from "@/components/DataTableShell";
@@ -296,14 +296,17 @@ export default function AdminDashboardPage() {
             ? {
                 ...prev.settings,
                 ...remoteSettings,
+                sponsorDeckUrl: resolveSponsorDeckUrl(
+                  remoteSettings.sponsorDeckUrl ?? prev.settings.sponsorDeckUrl
+                ),
                 homeCtas:
                   Array.isArray(remoteSettings.homeCtas) && remoteSettings.homeCtas.length > 0
                     ? remoteSettings.homeCtas
                     : prev.settings.homeCtas,
                 sponsorTiers:
                   Array.isArray(remoteSettings.sponsorTiers) && remoteSettings.sponsorTiers.length > 0
-                    ? remoteSettings.sponsorTiers
-                    : prev.settings.sponsorTiers,
+                    ? resolveSponsorTiers(remoteSettings.sponsorTiers)
+                    : resolveSponsorTiers(prev.settings.sponsorTiers),
               }
             : prev.settings;
 
@@ -2460,10 +2463,9 @@ export default function AdminDashboardPage() {
               }
               onDecideApplication={handleDecideApplication}
               sponsoring={{
-                sponsorDeckUrl:
-                  data.settings.sponsorDeckUrl ?? DEFAULT_SPONSOR_DECK_URL,
+                sponsorDeckUrl: resolveSponsorDeckUrl(data.settings.sponsorDeckUrl),
                 sponsorDeckEnabled: data.settings.sponsorDeckEnabled ?? true,
-                sponsorTiers: data.settings.sponsorTiers ?? DEFAULT_SPONSOR_TIERS,
+                sponsorTiers: resolveSponsorTiers(data.settings.sponsorTiers),
               }}
               onUpdateSponsoring={(value) =>
                 persist(

@@ -3,9 +3,10 @@
 import React from "react";
 import { Check, CheckCircle2, Download, ExternalLink, FileText } from "lucide-react";
 import {
-  DEFAULT_SPONSOR_DECK_URL,
   DEFAULT_SPONSOR_TIERS,
   getSponsorDeckLinks,
+  isLegacyIndicativeSponsorTiers,
+  resolveSponsorDeckUrl,
 } from "@/lib/seed-data";
 import type { SiteSettings, SponsorAccent, SponsorTier } from "@/lib/types";
 
@@ -17,17 +18,19 @@ export const ACCENT_HEX: Record<SponsorAccent, string> = {
 };
 
 export function resolveSponsorTiers(settings: SiteSettings): SponsorTier[] {
-  return Array.isArray(settings.sponsorTiers) && settings.sponsorTiers.length > 0
+  return Array.isArray(settings.sponsorTiers) &&
+    settings.sponsorTiers.length > 0 &&
+    !isLegacyIndicativeSponsorTiers(settings.sponsorTiers)
     ? settings.sponsorTiers
     : DEFAULT_SPONSOR_TIERS;
 }
 
 export function SponsorDeckBanner({ settings }: { settings: SiteSettings }) {
   const enabled = settings.sponsorDeckEnabled ?? true;
-  const url = (settings.sponsorDeckUrl ?? DEFAULT_SPONSOR_DECK_URL).trim();
+  const url = resolveSponsorDeckUrl(settings.sponsorDeckUrl);
   if (!enabled || !url) return null;
   const { viewUrl, downloadUrl } = getSponsorDeckLinks(url);
-  const isLocalPdf = url.startsWith("/") || url.toLowerCase().endsWith(".pdf");
+  const isLocalPdf = downloadUrl.startsWith("/") && !downloadUrl.startsWith("//");
 
   return (
     <div className="apf-surface-card relative overflow-hidden p-5 md:p-7">

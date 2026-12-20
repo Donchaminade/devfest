@@ -205,11 +205,85 @@ function sanitizeSponsorTiers($value): array {
     return $out;
 }
 
+function legacyIndicativeSponsorTiers(): array {
+    return [
+        [
+            'id' => 'tier-bronze',
+            'name' => 'Bronze / Communauté',
+            'price' => '250 000 FCFA',
+            'subtitle' => 'Startups, écoles et partenaires de proximité',
+            'perks' => [
+                'Logo sur le site officiel et les supports digitaux',
+                'Mention dans les publications réseaux sociaux',
+                '2 pass participants',
+                'Flyers ou goodies dans le kit participant',
+            ],
+        ],
+        [
+            'id' => 'tier-silver',
+            'name' => 'Silver',
+            'price' => '500 000 FCFA',
+            'subtitle' => 'Visibilité renforcée pendant toute la saison',
+            'perks' => [
+                'Tout le pack Bronze / Communauté',
+                "Logo sur les affiches et kakémonos de l'événement",
+                "Stand partagé dans l'espace partenaires",
+                '4 pass participants',
+            ],
+        ],
+        [
+            'id' => 'tier-gold',
+            'name' => 'Gold',
+            'price' => '1 000 000 FCFA',
+            'subtitle' => 'Présence forte sur scène et auprès des talents',
+            'perks' => [
+                'Tout le pack Silver',
+                "Stand dédié dans l'espace partenaires",
+                'Prise de parole courte en plénière (5 min)',
+                'Accès aux CV des participants (recrutement)',
+                '8 pass participants dont 2 VIP',
+            ],
+        ],
+        [
+            'id' => 'tier-platinum',
+            'name' => 'Platinum · Partenaire Principal',
+            'price' => '2 000 000 FCFA',
+            'subtitle' => 'Association premium de votre marque à GDG Lomé',
+            'perks' => [
+                'Tout le pack Gold',
+                'Logo principal « Partenaire Principal » sur tous les supports',
+                'Keynote ou atelier sponsorisé dans le programme',
+                "Stand premium à l'entrée de l'événement",
+                '15 pass participants dont 5 VIP',
+            ],
+        ],
+    ];
+}
+
+function isLegacyIndicativeSponsorTiers(array $tiers): bool {
+    $legacy = legacyIndicativeSponsorTiers();
+    if (count($tiers) !== count($legacy)) return false;
+    foreach ($legacy as $index => $expected) {
+        $actual = $tiers[$index] ?? null;
+        if (!is_array($actual)) return false;
+        if (($actual['id'] ?? '') !== $expected['id']) return false;
+        if (($actual['name'] ?? '') !== $expected['name']) return false;
+        if (($actual['price'] ?? '') !== $expected['price']) return false;
+        if (($actual['subtitle'] ?? '') !== $expected['subtitle']) return false;
+        if (($actual['perks'] ?? []) !== $expected['perks']) return false;
+    }
+    return true;
+}
+
+function isLegacyPlaceholderSponsorDeckUrl(string $url): bool {
+    return $url !== '' && str_contains($url, '1GDGLomeDossierSponsoring2027');
+}
+
 function sponsoringFromRow($row): array {
     $tiers = is_array($row) && !empty($row['sponsor_tiers_json']) ? sanitizeSponsorTiers($row['sponsor_tiers_json']) : [];
-    if (!$tiers) $tiers = defaultSponsorTiers();
+    if (!$tiers || isLegacyIndicativeSponsorTiers($tiers)) $tiers = defaultSponsorTiers();
     $url = is_array($row) ? trim((string)($row['sponsor_deck_url'] ?? '')) : '';
-    if ($url === '') $url = '/docs/dossier-partenariat-gdg-devfest-lome-2026.pdf';
+    if ($url === '' || isLegacyPlaceholderSponsorDeckUrl($url)) $url = '/docs/dossier-partenariat-gdg-devfest-lome-2026.pdf';
     return [
         'sponsorDeckUrl' => $url,
         'sponsorDeckEnabled' => is_array($row) && array_key_exists('sponsor_deck_enabled', $row) && $row['sponsor_deck_enabled'] !== null ? (bool)$row['sponsor_deck_enabled'] : true,
@@ -347,12 +421,27 @@ try {
             }
             if (array_key_exists('homeCtas', $b) || array_key_exists('sponsorDeckUrl', $b) || array_key_exists('sponsorDeckEnabled', $b) || array_key_exists('sponsorTiers', $b) || array_key_exists('whatsappCommunityUrl', $b)) {
                 ensureSponsoringColumns($pdo);
+                $deckUrl = null;
+                if (array_key_exists('sponsorDeckUrl', $b)) {
+                    $deckUrl = trim((string)$b['sponsorDeckUrl']);
+                    if (isLegacyPlaceholderSponsorDeckUrl($deckUrl)) {
+                        $deckUrl = '/docs/dossier-partenariat-gdg-devfest-lome-2026.pdf';
+                    }
+                }
+                $tiersJson = null;
+                if (array_key_exists('sponsorTiers', $b)) {
+                    $sanitizedTiers = sanitizeSponsorTiers($b['sponsorTiers']);
+                    if (isLegacyIndicativeSponsorTiers($sanitizedTiers)) {
+                        $sanitizedTiers = defaultSponsorTiers();
+                    }
+                    $tiersJson = json_encode($sanitizedTiers, JSON_UNESCAPED_UNICODE);
+                }
                 $sp = $pdo->prepare('UPDATE site_settings SET home_ctas_json = COALESCE(?, home_ctas_json), sponsor_deck_url = COALESCE(?, sponsor_deck_url), sponsor_deck_enabled = COALESCE(?, sponsor_deck_enabled), sponsor_tiers_json = COALESCE(?, sponsor_tiers_json), whatsapp_community_url = COALESCE(?, whatsapp_community_url) WHERE id = 1');
                 $sp->execute([
                     array_key_exists('homeCtas', $b) && is_array($b['homeCtas']) ? json_encode($b['homeCtas'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
-                    array_key_exists('sponsorDeckUrl', $b) ? trim((string)$b['sponsorDeckUrl']) : null,
+                    $deckUrl,
                     array_key_exists('sponsorDeckEnabled', $b) ? (!empty($b['sponsorDeckEnabled']) ? 1 : 0) : null,
-                    array_key_exists('sponsorTiers', $b) ? json_encode(sanitizeSponsorTiers($b['sponsorTiers']), JSON_UNESCAPED_UNICODE) : null,
+                    $tiersJson,
                     array_key_exists('whatsappCommunityUrl', $b) ? trim((string)$b['whatsappCommunityUrl']) : null,
                 ]);
             }
