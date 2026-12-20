@@ -5,6 +5,7 @@ import {
   SEED_EVENTS,
   SEED_GOODIES,
   SEED_SPEAKERS,
+  SEED_SPONSORS,
   SEED_VOLUNTEERS,
 } from "./seed-data";
 import type {
@@ -16,6 +17,8 @@ import type {
   GoodieItem,
   SiteSettings,
   SpeakerItem,
+  SponsorCategoryTier,
+  SponsorItem,
   VolunteerItem,
 } from "./types";
 
@@ -83,6 +86,35 @@ function normalizeSettings(raw: Partial<SiteSettings>): SiteSettings {
   };
 }
 
+
+function normalizeSponsor(raw: Record<string, unknown>, idx: number): SponsorItem {
+  const eventIdsRaw = raw.eventIds ?? raw.event_ids ?? [];
+  const eventIds = Array.isArray(eventIdsRaw)
+    ? eventIdsRaw.map((x) => String(x)).filter(Boolean)
+    : [];
+  return {
+    id: String(raw.id ?? `sp-${idx + 1}`),
+    name: String(raw.name ?? ""),
+    logoUrl: String(raw.logoUrl ?? raw.logo_url ?? raw.logo ?? ""),
+    websiteUrl: raw.websiteUrl ? String(raw.websiteUrl) : raw.website_url ? String(raw.website_url) : undefined,
+    tier: (String(raw.tier ?? "Partenaire Communautaire") as SponsorCategoryTier),
+    eventIds,
+    isGlobal:
+      typeof raw.isGlobal === "boolean"
+        ? raw.isGlobal
+        : typeof raw.is_global === "boolean"
+        ? raw.is_global
+        : Boolean(raw.is_global),
+    active:
+      typeof raw.active === "boolean"
+        ? raw.active
+        : typeof raw.active === "number"
+        ? raw.active !== 0
+        : true,
+    displayOrder: Number(raw.displayOrder ?? raw.display_order ?? idx + 1) || idx + 1,
+  };
+}
+
 export async function loadPublicSiteData(): Promise<{
   settings: SiteSettings;
   events: EventItem[];
@@ -90,6 +122,7 @@ export async function loadPublicSiteData(): Promise<{
   goodies: GoodieItem[];
   volunteers: VolunteerItem[];
   speakers: SpeakerItem[];
+  sponsors: SponsorItem[];
   calls: CallConfig[];
   source: "api" | "seed";
 }> {
@@ -101,19 +134,25 @@ export async function loadPublicSiteData(): Promise<{
       goodies: SEED_GOODIES,
       volunteers: SEED_VOLUNTEERS,
       speakers: SEED_SPEAKERS,
+      sponsors: SEED_SPONSORS,
       calls: DEFAULT_CALL_CONFIGS,
       source: "seed",
     };
   }
-  const [rawSettings, events, archives, goodies, volunteers, speakers, rawCalls] = await Promise.all([
+  const [rawSettings, events, archives, goodies, volunteers, speakers, rawSponsors, rawCalls] = await Promise.all([
     fetchPublic<Partial<SiteSettings>>("/settings", DEFAULT_SITE_SETTINGS),
     fetchPublic<EventItem[]>("/events", SEED_EVENTS),
     fetchPublic<ArchiveEdition[]>("/archives", SEED_ARCHIVES),
     fetchPublic<GoodieItem[]>("/goodies", SEED_GOODIES),
     fetchPublic<VolunteerItem[]>("/volunteers", SEED_VOLUNTEERS),
     fetchPublic<SpeakerItem[]>("/speakers", SEED_SPEAKERS),
+    fetchPublic<Record<string, unknown>[]>("/sponsors", SEED_SPONSORS as unknown as Record<string, unknown>[]),
     fetchPublic<Record<string, unknown>[]>("/calls", DEFAULT_CALL_CONFIGS as unknown as Record<string, unknown>[]),
   ]);
+
+  const sponsors: SponsorItem[] = Array.isArray(rawSponsors) && rawSponsors.length > 0
+    ? rawSponsors.map((s, idx) => normalizeSponsor(s, idx))
+    : SEED_SPONSORS;
 
   const byType = new Map<string, Record<string, unknown>>();
   for (const item of rawCalls) {
@@ -133,6 +172,7 @@ export async function loadPublicSiteData(): Promise<{
     goodies,
     volunteers,
     speakers,
+    sponsors,
     calls,
     source: "api",
   };

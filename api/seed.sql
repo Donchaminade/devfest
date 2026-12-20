@@ -54,3 +54,28 @@ UPDATE volunteers SET roles_json = '["Co-Organisateur","Lead Cellule"]', cellule
 UPDATE volunteers SET roles_json = '["Co-Organisateur"]', cellules_json = '["Organisation"]' WHERE id = 'vol-bienvenu-agbavon';
 UPDATE volunteers SET roles_json = '["Co-Organisateur","Média & Photo"]', cellules_json = '["Communication & Design"]' WHERE id = 'vol-julien-kolou';
 UPDATE volunteers SET roles_json = '["Co-Organisateur"]', cellules_json = '["Partenariats & Sponsors"]' WHERE id = 'vol-irene-amedji';
+
+-- Sponsors, Partenaires & Médias initiaux (logos officiels vérifiés)
+INSERT INTO sponsors (id, name, logo_url, website_url, tier, event_ids_json, is_global, active, display_order) VALUES
+  ('sp-ecobank', 'Ecobank', '/images/partners/ecobank.webp', 'https://ecobank.com', 'Platine', '["evt-build-with-ai-2027","evt-devfest-2026-j1","evt-devfest-2026-j2","evt-hackathon-agritech-2027"]', 1, 1, 1),
+  ('sp-giz', 'GIZ Togo', '/images/partners/giz.webp', 'https://www.giz.de/en/worldwide/347.html', 'Platine', '["evt-build-with-ai-2027","evt-devfest-2026-j1","evt-devfest-2026-j2","evt-wtm-iwd-2027"]', 1, 1, 2),
+  ('sp-agence-togo-digital', 'Agence Togo Digital', '/images/partners/agence-togo-digital.webp', 'https://numerique.gouv.tg', 'Soutien Institutionnel', '["evt-build-with-ai-2027","evt-devfest-2026-j1","evt-devfest-2026-j2","evt-cloud-study-jam-mar-2027"]', 1, 1, 3),
+  ('sp-gozem', 'Gozem', '/images/partners/gozem.webp', 'https://gozem.co', 'Or', '["evt-build-with-ai-2027","evt-flutter-firebase-feb-2027","evt-devfest-2026-j1","evt-devfest-2026-j2"]', 1, 1, 4),
+  ('sp-la-poste-togo', 'La Poste Togo', '/images/partners/la-poste-togo.webp', 'https://laposte.tg', 'Or', '["evt-devfest-2026-j1","evt-devfest-2026-j2","evt-cloud-study-jam-mar-2027"]', 1, 1, 5),
+  ('sp-quebec', 'Gouvernement du Québec', '/images/partners/quebec.webp', 'https://www.quebec.ca', 'Soutien Institutionnel', '["evt-devfest-2026-j1","evt-wtm-iwd-2027"]', 1, 1, 6),
+  ('sp-sika-digital', 'Sika Digital', '/images/partners/sika-digital.webp', 'https://sikadigital.tg', 'Argent', '["evt-build-with-ai-2027","evt-cloud-study-jam-mar-2027","evt-hackathon-agritech-2027"]', 1, 1, 7),
+  ('sp-codoft', 'Codoft', '/images/partners/codoft.webp', 'https://codoft.com', 'Startup', '["evt-flutter-firebase-feb-2027","evt-firebase-avance-2026"]', 1, 1, 8),
+  ('sp-nunyalab', 'NunyaLab', '/images/partners/nunyalab.webp', 'https://nunyalab.org', 'Partenaire Communautaire', '["evt-build-with-ai-2027","evt-devfest-2026-j1","evt-hackathon-agritech-2027"]', 1, 1, 9),
+  ('sp-wtm-lome', 'Women Techmakers Lomé', '/images/partners/wtm-lome.webp', 'https://developers.google.com/womentechmakers', 'Partenaire Communautaire', '["evt-wtm-iwd-2027","evt-build-with-ai-2027","evt-devfest-2026-j1","evt-devfest-2026-j2"]', 1, 1, 10),
+  ('sp-tcd', 'Togo Community Day', '/images/partners/tcd.webp', 'https://gdg.community.dev/gdg-lome/', 'Partenaire Communautaire', '["evt-devfest-2026-j2","evt-io-extended-2026"]', 1, 1, 11),
+  ('sp-digital-inspiration', 'Digital Inspiration', '/images/partners/digital-inspiration.webp', 'https://gdg.community.dev/gdg-lome/', 'Partenaire Média', '["evt-build-with-ai-2027","evt-devfest-2026-j1","evt-devfest-2026-j2","evt-io-extended-2026"]', 1, 1, 12),
+  ('sp-pandore', 'Pandore Media', '/images/partners/pandore.webp', 'https://gdg.community.dev/gdg-lome/', 'Partenaire Média', '["evt-devfest-2026-j1","evt-wtm-iwd-2027","evt-flutter-firebase-feb-2027"]', 1, 1, 13)
+ON DUPLICATE KEY UPDATE
+  name = VALUES(name),
+  logo_url = VALUES(logo_url),
+  website_url = VALUES(website_url),
+  tier = VALUES(tier),
+  event_ids_json = VALUES(event_ids_json),
+  is_global = VALUES(is_global),
+  active = VALUES(active),
+  display_order = VALUES(display_order);

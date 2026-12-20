@@ -272,3 +272,19 @@ CREATE TABLE IF NOT EXISTS newsletter_broadcasts (
 -- ALTER TABLE site_settings ADD COLUMN sponsor_deck_url VARCHAR(500) NULL;
 -- ALTER TABLE site_settings ADD COLUMN sponsor_deck_enabled TINYINT(1) NOT NULL DEFAULT 1;
 -- ALTER TABLE site_settings ADD COLUMN sponsor_tiers_json JSON NULL;
+
+-- 16. Sponsors, Partenaires & Médias (globaux et par événement)
+CREATE TABLE IF NOT EXISTS sponsors (
+  id VARCHAR(80) PRIMARY KEY,
+  name VARCHAR(180) NOT NULL,
+  logo_url VARCHAR(500) NOT NULL,
+  website_url VARCHAR(500) NULL,
+  tier VARCHAR(80) NOT NULL DEFAULT 'Partenaire Communautaire',
+  event_ids_json JSON NULL,
+  is_global TINYINT(1) NOT NULL DEFAULT 1,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  display_order INT NOT NULL DEFAULT 10,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_sponsors_active_order (active, display_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

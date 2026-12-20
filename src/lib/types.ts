@@ -135,10 +135,31 @@ export interface CallApplicationPayload {
   extra?: Record<string, string>;
 }
 
-export interface SponsorItem {
+export type SponsorCategoryTier =
+  | "Platine"
+  | "Or"
+  | "Argent"
+  | "Startup"
+  | "Partenaire Communautaire"
+  | "Partenaire Média"
+  | "Soutien Institutionnel";
+
+export interface ArchiveSponsorItem {
   name: string;
   logo: string;
   tier?: string;
+}
+
+export interface SponsorItem {
+  id: string;
+  name: string;
+  logoUrl: string;
+  websiteUrl?: string;
+  tier: SponsorCategoryTier;
+  eventIds: string[];
+  isGlobal?: boolean;
+  active: boolean;
+  displayOrder: number;
 }
 
 export interface ArchiveEdition {
@@ -163,7 +184,7 @@ export interface ArchiveEdition {
   }[];
   speakers: SpeakerItem[];
   gallery: { src: string; caption: string }[];
-  sponsors: SponsorItem[];
+  sponsors: ArchiveSponsorItem[];
   swags?: { name: string; image: string }[];
 }
 

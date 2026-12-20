@@ -13,7 +13,8 @@ import {
   Users,
 } from "lucide-react";
 import { useSiteData } from "@/lib/store";
-import { BEVY_PARTNERS, DEFAULT_SITE_SETTINGS } from "@/lib/seed-data";
+import { DEFAULT_SITE_SETTINGS } from "@/lib/seed-data";
+import { GeneralSponsorsShowcase } from "@/components/SponsorsShowcase";
 import { categoryColor, formatShortDateParts } from "@/lib/format";
 import { TunnelLines } from "@/components/TunnelDecor";
 import { BrandBars } from "@/components/apf/BrandBars";
@@ -538,51 +539,9 @@ export default function HomePage() {
         <MazeGallery photos={HOME_MAZE_PHOTOS} />
       </section>
 
-      {/* 8. SPONSORS & PARTENAIRES — Exact APF Marquee + Grid (all 13 real Bevy logos eager) */}
+      {/* 8. SPONSORS, PARTENAIRES & MÉDIAS — Dynamique depuis l'Admin & l'API */}
       <section className="cadre pb-14">
-        <div className="text-center max-w-2xl mx-auto">
-          <span className="etiquette text-[#4285F4] font-bold">
-            ILS RENDENT L&apos;AVENTURE POSSIBLE
-          </span>
-          <h2 className="section-title mt-2">Sponsors &amp; Partenaires GDG Lomé</h2>
-        </div>
-
-        <div className="mt-8 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
-          {BEVY_PARTNERS.map((partner) => (
-            <div
-              key={partner.name}
-              className="card-surface flex flex-col items-center justify-center rounded-2xl p-4 text-center"
-            >
-              <div className="flex h-12 w-full items-center justify-center">
-                <img
-                  src={partner.logo}
-                  alt={partner.name}
-                  loading="eager"
-                  className="max-h-11 max-w-[130px] object-contain"
-                />
-              </div>
-              <p className="mt-2 text-[11px] font-semibold text-[var(--muted)] truncate max-w-full">
-                {partner.name}
-              </p>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
-          {[
-            { title: "Partenaires stratégiques", desc: "Institutions et acteurs majeurs de la transformation digitale au Togo.", bar: "#4285F4" },
-            { title: "Communautés partenaires", desc: "WTM Lomé, Togo Community Day, clubs universitaires et réseaux builders.", bar: "#34A853" },
-            { title: "Sponsors officiels", desc: "Entreprises engagées auprès des développeurs lors du DevFest et des meetups.", bar: "#F9AB00" },
-          ].map((cat) => (
-            <div key={cat.title} className="card-surface rounded-2xl overflow-hidden">
-              <div className="h-1 w-full" style={{ backgroundColor: cat.bar }} />
-              <div className="p-5">
-                <h3 className="font-bold text-sm text-[var(--title)]">{cat.title}</h3>
-                <p className="mt-1.5 text-xs text-[var(--muted)] leading-relaxed">{cat.desc}</p>
-              </div>
-            </div>
-          ))}
-        </div>
+        <GeneralSponsorsShowcase showCategoryCards />
       </section>
 
       {/* 9. DARK ROUNDED CTA BANNER — Admin-controlled bottom CTA buttons */}

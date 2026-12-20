@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
 import { CallGuidelines } from "@/components/CallGuidelines";
+import { GeneralSponsorsShowcase } from "@/components/SponsorsShowcase";
 import {
   SponsorDeckBanner,
   SponsorPricingGrid,
@@ -700,6 +701,18 @@ export function CallPageClient({ callType }: { callType: CallType }) {
           </div>
         </div>
       </section>
+
+      {isPartenariat && (
+        <section className="apf-section pt-0">
+          <div className="apf-container">
+            <GeneralSponsorsShowcase
+              kicker="ILS NOUS ACCOMPAGNENT"
+              title="Nos Sponsors, Partenaires & Médias"
+              subtitle="Découvrez l'ensemble des entreprises, institutions, communautés et médias qui soutiennent GDG Lomé à travers nos événements."
+            />
+          </div>
+        </section>
+      )}
     </div>
   );
 }

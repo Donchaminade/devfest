@@ -19,6 +19,7 @@ import {
   Users,
 } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
+import { EventSponsorsSection } from "@/components/SponsorsShowcase";
 import { useSiteData } from "@/lib/store";
 import { submitEventRegistration } from "@/lib/api";
 import { buildWhatsAppUrl } from "@/lib/seed-data";
@@ -502,6 +503,8 @@ export default function EventDetailPage() {
           </div>
         </div>
       </section>
+
+      <EventSponsorsSection eventId={evt.id} eventTitle={evt.title} />
     </div>
   );
 }
