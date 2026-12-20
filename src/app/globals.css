@@ -819,3 +819,52 @@ html.dark .apf-mobile-link:hover {
 @media (min-width: 768px) and (max-height: 860px) {
   .apf-scroll-hint { display: none; }
 }
+
+/* Lanceur bot animé « Hello » (Assistant GDG Lomé) */
+.bot-head-bob,
+.bot-antenna-sway,
+.bot-hand-wave,
+.bot-eye-blink,
+.bot-hello-float {
+  transform-box: view-box;
+}
+.bot-head-bob { transform-origin: 32px 44px; animation: bot-head-bob 2.6s ease-in-out infinite; }
+.bot-antenna-sway { transform-origin: 32px 15px; animation: bot-antenna-sway 2.6s ease-in-out infinite; }
+.bot-hand-wave { transform-origin: 47px 40px; animation: bot-hand-wave 2.2s ease-in-out infinite; }
+.bot-eye-blink { transform-origin: 32px 29.5px; animation: bot-eye-blink 3.5s ease-in-out infinite; }
+.bot-hello-float { animation: bot-hello-float 2.6s ease-in-out infinite; }
+
+@keyframes bot-head-bob {
+  0%, 100% { transform: translateY(0) rotate(-2.5deg); }
+  50% { transform: translateY(-1.6px) rotate(2.5deg); }
+}
+@keyframes bot-antenna-sway {
+  0%, 100% { transform: rotate(-10deg); }
+  50% { transform: rotate(10deg); }
+}
+@keyframes bot-hand-wave {
+  0%, 55%, 100% { transform: rotate(0deg); }
+  62% { transform: rotate(22deg); }
+  70% { transform: rotate(-8deg); }
+  78% { transform: rotate(20deg); }
+  86% { transform: rotate(-4deg); }
+  92% { transform: rotate(8deg); }
+}
+@keyframes bot-eye-blink {
+  0%, 90%, 96%, 100% { transform: scaleY(1); }
+  93% { transform: scaleY(0.08); }
+}
+@keyframes bot-hello-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-head-bob,
+  .bot-antenna-sway,
+  .bot-hand-wave,
+  .bot-eye-blink,
+  .bot-hello-float {
+    animation: none;
+  }
+}
