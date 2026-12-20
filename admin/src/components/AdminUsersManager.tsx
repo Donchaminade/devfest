@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckSquare,
   Edit3,
@@ -79,6 +79,12 @@ export function AdminUsersManager({
     getRoleDefaultPermissions("organizer")
   );
   const [active, setActive] = useState(true);
+  // Browser autofill guard: inputs stay readOnly until the admin focuses them,
+  // so Chrome/Safari/Edge password managers never prefill saved credentials.
+  const [inputsUnlocked, setInputsUnlocked] = useState(false);
+  const [formResetKey, setFormResetKey] = useState(0);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const unlockInputs = () => setInputsUnlocked(true);
 
   // Table filters
   const [search, setSearch] = useState("");
@@ -151,6 +157,12 @@ export function AdminUsersManager({
   }, [fetchUsers]);
 
   const resetForm = () => {
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    formRef.current?.reset();
+    setInputsUnlocked(false);
+    setFormResetKey((k) => k + 1);
     setEditingId(null);
     setName("");
     setEmail("");
@@ -406,7 +418,12 @@ export function AdminUsersManager({
 
       {/* Create / Edit form */}
       <form
+        key={formResetKey}
+        ref={formRef}
         onSubmit={handleSubmit}
+        autoComplete="off"
+        data-lpignore="true"
+        data-1p-ignore="true"
         className="rounded-2xl bg-white border border-[#DFE4ED] p-5 sm:p-6 space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EEF1F6]">
@@ -451,11 +468,19 @@ export function AdminUsersManager({
             </label>
             <input
               type="text"
+              id="member_display_name"
+              name="member_display_name"
+              autoComplete="off"
+              data-lpignore="true"
+              data-1p-ignore="true"
+              readOnly={!inputsUnlocked}
+              onFocus={unlockInputs}
+              onPointerDown={unlockInputs}
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ex. Kofi Mensah"
-              className="w-full rounded-xl border border-[#DFE4ED] bg-[#F5F7FD] px-3.5 py-2 text-sm text-[#111827] outline-none focus:border-[#4285F4] focus:bg-white"
+              className="w-full rounded-xl border border-[#DFE4ED] bg-white px-3.5 py-2 text-sm text-[#111827] outline-none read-only:bg-white focus:border-[#4285F4] focus:bg-white"
             />
           </div>
 
@@ -464,12 +489,24 @@ export function AdminUsersManager({
               Adresse email *
             </label>
             <input
-              type="email"
+              type="text"
+              inputMode="email"
+              id="member_contact_address"
+              name="member_contact_address"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              readOnly={!inputsUnlocked}
+              onFocus={unlockInputs}
+              onPointerDown={unlockInputs}
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="membre@gdglome.org"
-              className="w-full rounded-xl border border-[#DFE4ED] bg-[#F5F7FD] px-3.5 py-2 text-sm text-[#111827] outline-none focus:border-[#4285F4] focus:bg-white"
+              className="w-full rounded-xl border border-[#DFE4ED] bg-white px-3.5 py-2 text-sm text-[#111827] outline-none read-only:bg-white focus:border-[#4285F4] focus:bg-white"
             />
           </div>
 
@@ -481,12 +518,20 @@ export function AdminUsersManager({
               <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#5F6368]" />
               <input
                 type="password"
+                id="member_initial_secret"
+                name="member_initial_secret"
+                autoComplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                readOnly={!inputsUnlocked}
+                onFocus={unlockInputs}
+                onPointerDown={unlockInputs}
                 required={!editingId}
                 minLength={editingId ? 0 : 8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={editingId ? "Laisser vide pour conserver" : "Minimum 8 caractères"}
-                className="w-full rounded-xl border border-[#DFE4ED] bg-[#F5F7FD] pl-9 pr-3.5 py-2 text-sm text-[#111827] outline-none focus:border-[#4285F4] focus:bg-white"
+                className="w-full rounded-xl border border-[#DFE4ED] bg-white pl-9 pr-3.5 py-2 text-sm text-[#111827] outline-none read-only:bg-white focus:border-[#4285F4] focus:bg-white"
               />
             </div>
           </div>
