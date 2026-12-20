@@ -121,7 +121,8 @@ export interface GoodieItem {
   edition?: string;
 }
 
-export type VolunteerCellule =
+export type VolunteerCellule = string;
+type LegacyVolunteerCellule =
   | "Organisation"
   | "Logistique"
   | "Communication & Design"
@@ -139,6 +140,8 @@ export interface VolunteerItem {
   isExample?: boolean;
   photo: string;
   cellule: VolunteerCellule;
+  roles?: string[];
+  cellules?: string[];
   editions: string[];
   bio: string;
   contribution: string;

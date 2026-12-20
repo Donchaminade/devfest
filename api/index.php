@@ -8,6 +8,88 @@ require_once __DIR__ . '/lib/ratelimit.php';
 require_once __DIR__ . '/lib/notifier.php';
 require_once __DIR__ . '/cron/run_reminders.php';
 
+function decodeJsonList($value): array {
+    if ($value === null || $value === '') return [];
+    if (is_array($value)) return array_values(array_filter(array_map('strval', $value), fn($x) => $x !== ''));
+    $decoded = json_decode((string)$value, true);
+    return is_array($decoded) ? array_values(array_filter(array_map('strval', $decoded), fn($x) => $x !== '')) : [];
+}
+
+function ensureVolunteerTaxonomyColumns(PDO $pdo): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    $alters = [
+        ['volunteers', 'roles_json', 'JSON NULL'],
+        ['volunteers', 'cellules_json', 'JSON NULL'],
+        ['site_settings', 'volunteer_roles_json', 'JSON NULL'],
+        ['site_settings', 'volunteer_cellules_json', 'JSON NULL'],
+    ];
+    foreach ($alters as $item) {
+        [$table, $column, $definition] = $item;
+        try {
+            $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+            $stmt->execute([$table, $column]);
+            if ((int)$stmt->fetchColumn() === 0) {
+                $pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN ' . $column . ' ' . $definition);
+            }
+        } catch (Throwable $e) {
+            // Colonne deja presente ou ALTER restreint par l hebergeur.
+        }
+    }
+}
+
+function mapVolunteerRow(array $row): array {
+    $roles = decodeJsonList($row['roles_json'] ?? null);
+    $cellules = decodeJsonList($row['cellules_json'] ?? null);
+    if (!$roles && !empty($row['role'])) $roles = [(string)$row['role']];
+    if (!$cellules && !empty($row['cellule'])) $cellules = [(string)$row['cellule']];
+    return [
+        'id' => $row['id'],
+        'slug' => $row['slug'],
+        'name' => $row['name'],
+        'role' => $row['role'],
+        'roles' => $roles,
+        'badge' => $row['badge'],
+        'isExample' => (bool)$row['is_example'],
+        'photo' => $row['photo'],
+        'cellule' => $row['cellule'],
+        'cellules' => $cellules,
+        'editions' => decodeJsonList($row['editions_json'] ?? null),
+        'bio' => $row['bio'],
+        'contribution' => $row['contribution'],
+        'missions' => decodeJsonList($row['missions_json'] ?? null),
+        'socials' => !empty($row['socials_json']) ? json_decode((string)$row['socials_json'], true) : new stdClass(),
+    ];
+}
+
+function mapEventRow(array $row): array {
+    $row['featured'] = (bool)($row['featured'] ?? false);
+    $row['registrationActive'] = (bool)($row['registration_active'] ?? false);
+    foreach (['themes_json' => 'themes', 'program_json' => 'program'] as $from => $to) {
+        if (array_key_exists($from, $row)) {
+            $decoded = json_decode((string)$row[$from], true);
+            $row[$to] = is_array($decoded) ? $decoded : [];
+        }
+    }
+    return $row;
+}
+
+function volunteerListsFromBody(array $b): array {
+    $roles = decodeJsonList($b['roles'] ?? null);
+    $cellules = decodeJsonList($b['cellules'] ?? null);
+    $role = trim((string)($b['role'] ?? ''));
+    $cellule = trim((string)($b['cellule'] ?? ''));
+    if (!$roles && $role !== '') $roles = [$role];
+    if (!$cellules && $cellule !== '') $cellules = [$cellule];
+    if ($role === '' && $roles) $role = implode(' · ', $roles);
+    if ($cellule === '' && $cellules) $cellule = $cellules[0];
+    if ($cellule === '') $cellule = 'Organisation';
+    return [$role, $cellule, $roles, $cellules];
+}
+
+
+
 applyCorsAndSecurityHeaders();
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -103,6 +185,8 @@ try {
                 'registrationActive' => (bool)$row['registration_active'],
                 'registrationClosedLabel' => $row['registration_closed_label'],
                 'homeCtas' => !empty($row['home_ctas_json']) ? json_decode((string)$row['home_ctas_json'], true) : [],
+                'volunteerRoles' => decodeJsonList($row['volunteer_roles_json'] ?? null),
+                'volunteerCellules' => decodeJsonList($row['volunteer_cellules_json'] ?? null),
             ]);
         }
         if ($method === 'PUT') {
@@ -123,6 +207,14 @@ try {
                 !empty($b['registrationActive']) ? 1 : 0,
                 trim((string)($b['registrationClosedLabel'] ?? 'Inscriptions bientôt ouvertes')),
             ]);
+            if (array_key_exists('volunteerRoles', $b) || array_key_exists('volunteerCellules', $b)) {
+                ensureVolunteerTaxonomyColumns($pdo);
+                $tax = $pdo->prepare('UPDATE site_settings SET volunteer_roles_json = COALESCE(?, volunteer_roles_json), volunteer_cellules_json = COALESCE(?, volunteer_cellules_json) WHERE id = 1');
+                $tax->execute([
+                    array_key_exists('volunteerRoles', $b) ? json_encode(decodeJsonList($b['volunteerRoles'])) : null,
+                    array_key_exists('volunteerCellules', $b) ? json_encode(decodeJsonList($b['volunteerCellules'])) : null,
+                ]);
+            }
             jsonSuccess(['updated' => true]);
         }
     }
@@ -263,10 +355,11 @@ try {
     // 6. Volunteers CRUD
     if ($path === '/volunteers') {
         if ($method === 'GET') {
+            ensureVolunteerTaxonomyColumns($pdo);
             $rows = array_map('mapVolunteerRow', $pdo->query('SELECT * FROM volunteers ORDER BY is_example ASC, name ASC')->fetchAll());
             if (!empty($_GET['cellule'])) {
                 $cel = (string)$_GET['cellule'];
-                $rows = array_values(array_filter($rows, fn($v) => $v['cellule'] === $cel));
+                $rows = array_values(array_filter($rows, fn($v) => in_array($cel, $v['cellules'], true) || $v['cellule'] === $cel));
             }
             if (!empty($_GET['edition'])) {
                 $ed = (string)$_GET['edition'];
@@ -279,14 +372,16 @@ try {
             $b = readJsonBody();
             $id = trim((string)($b['id'] ?? ('vol-' . bin2hex(random_bytes(4)))));
             $slug = trim((string)($b['slug'] ?? strtolower(preg_replace('/[^a-z0-9]+/i', '-', (string)($b['name'] ?? $id)))));
+            ensureVolunteerTaxonomyColumns($pdo);
+            [$role, $cellule, $roles, $cellules] = volunteerListsFromBody($b);
             $stmt = $pdo->prepare(
-                'INSERT INTO volunteers (id, slug, name, role, badge, is_example, photo, cellule, editions_json, bio, contribution, missions_json, socials_json)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                'INSERT INTO volunteers (id, slug, name, role, badge, is_example, photo, cellule, roles_json, cellules_json, editions_json, bio, contribution, missions_json, socials_json)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
             );
             $stmt->execute([
-                $id, $slug, (string)($b['name'] ?? ''), (string)($b['role'] ?? ''),
+                $id, $slug, (string)($b['name'] ?? ''), $role,
                 (string)($b['badge'] ?? 'Bénévole'), !empty($b['isExample']) ? 1 : 0,
-                (string)($b['photo'] ?? ''), (string)($b['cellule'] ?? 'Organisation'),
+                (string)($b['photo'] ?? ''), $cellule, json_encode($roles), json_encode($cellules),
                 json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
                 (string)($b['contribution'] ?? ''), json_encode($b['missions'] ?? []),
                 json_encode($b['socials'] ?? new stdClass()),
@@ -307,12 +402,14 @@ try {
         if ($method === 'PUT') {
             requireAdmin();
             $b = readJsonBody();
+            ensureVolunteerTaxonomyColumns($pdo);
+            [$role, $cellule, $roles, $cellules] = volunteerListsFromBody($b);
             $stmt = $pdo->prepare(
-                'UPDATE volunteers SET name=?, role=?, badge=?, photo=?, cellule=?, editions_json=?, bio=?, contribution=?, missions_json=?, socials_json=? WHERE id=? OR slug=?'
+                'UPDATE volunteers SET name=?, role=?, badge=?, photo=?, cellule=?, roles_json=?, cellules_json=?, editions_json=?, bio=?, contribution=?, missions_json=?, socials_json=? WHERE id=? OR slug=?'
             );
             $stmt->execute([
-                (string)($b['name'] ?? ''), (string)($b['role'] ?? ''), (string)($b['badge'] ?? 'Bénévole'),
-                (string)($b['photo'] ?? ''), (string)($b['cellule'] ?? 'Organisation'),
+                (string)($b['name'] ?? ''), $role, (string)($b['badge'] ?? 'Bénévole'),
+                (string)($b['photo'] ?? ''), $cellule, json_encode($roles), json_encode($cellules),
                 json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
                 (string)($b['contribution'] ?? ''), json_encode($b['missions'] ?? []),
                 json_encode($b['socials'] ?? new stdClass()), $key, $key,

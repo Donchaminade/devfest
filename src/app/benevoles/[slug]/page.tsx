@@ -33,7 +33,9 @@ export default function VolunteerDetailPage() {
     );
   }
 
-  const celColor = celluleColors(vol.cellule);
+  const roles = vol.roles?.length ? vol.roles : vol.role ? [vol.role] : [];
+  const cellules = vol.cellules?.length ? vol.cellules : vol.cellule ? [vol.cellule] : [];
+  const celColor = celluleColors(cellules[0] || vol.cellule);
 
   return (
     <div className="cadre py-8 md:py-10 animate-fade-up space-y-6">
@@ -99,12 +101,18 @@ export default function VolunteerDetailPage() {
 
           <div className="mt-5 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span
-                className="etiquette rounded-full px-3 py-1 font-semibold"
-                style={{ backgroundColor: celColor.bg, color: celColor.text }}
-              >
-                Cellule : {vol.cellule}
-              </span>
+              {cellules.map((cel) => {
+                const color = celluleColors(cel);
+                return (
+                  <span
+                    key={cel}
+                    className="etiquette rounded-full px-3 py-1 font-semibold"
+                    style={{ backgroundColor: color.bg, color: color.text }}
+                  >
+                    {cel}
+                  </span>
+                );
+              })}
               <span
                 className="etiquette rounded-full border px-3 py-1"
                 style={{ borderColor: "var(--border)", color: "var(--muted)" }}
@@ -116,9 +124,13 @@ export default function VolunteerDetailPage() {
             <h1 className="text-3xl md:text-4xl font-bold tracking-tight" style={{ color: "var(--title)" }}>
               {vol.name}
             </h1>
-            <p className="text-base font-medium" style={{ color: "var(--muted)" }}>
-              {vol.role}
-            </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              {roles.map((role) => (
+                <span key={role} className="rounded-full bg-[#E8F0FE] px-3 py-1 text-xs font-semibold text-[#1a56c4]">
+                  {role}
+                </span>
+              ))}
+            </div>
           </div>
 
           <div className="mt-4 flex flex-wrap gap-2">

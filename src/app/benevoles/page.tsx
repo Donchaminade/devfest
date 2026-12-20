@@ -5,23 +5,30 @@ import Link from "next/link";
 import { ArrowRight, Search } from "lucide-react";
 import { useSiteData } from "@/lib/store";
 import { celluleColors } from "@/lib/format";
-import type { VolunteerCellule } from "@/lib/types";
+import type { VolunteerItem } from "@/lib/types";
 
-const CELLULES: ("Toutes" | VolunteerCellule)[] = [
+const CELLULES = [
   "Toutes",
   "Organisation",
-  "Technique & Web",
+  "Technique & Dev",
   "Communication & Design",
   "Logistique",
-  "Partenariats",
-  "Accueil & Protocole",
-  "Photo & Vidéo",
+  "Partenariats & Sponsors",
+  "Accueil & Check-in",
+  "Contenu & Speakers",
 ];
+
+function rolesOf(v: VolunteerItem): string[] {
+  return v.roles?.length ? v.roles : v.role ? [v.role] : [];
+}
+function cellulesOf(v: VolunteerItem): string[] {
+  return v.cellules?.length ? v.cellules : v.cellule ? [v.cellule] : [];
+}
 
 export default function BenevolesPage() {
   const { volunteers } = useSiteData();
   const [editionFilter, setEditionFilter] = useState<string>("Toutes");
-  const [celluleFilter, setCelluleFilter] = useState<"Toutes" | VolunteerCellule>("Toutes");
+  const [celluleFilter, setCelluleFilter] = useState("Toutes");
   const [query, setQuery] = useState("");
 
   const editions = useMemo(() => {
@@ -36,14 +43,14 @@ export default function BenevolesPage() {
       if (editionFilter !== "Toutes" && !v.editions.includes(editionFilter)) {
         return false;
       }
-      if (celluleFilter !== "Toutes" && v.cellule !== celluleFilter) {
+      if (celluleFilter !== "Toutes" && !cellulesOf(v).includes(celluleFilter)) {
         return false;
       }
       if (
         q &&
         !v.name.toLowerCase().includes(q) &&
-        !v.role.toLowerCase().includes(q) &&
-        !v.cellule.toLowerCase().includes(q)
+        !rolesOf(v).some((role) => role.toLowerCase().includes(q)) &&
+        !cellulesOf(v).some((cel) => cel.toLowerCase().includes(q))
       ) {
         return false;
       }
@@ -147,7 +154,9 @@ export default function BenevolesPage() {
       {/* Cards Grid (inspired by Togo Communities Hub organizers + editorial clarity) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
         {filtered.map((vol) => {
-          const celColor = celluleColors(vol.cellule);
+          const cellules = cellulesOf(vol);
+          const roles = rolesOf(vol);
+          const celColor = celluleColors(cellules[0] || vol.cellule);
           return (
             <Link
               key={vol.id}
@@ -175,17 +184,23 @@ export default function BenevolesPage() {
                 {vol.name}
               </h2>
 
-              <p className="mt-1 text-xs leading-relaxed line-clamp-2" style={{ color: "var(--muted)" }}>
-                {vol.role}
+              <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--muted)" }}>
+                {roles.join(" · ")}
               </p>
 
               <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
-                <span
-                  className="etiquette rounded-full px-2.5 py-0.5 font-semibold"
-                  style={{ backgroundColor: celColor.bg, color: celColor.text }}
-                >
-                  {vol.cellule}
-                </span>
+                {cellules.map((cel) => {
+                  const color = celluleColors(cel);
+                  return (
+                    <span
+                      key={cel}
+                      className="etiquette rounded-full px-2.5 py-0.5 font-semibold"
+                      style={{ backgroundColor: color.bg, color: color.text }}
+                    >
+                      {cel}
+                    </span>
+                  );
+                })}
                 <span
                   className="etiquette rounded-full border px-2.5 py-0.5"
                   style={{

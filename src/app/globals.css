@@ -94,10 +94,10 @@ h1, h2, h3, .font-display, .font-apf {
 .hero-title {
   font-family: var(--font-unbounded), var(--font-space-grotesk), sans-serif;
   color: var(--title);
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.045em;
-  line-height: 0.94;
-  font-size: clamp(2.6rem, 6.8vw, 5.8rem);
+  line-height: 0.92;
+  font-size: clamp(2.9rem, 8.5vw, 7.5rem);
 }
 
 html:not(.dark) .hero-title {
@@ -127,8 +127,8 @@ html:not(.dark) .hero-title {
   background-image:
     linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-  mask-image: radial-gradient(ellipse at center, black 45%, transparent 88%);
-  -webkit-mask-image: radial-gradient(ellipse at center, black 45%, transparent 88%);
+  mask-image: radial-gradient(ellipse at center, black 40%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse at center, black 40%, transparent 80%);
 }
 
 .apf-section-dark {
@@ -328,4 +328,176 @@ html:not(.dark) .hero-title {
   .apf-marquee-track {
     animation: none;
   }
+}
+
+/* Soft pastel ambient washes — Africa Power Platform hero orbs, GDG palette */
+.apf-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  opacity: 0.28;
+  pointer-events: none;
+}
+html.dark .apf-orb { opacity: 0.18; }
+.apf-orb-red {
+  width: 42vw;
+  height: 42vw;
+  max-width: 620px;
+  max-height: 620px;
+  background: #EA4335;
+}
+.apf-orb-blue {
+  width: 38vw;
+  height: 38vw;
+  max-width: 560px;
+  max-height: 560px;
+  background: #4285F4;
+}
+.apf-orb-yellow {
+  width: 26vw;
+  height: 26vw;
+  max-width: 380px;
+  max-height: 380px;
+  background: #F9AB00;
+  opacity: 0.22;
+}
+
+.apf-scroll-hint {
+  position: absolute;
+  bottom: 2rem;
+  left: 50%;
+  display: none;
+  height: 3rem;
+  width: 1.75rem;
+  transform: translateX(-50%);
+  border-radius: 9999px;
+  border: 2px solid rgba(29, 29, 27, 0.2);
+}
+html.dark .apf-scroll-hint { border-color: rgba(255, 255, 255, 0.25); }
+@media (min-width: 768px) {
+  .apf-scroll-hint { display: block; }
+}
+.apf-scroll-hint span {
+  position: absolute;
+  left: 50%;
+  top: 0.5rem;
+  height: 0.625rem;
+  width: 0.25rem;
+  transform: translateX(-50%);
+  border-radius: 9999px;
+  background: #4285F4;
+  animation: apfScroll 1.6s ease-in-out infinite;
+}
+@keyframes apfScroll {
+  0% { transform: translate(-50%, 0); opacity: 1; }
+  100% { transform: translate(-50%, 14px); opacity: 0; }
+}
+
+.hero-title {
+  font-family: var(--font-unbounded), var(--font-space-grotesk), sans-serif;
+  font-size: clamp(2.9rem, 8.5vw, 7.5rem);
+  font-weight: 700;
+  line-height: 0.92;
+  letter-spacing: -0.045em;
+}
+
+.apf-header {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 100;
+  height: 4.5rem;
+  transition: background-color .3s, box-shadow .3s, border-color .3s;
+  border-bottom: 1px solid transparent;
+}
+.apf-header.is-scrolled {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  border-color: var(--border);
+}
+@media (min-width: 1024px) {
+  .apf-header { height: 5rem; }
+}
+.apf-nav-pill {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.125rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(29, 29, 27, 0.10);
+  background: rgba(255, 255, 255, 0.6);
+  padding: 0.25rem;
+  backdrop-filter: blur(24px);
+}
+html.dark .apf-nav-pill {
+  border-color: rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.04);
+}
+.apf-nav-link {
+  position: relative;
+  display: block;
+  white-space: nowrap;
+  border-radius: 9999px;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+  transition: color .2s;
+}
+@media (min-width: 1536px) {
+  .apf-nav-link { padding-left: 1rem; padding-right: 1rem; }
+}
+.apf-nav-link.is-active { color: #fff; }
+.apf-nav-active {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: #1D1D1B;
+}
+html.dark .apf-nav-active { background: #4285F4; }
+.apf-icon-btn {
+  display: inline-flex;
+  height: 2.75rem;
+  width: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 1px solid rgba(29, 29, 27, 0.10);
+  color: var(--ink);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color .2s, color .2s;
+}
+.apf-icon-btn:hover { background: #1D1D1B; color: #fff; }
+.apf-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: rgba(10, 10, 9, 0.55);
+  backdrop-filter: blur(6px);
+  border: 0;
+  cursor: pointer;
+}
+.apf-mobile-menu {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(85vw, 360px);
+  height: 100dvh;
+  box-shadow: -24px 0 60px -20px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  background: #F8F8F8;
+  overflow: hidden;
+  z-index: 1000;
+}
+html.dark .apf-mobile-menu { background: #1D1D1B; }
+main { padding-top: 4.5rem; }
+@media (min-width: 1024px) {
+  main { padding-top: 5rem; }
+}
+
+@media (min-width: 1180px) {
+  .apf-burger { display: none; }
 }

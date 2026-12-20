@@ -87,7 +87,7 @@ export function categoryColor(cat: EventCategory): {
   }
 }
 
-export function celluleColors(cellule: VolunteerCellule): {
+export function celluleColors(cellule: string): {
   bg: string;
   text: string;
 } {
@@ -104,7 +104,7 @@ export function celluleColors(cellule: VolunteerCellule): {
       return { bg: "#E8F0FE", text: "#1A56DB" };
     case "Accueil & Protocole":
       return { bg: "#E6F4EA", text: "#137333" };
-    case "Photo & Vidéo":
+    default:
       return { bg: "#FCE8E6", text: "#C5221F" };
   }
 }

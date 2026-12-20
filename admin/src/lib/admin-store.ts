@@ -13,6 +13,8 @@ export interface AdminSettings {
   registrationActive: boolean;
   registrationClosedLabel: string;
   homeCtas: HomeCtaButton[];
+  volunteerRoles?: string[];
+  volunteerCellules?: string[];
 }
 
 export interface AdminEvent {
@@ -45,6 +47,8 @@ export interface AdminVolunteer {
   bio?: string;
   contribution: string;
   photo: string;
+  roles?: string[];
+  cellules?: string[];
 }
 
 export interface AdminGoodie {
@@ -113,6 +117,25 @@ export interface AdminDataBundle {
 }
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
+
+export const DEFAULT_VOLUNTEER_ROLES = [
+  "Organisateur",
+  "Co-Organisateur",
+  "Lead Cellule",
+  "Bénévole",
+  "Speaker / Mentor",
+  "Média & Photo",
+];
+
+export const DEFAULT_VOLUNTEER_CELLULES = [
+  "Organisation",
+  "Technique & Dev",
+  "Communication & Design",
+  "Logistique",
+  "Partenariats & Sponsors",
+  "Accueil & Check-in",
+  "Contenu & Speakers",
+];
 
 export const INITIAL_ADMIN_DATA: AdminDataBundle = {
   settings: {

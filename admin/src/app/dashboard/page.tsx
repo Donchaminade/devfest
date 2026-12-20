@@ -31,6 +31,8 @@ import {
   AdminDataBundle,
   INITIAL_ADMIN_DATA,
   loadLocalAdminData,
+  DEFAULT_VOLUNTEER_ROLES,
+  DEFAULT_VOLUNTEER_CELLULES,
   saveLocalAdminData,
 } from "@/lib/admin-store";
 
@@ -116,7 +118,12 @@ export default function AdminDashboardPage() {
     bio: "",
     contribution: "",
     photo: "",
+    roles: [] as string[],
+    cellules: [] as string[],
   });
+  const [editingVolId, setEditingVolId] = useState<string | null>(null);
+  const [newRoleName, setNewRoleName] = useState("");
+  const [newCelluleName, setNewCelluleName] = useState("");
   const [newGoodie, setNewGoodie] = useState({
     name: "",
     category: "Textile",
@@ -1224,13 +1231,164 @@ export default function AdminDashboardPage() {
           )}
 
           {/* TAB 5: BÉNÉVOLES */}
-          {tab === "volunteers" && (
+          {tab === "volunteers" && (() => {
+            const roleOptions = data.settings.volunteerRoles?.length ? data.settings.volunteerRoles : DEFAULT_VOLUNTEER_ROLES;
+            const celluleOptions = data.settings.volunteerCellules?.length ? data.settings.volunteerCellules : DEFAULT_VOLUNTEER_CELLULES;
+            const addTaxonomy = (kind: "roles" | "cellules", value: string) => {
+              const name = value.trim();
+              if (!name) return;
+              const current = kind === "roles" ? roleOptions : celluleOptions;
+              if (current.some((x) => x.toLowerCase() === name.toLowerCase())) return;
+              persist(
+                {
+                  ...data,
+                  settings: {
+                    ...data.settings,
+                    [kind === "roles" ? "volunteerRoles" : "volunteerCellules"]: [...current, name],
+                  },
+                },
+                kind === "roles" ? "Rôle ajouté." : "Cellule ajoutée."
+              );
+            };
+            const removeTaxonomy = (kind: "roles" | "cellules", name: string) => {
+              const current = kind === "roles" ? roleOptions : celluleOptions;
+              persist(
+                {
+                  ...data,
+                  settings: {
+                    ...data.settings,
+                    [kind === "roles" ? "volunteerRoles" : "volunteerCellules"]: current.filter((x) => x !== name),
+                  },
+                },
+                kind === "roles" ? "Rôle retiré." : "Cellule retirée."
+              );
+            };
+            const resetVolForm = () => {
+              setEditingVolId(null);
+              setNewVol({ name: "", role: "", cellule: "", editions: "DevFest 2026", bio: "", contribution: "", photo: "", roles: [], cellules: [] });
+            };
+            const saveVolunteer = () => {
+              if (!newVol.name.trim()) return;
+              const roles = newVol.roles.length ? newVol.roles : ["Bénévole"];
+              const cellules = newVol.cellules.length ? newVol.cellules : ["Organisation"];
+              const payload = {
+                name: newVol.name.trim(),
+                role: roles.join(" · "),
+                roles,
+                cellule: cellules[0],
+                cellules,
+                editions: [newVol.editions],
+                bio: newVol.bio,
+                contribution: newVol.bio || "Contribution communautaire GDG Lomé.",
+                photo: newVol.photo || "/images/leads/seti-afanou.webp",
+                badge: roles[0] || "Bénévole",
+              };
+              if (editingVolId) {
+                persist(
+                  {
+                    ...data,
+                    volunteers: data.volunteers.map((v) => (v.id === editingVolId ? { ...v, ...payload } : v)),
+                  },
+                  "Fiche mise à jour."
+                );
+              } else {
+                persist(
+                  {
+                    ...data,
+                    volunteers: [
+                      {
+                        id: "vol-" + Date.now(),
+                        slug: newVol.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+                        ...payload,
+                      },
+                      ...data.volunteers,
+                    ],
+                  },
+                  "Bénévole ajouté."
+                );
+              }
+              resetVolForm();
+            };
+            const chip = (label: string, onRemove: () => void, tone: "blue" | "green") => (
+              <span
+                key={label}
+                className={
+                  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold " +
+                  (tone === "blue" ? "bg-[#E8F0FE] text-[#1a56c4]" : "bg-[#E6F4EA] text-[#1E7A38]")
+                }
+              >
+                {label}
+                <button type="button" onClick={onRemove} aria-label={"Retirer " + label} className="cursor-pointer opacity-70 hover:opacity-100">
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            );
+            return (
             <div className="space-y-6">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-5">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Gérer les Cellules &amp; Rôles</h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Ces listes alimentent les menus déroulants des fiches bénévoles et organisateurs.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                  <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+                    <h3 className="text-sm font-bold text-slate-900">Rôles</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {roleOptions.map((role) => chip(role, () => removeTaxonomy("roles", role), "blue"))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        value={newRoleName}
+                        onChange={(e) => setNewRoleName(e.target.value)}
+                        placeholder="Nouveau rôle"
+                        className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addTaxonomy("roles", newRoleName);
+                          setNewRoleName("");
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-[#4285F4] px-3 py-2 text-xs font-bold text-white"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Ajouter
+                      </button>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+                    <h3 className="text-sm font-bold text-slate-900">Cellules</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {celluleOptions.map((cel) => chip(cel, () => removeTaxonomy("cellules", cel), "green"))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        value={newCelluleName}
+                        onChange={(e) => setNewCelluleName(e.target.value)}
+                        placeholder="Nouvelle cellule"
+                        className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addTaxonomy("cellules", newCelluleName);
+                          setNewCelluleName("");
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-[#34A853] px-3 py-2 text-xs font-bold text-white"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Ajouter
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4">
                 <h2 className="text-base font-bold text-slate-900">
-                  Ajouter un bénévole / organisateur
+                  {editingVolId ? "Modifier la fiche" : "Ajouter un bénévole ou un organisateur"}
                 </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <input
                     value={newVol.name}
                     onChange={(e) => setNewVol({ ...newVol, name: e.target.value })}
@@ -1238,104 +1396,152 @@ export default function AdminDashboardPage() {
                     className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
                   />
                   <input
-                    value={newVol.role}
-                    onChange={(e) => setNewVol({ ...newVol, role: e.target.value })}
-                    placeholder="Rôle (ex: Co-Lead)"
+                    value={newVol.editions}
+                    onChange={(e) => setNewVol({ ...newVol, editions: e.target.value })}
+                    placeholder="Édition (ex. DevFest 2026)"
                     className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
                   />
-                  <input
-                    value={newVol.cellule}
-                    onChange={(e) => setNewVol({ ...newVol, cellule: e.target.value })}
-                    placeholder="Cellule (ex: Technique & Web)"
-                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
-                  />
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-slate-700">Rôles (plusieurs possibles)</label>
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        if (!value || newVol.roles.includes(value)) return;
+                        setNewVol({ ...newVol, roles: [...newVol.roles, value] });
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                    >
+                      <option value="">Choisir un rôle…</option>
+                      {roleOptions.filter((r) => !newVol.roles.includes(r)).map((r) => (
+                        <option key={r} value={r}>{r}</option>
+                      ))}
+                    </select>
+                    <div className="flex flex-wrap gap-2">
+                      {newVol.roles.map((role) => chip(role, () => setNewVol({ ...newVol, roles: newVol.roles.filter((x) => x !== role) }), "blue"))}
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-slate-700">Cellules (plusieurs possibles)</label>
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        if (!value || newVol.cellules.includes(value)) return;
+                        setNewVol({ ...newVol, cellules: [...newVol.cellules, value] });
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                    >
+                      <option value="">Choisir une cellule…</option>
+                      {celluleOptions.filter((c) => !newVol.cellules.includes(c)).map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                    <div className="flex flex-wrap gap-2">
+                      {newVol.cellules.map((cel) => chip(cel, () => setNewVol({ ...newVol, cellules: newVol.cellules.filter((x) => x !== cel) }), "green"))}
+                    </div>
+                  </div>
                 </div>
                 <textarea
                   value={newVol.bio}
                   onChange={(e) => setNewVol({ ...newVol, bio: e.target.value })}
-                  placeholder="Bio & description de la contribution..."
+                  placeholder="Bio et contribution"
                   rows={2}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
                 />
                 <div className="flex flex-wrap items-center gap-3">
-                  <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-[#4285F4] bg-[#E8F0FE]/40 px-3.5 py-2 text-xs font-semibold text-[#4285F4] cursor-pointer">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-[#4285F4] bg-[#E8F0FE]/40 px-3.5 py-2 text-xs font-semibold text-[#4285F4]">
                     <Upload className="h-3.5 w-3.5" />
                     {newVol.photo ? "Photo chargée ✓" : "Uploader la photo"}
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
                       className="hidden"
-                      onChange={(ev) => {
-                        const f = ev.target.files?.[0];
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
                         if (!f) return;
-                        const r = new FileReader();
-                        r.onload = () => setNewVol((prev) => ({ ...prev, photo: String(r.result) }));
-                        r.readAsDataURL(f);
+                        const reader = new FileReader();
+                        reader.onload = () => setNewVol((prev) => ({ ...prev, photo: String(reader.result) }));
+                        reader.readAsDataURL(f);
                       }}
                     />
                   </label>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (!newVol.name.trim()) return;
-                      persist(
-                        {
-                          ...data,
-                          volunteers: [
-                            {
-                              id: "vol-" + Date.now(),
-                              slug: newVol.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-                              name: newVol.name.trim(),
-                              role: newVol.role,
-                              badge: "Bénévole",
-                              cellule: newVol.cellule,
-                              editions: [newVol.editions],
-                              bio: newVol.bio,
-                              contribution: newVol.bio || "Contribution communautaire GDG Lomé.",
-                              photo: newVol.photo || "/images/leads/seti-afanou.webp",
-                            },
-                            ...data.volunteers,
-                          ],
-                        },
-                        "Bénévole ajouté."
-                      );
-                      setNewVol({ ...newVol, name: "", bio: "", photo: "" });
-                    }}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#4285F4] px-5 py-2 text-xs font-bold text-white hover:bg-[#2b6ee0] cursor-pointer"
+                    onClick={saveVolunteer}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#4285F4] px-5 py-2 text-xs font-bold text-white"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Ajouter le bénévole
+                    {editingVolId ? "Enregistrer les modifications" : "Ajouter la fiche"}
                   </button>
+                  {editingVolId && (
+                    <button type="button" onClick={resetVolForm} className="cursor-pointer rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600">
+                      Annuler
+                    </button>
+                  )}
                 </div>
               </div>
 
               <div className="space-y-2.5">
-                {data.volunteers.map((v) => (
-                  <div
-                    key={v.id}
-                    className="rounded-2xl border border-slate-200/80 bg-white p-4 flex items-center justify-between gap-4"
-                  >
-                    <div>
-                      <p className="text-sm font-bold text-slate-900">{v.name}</p>
-                      <p className="text-xs text-slate-500">
-                        {v.role} · {v.cellule}
-                      </p>
+                {data.volunteers.map((v) => {
+                  const roles = v.roles?.length ? v.roles : v.role ? [v.role] : [];
+                  const cellules = v.cellules?.length ? v.cellules : v.cellule ? [v.cellule] : [];
+                  return (
+                    <div key={v.id} className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <img src={v.photo} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-900">{v.name}</p>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {roles.map((role) => (
+                              <span key={"r" + role} className="rounded-full bg-[#E8F0FE] px-2.5 py-0.5 text-[11px] font-semibold text-[#1a56c4]">{role}</span>
+                            ))}
+                            {cellules.map((cel) => (
+                              <span key={"c" + cel} className="rounded-full bg-[#E6F4EA] px-2.5 py-0.5 text-[11px] font-semibold text-[#1E7A38]">{cel}</span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingVolId(v.id);
+                            setNewVol({
+                              name: v.name,
+                              role: v.role,
+                              cellule: v.cellule,
+                              editions: v.editions?.[0] || "DevFest 2026",
+                              bio: v.bio || v.contribution || "",
+                              contribution: v.contribution || "",
+                              photo: v.photo,
+                              roles: v.roles?.length ? v.roles : [],
+                              cellules: v.cellules?.length ? v.cellules : [],
+                            });
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }}
+                          className="cursor-pointer rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#4285F4]"
+                        >
+                          Modifier
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget({ kind: "volunteer", id: v.id, label: v.name })}
+                          aria-label="Supprimer ce bénévole"
+                          className="cursor-pointer rounded-xl p-2 text-slate-400 hover:bg-[#FCE8E6] hover:text-[#EA4335]"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDeleteTarget({ kind: "volunteer", id: v.id, label: v.name })
-                      }
-                      aria-label="Supprimer ce bénévole"
-                      className="rounded-xl p-2 text-slate-400 hover:bg-[#FCE8E6] hover:text-[#EA4335] cursor-pointer"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* TAB 6: BOUTIQUE GOODIES (with Promo price management!) */}
           {tab === "goodies" && (
