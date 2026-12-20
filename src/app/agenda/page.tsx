@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
 import { useSiteData } from "@/lib/store";
+import { EditionHighlight } from "@/components/EditionHighlight";
 import {
   categoryColor,
   formatMonthYear,
@@ -220,6 +221,8 @@ export default function AgendaPage() {
           <FeaturedUpcomingEvent event={nextEvent} now={nowTick} label="À la une · Prochain événement" />
         </section>
       )}
+
+      <EditionHighlight context="agenda" />
 
       {/* TAB 1: LISTE */}
       {tab === "liste" && (

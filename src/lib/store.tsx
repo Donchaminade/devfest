@@ -3,6 +3,11 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { loadPublicSiteData } from "./api";
 import {
+  fetchEditions,
+  mergeArchivedEditions,
+  type Edition,
+} from "./editions";
+import {
   DEFAULT_CALL_CONFIGS,
   DEFAULT_SITE_SETTINGS,
   SEED_ARCHIVES,
@@ -35,6 +40,8 @@ interface SiteDataContextValue {
   source: "api" | "seed";
   /** Vrai dès que le premier chargement (API ou repli local) est terminé. */
   loaded: boolean;
+  /** Édition publiée mise en avant (active ou prochaine), null si aucune publiée. */
+  currentEdition: Edition | null;
 }
 
 const SiteDataContext = createContext<SiteDataContextValue>({
@@ -48,6 +55,7 @@ const SiteDataContext = createContext<SiteDataContextValue>({
   calls: DEFAULT_CALL_CONFIGS,
   source: "seed",
   loaded: false,
+  currentEdition: null,
 });
 
 export function SiteDataProvider({ children }: { children: React.ReactNode }) {
@@ -62,13 +70,20 @@ export function SiteDataProvider({ children }: { children: React.ReactNode }) {
     calls: DEFAULT_CALL_CONFIGS,
     source: "seed",
     loaded: false,
+    currentEdition: null,
   });
 
   useEffect(() => {
     let active = true;
     const refresh = () => {
-      loadPublicSiteData().then((loaded) => {
-        if (active) setData({ ...loaded, loaded: true });
+      Promise.all([loadPublicSiteData(), fetchEditions()]).then(([loaded, editions]) => {
+        if (!active) return;
+        setData({
+          ...loaded,
+          archives: mergeArchivedEditions(loaded.archives, editions.archivedEditions),
+          currentEdition: editions.currentEdition,
+          loaded: true,
+        });
       });
     };
     refresh();

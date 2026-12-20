@@ -383,6 +383,319 @@ function sponsoringFromRow($row): array {
 }
 
 
+// ---------------------------------------------------------------------------
+// Cycle de vie des éditions GDG Lomé / DevFest (brouillon -> prochainement ->
+// actif -> archive permanente). Table auto-créée, aucun SQL manuel requis.
+// ---------------------------------------------------------------------------
+function ensureEditionsTable(PDO $pdo): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    $pdo->exec("CREATE TABLE IF NOT EXISTS editions (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        year INT UNIQUE NOT NULL,
+        slug VARCHAR(64) UNIQUE NOT NULL,
+        name VARCHAR(180) NOT NULL,
+        theme VARCHAR(255) DEFAULT '',
+        tagline VARCHAR(255) DEFAULT '',
+        description TEXT NULL,
+        start_date DATETIME NULL,
+        end_date DATETIME NULL,
+        location VARCHAR(255) DEFAULT '',
+        cover_image VARCHAR(512) DEFAULT '',
+        registration_url VARCHAR(512) DEFAULT '',
+        status ENUM('draft','upcoming','active','archived') NOT NULL DEFAULT 'draft',
+        program_json LONGTEXT NULL,
+        gallery_json LONGTEXT NULL,
+        stats_json LONGTEXT NULL,
+        feedback_json LONGTEXT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    seedEditionsIfEmpty($pdo);
+}
+
+function editionJsonEncode($value): string {
+    return (string)json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+}
+
+function editionJsonDecode($value) {
+    if (is_array($value)) return $value;
+    if ($value === null || $value === '') return [];
+    $decoded = json_decode((string)$value, true);
+    return is_array($decoded) ? $decoded : [];
+}
+
+function seedEditionsIfEmpty(PDO $pdo): void {
+    try {
+        if ((int)$pdo->query('SELECT COUNT(*) FROM editions')->fetchColumn() > 0) return;
+    } catch (Throwable $e) {
+        return;
+    }
+    $insert = $pdo->prepare(
+        "INSERT IGNORE INTO editions (year, slug, name, theme, tagline, description, start_date, end_date, location, cover_image, registration_url, status, program_json, gallery_json, stats_json, feedback_json)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    );
+    // 1. Reprend fidèlement les archives existantes (archive_editions) en statut archivé.
+    $archives = [];
+    try {
+        $archives = $pdo->query('SELECT * FROM archive_editions ORDER BY year ASC')->fetchAll();
+    } catch (Throwable $e) {
+        $archives = [];
+    }
+    foreach ($archives as $a) {
+        $arc = mapArchiveRow($a);
+        $year = (int)$arc['year'];
+        if ($year < 2000) continue;
+        $venues = $arc['venues'];
+        $stats = [
+            'attendees' => $arc['attendees'],
+            'sessionsCount' => $arc['sessionsCount'],
+            'speakersCount' => $arc['speakersCount'],
+            'partnersCount' => count($arc['sponsors']),
+            'datesLabel' => $arc['dates'],
+            'venues' => $venues,
+            'highlights' => $arc['highlights'],
+            'speakers' => $arc['speakers'],
+            'sponsors' => $arc['sponsors'],
+        ];
+        $insert->execute([
+            $year,
+            'devfest-lome-' . $year,
+            $arc['title'] !== '' ? $arc['title'] : "DevFest Lomé {$year}",
+            $arc['theme'],
+            '',
+            $arc['summary'],
+            null,
+            null,
+            implode(' · ', $venues),
+            $arc['coverImage'],
+            '',
+            'archived',
+            editionJsonEncode(['days' => $arc['days']]),
+            editionJsonEncode($arc['gallery']),
+            editionJsonEncode($stats),
+            editionJsonEncode([]),
+        ]);
+    }
+    // 2. Si aucune archive en base, reprend les éditions connues du site (2026 et 2023).
+    if (!$archives) {
+        $insert->execute([2026, 'devfest-lome-2026', 'DevFest Lomé 2026', "Bâtir l'avenir de l'Agritech grâce à la Tech", '',
+            "Deux journées exceptionnelles combinant conférences techniques de haut niveau à la Blue Zone et rencontres stratégiques, fireside chats et networking à l'Hôtel SARAKAWA.",
+            '2026-12-12 08:30:00', '2026-12-13 20:00:00', 'Blue Zone (ex-Canal Olympia Mide) · Hôtel SARAKAWA, Lomé', '/images/devfest-2026/devfest-2026-01.jpg', '', 'archived',
+            editionJsonEncode(['days' => []]), editionJsonEncode([]),
+            editionJsonEncode(['attendees' => '500+', 'sessionsCount' => 16, 'speakersCount' => 14, 'partnersCount' => 5, 'datesLabel' => '12 & 13 décembre 2026', 'venues' => ['Jour 1 : Blue Zone (ex-Canal Olympia Mide), Lomé', 'Jour 2 : Hôtel SARAKAWA, Lomé']]),
+            editionJsonEncode([])]);
+        $insert->execute([2023, 'devfest-lome-2023', 'DevFest Lomé 2023', '', '', '', null, null, 'Lomé, Togo', '/images/archives-2023/swags/single-shirt.webp', '', 'archived',
+            editionJsonEncode(['days' => []]), editionJsonEncode([]),
+            editionJsonEncode(['attendees' => '400+', 'sessionsCount' => 18, 'speakersCount' => 21, 'partnersCount' => 10, 'datesLabel' => 'Novembre 2023', 'venues' => ['Lomé, Togo']]),
+            editionJsonEncode([])]);
+    }
+    // 3. Édition 2027 préparée en brouillon (invisible du public tant qu'elle n'est pas publiée).
+    $insert->execute([2027, 'devfest-lome-2027', 'DevFest Lomé 2027', '', '', '', null, null, 'Lomé, Togo', '', '', 'draft',
+        editionJsonEncode(['days' => []]), editionJsonEncode([]), editionJsonEncode([]), editionJsonEncode([])]);
+}
+
+function reconcileEditionLifecycle(PDO $pdo): void {
+    ensureEditionsTable($pdo);
+    // Bascule automatique en archive permanente dès que la date de fin est dépassée.
+    $pdo->exec("UPDATE editions SET status = 'archived' WHERE status IN ('upcoming','active') AND end_date IS NOT NULL AND end_date < NOW()");
+    // Une édition publiée dont la date de début est atteinte devient active.
+    $pdo->exec("UPDATE editions SET status = 'active' WHERE status = 'upcoming' AND start_date IS NOT NULL AND start_date <= NOW() AND (end_date IS NULL OR end_date >= NOW())");
+}
+
+function editionProgramDays($program): array {
+    if (is_array($program) && isset($program['days']) && is_array($program['days'])) return array_values($program['days']);
+    return [];
+}
+
+function editionProgramSessions($program): array {
+    if (!is_array($program)) return [];
+    if (array_is_list($program)) return array_values($program);
+    if (isset($program['sessions']) && is_array($program['sessions'])) return array_values($program['sessions']);
+    return [];
+}
+
+function editionProgramCount($program): int {
+    $count = count(editionProgramSessions($program));
+    foreach (editionProgramDays($program) as $day) {
+        if (is_array($day) && isset($day['slots']) && is_array($day['slots'])) $count += count($day['slots']);
+    }
+    return $count;
+}
+
+function mapEditionRow(array $r): array {
+    $program = editionJsonDecode($r['program_json'] ?? null);
+    $gallery = editionJsonDecode($r['gallery_json'] ?? null);
+    $stats = editionJsonDecode($r['stats_json'] ?? null);
+    $feedback = editionJsonDecode($r['feedback_json'] ?? null);
+    if (!is_array($gallery) || !array_is_list($gallery)) $gallery = [];
+    if (!is_array($feedback) || !array_is_list($feedback)) $feedback = [];
+    if (!is_array($stats) || array_is_list($stats)) $stats = [];
+
+    $status = (string)($r['status'] ?? 'draft');
+    $missing = [];
+    if (trim((string)($r['theme'] ?? '')) === '') $missing[] = 'theme';
+    if (editionProgramCount($program) === 0) $missing[] = 'program';
+    if (trim((string)($r['cover_image'] ?? '')) === '' && count($gallery) === 0) $missing[] = 'images';
+    $hasStats = false;
+    foreach (['attendees', 'speakersCount', 'sessionsCount', 'partnersCount'] as $k) {
+        if (isset($stats[$k]) && $stats[$k] !== '' && $stats[$k] !== 0 && $stats[$k] !== '0') { $hasStats = true; break; }
+    }
+    $checks = [
+        'theme' => !in_array('theme', $missing, true),
+        'program' => !in_array('program', $missing, true),
+        'images' => !in_array('images', $missing, true),
+        'stats' => $hasStats,
+    ];
+    $doneCount = count(array_filter($checks));
+    $isComingSoon = count($missing) > 0 && $status !== 'archived' && $status !== 'draft';
+
+    return [
+        'id' => (int)$r['id'],
+        'year' => (int)$r['year'],
+        'slug' => (string)$r['slug'],
+        'name' => (string)$r['name'],
+        'theme' => (string)($r['theme'] ?? ''),
+        'tagline' => (string)($r['tagline'] ?? ''),
+        'description' => (string)($r['description'] ?? ''),
+        'startDate' => $r['start_date'] ? str_replace(' ', 'T', (string)$r['start_date']) : null,
+        'endDate' => $r['end_date'] ? str_replace(' ', 'T', (string)$r['end_date']) : null,
+        'location' => (string)($r['location'] ?? ''),
+        'coverImage' => (string)($r['cover_image'] ?? ''),
+        'registrationUrl' => (string)($r['registration_url'] ?? ''),
+        'status' => $status,
+        'effectiveStatus' => $status,
+        'program' => $program ?: ['days' => []],
+        'programCount' => editionProgramCount($program),
+        'gallery' => $gallery,
+        'stats' => (object)$stats,
+        'feedback' => $feedback,
+        'isComingSoon' => $isComingSoon,
+        'missingFields' => $missing,
+        'completeness' => ['checks' => $checks, 'percent' => (int)round($doneCount / 4 * 100)],
+        'isPermanentArchive' => $status === 'archived',
+        'createdAt' => (string)($r['created_at'] ?? ''),
+        'updatedAt' => (string)($r['updated_at'] ?? ''),
+    ];
+}
+
+function editionNormalizeDate($value): ?string {
+    if ($value === null) return null;
+    $s = trim((string)$value);
+    if ($s === '') return null;
+    $s = str_replace('T', ' ', $s);
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $s)) $s .= ' 00:00:00';
+    if (preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', $s)) $s .= ':00';
+    $ts = strtotime($s);
+    if ($ts === false) jsonError('Date invalide.', 400);
+    return date('Y-m-d H:i:s', $ts);
+}
+
+function editionSlugify(string $s, int $year): string {
+    $s = strtolower(trim($s));
+    $s = strtr($s, ['é' => 'e', 'è' => 'e', 'ê' => 'e', 'à' => 'a', 'ô' => 'o', 'ç' => 'c', 'û' => 'u', 'î' => 'i']);
+    $s = preg_replace('/[^a-z0-9]+/', '-', $s) ?? '';
+    $s = trim($s, '-');
+    if ($s === '') $s = 'devfest-lome-' . $year;
+    return substr($s, 0, 64);
+}
+
+function requireEditionsAdmin(PDO $pdo): array {
+    $user = requireAdminUser($pdo);
+    if ($user['role'] === 'super_admin') return $user;
+    $perms = $user['permissions'] ?? [];
+    if (!empty($perms['manage_archives']) || !empty($perms['manage_events'])) return $user;
+    jsonError('Accès refusé : votre rôle ne permet pas de gérer les éditions.', 403);
+}
+
+function editionLoadById(PDO $pdo, int $id): array {
+    $stmt = $pdo->prepare('SELECT * FROM editions WHERE id = ? LIMIT 1');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    if (!$row) jsonError('Édition introuvable.', 404);
+    return $row;
+}
+
+function editionApplyBody(PDO $pdo, array $b, ?array $existing): array {
+    $year = isset($b['year']) ? (int)$b['year'] : (int)($existing['year'] ?? 0);
+    if ($year < 2011 || $year > 2100) jsonError('Année invalide.', 400);
+    $dup = $pdo->prepare('SELECT id FROM editions WHERE year = ? AND id <> ? LIMIT 1');
+    $dup->execute([$year, (int)($existing['id'] ?? 0)]);
+    if ($dup->fetch()) jsonError("Une édition {$year} existe déjà.", 409);
+
+    $name = trim((string)($b['name'] ?? ($existing['name'] ?? '')));
+    if ($name === '') $name = "DevFest Lomé {$year}";
+
+    $slug = trim((string)($b['slug'] ?? ''));
+    if ($slug === '') $slug = $existing ? (string)$existing['slug'] : editionSlugify($name, $year);
+    $slug = editionSlugify($slug, $year);
+    if ($existing && $year !== (int)$existing['year'] && !isset($b['slug']) && $slug === 'devfest-lome-' . (int)$existing['year']) {
+        $slug = 'devfest-lome-' . $year;
+    }
+    $sd = $pdo->prepare('SELECT id FROM editions WHERE slug = ? AND id <> ? LIMIT 1');
+    $sd->execute([$slug, (int)($existing['id'] ?? 0)]);
+    if ($sd->fetch()) $slug = substr($slug, 0, 58) . '-' . $year;
+
+    $pick = function (string $camel, string $snake, string $default = '') use ($b, $existing): string {
+        if (array_key_exists($camel, $b)) return trim((string)$b[$camel]);
+        if (array_key_exists($snake, $b)) return trim((string)$b[$snake]);
+        return (string)($existing[$snake] ?? $default);
+    };
+
+    $status = (string)($b['status'] ?? ($existing['status'] ?? 'draft'));
+    if (!in_array($status, ['draft', 'upcoming', 'active', 'archived'], true)) jsonError('Statut invalide.', 400);
+
+    $start = array_key_exists('startDate', $b) ? editionNormalizeDate($b['startDate']) : ($existing['start_date'] ?? null);
+    $end = array_key_exists('endDate', $b) ? editionNormalizeDate($b['endDate']) : ($existing['end_date'] ?? null);
+    if ($start && $end && strtotime($end) < strtotime($start)) jsonError('La date de fin doit être après la date de début.', 400);
+
+    $jsonField = function (string $key, string $column, $fallback) use ($b, $existing) {
+        if (array_key_exists($key, $b)) {
+            $v = $b[$key];
+            if (is_string($v)) { $d = json_decode($v, true); $v = is_array($d) ? $d : []; }
+            return editionJsonEncode(is_array($v) ? $v : []);
+        }
+        return (string)($existing[$column] ?? editionJsonEncode($fallback));
+    };
+
+    return [
+        'year' => $year,
+        'slug' => $slug,
+        'name' => substr($name, 0, 180),
+        'theme' => substr($pick('theme', 'theme'), 0, 255),
+        'tagline' => substr($pick('tagline', 'tagline'), 0, 255),
+        'description' => $pick('description', 'description'),
+        'start_date' => $start,
+        'end_date' => $end,
+        'location' => substr($pick('location', 'location'), 0, 255),
+        'cover_image' => substr($pick('coverImage', 'cover_image'), 0, 512),
+        'registration_url' => substr($pick('registrationUrl', 'registration_url'), 0, 512),
+        'status' => $status,
+        'program_json' => $jsonField('program', 'program_json', ['days' => []]),
+        'gallery_json' => $jsonField('gallery', 'gallery_json', []),
+        'stats_json' => $jsonField('stats', 'stats_json', []),
+        'feedback_json' => $jsonField('feedback', 'feedback_json', []),
+    ];
+}
+
+function editionPickCurrent(array $editions): ?array {
+    $active = array_values(array_filter($editions, fn($e) => $e['effectiveStatus'] === 'active'));
+    if ($active) {
+        usort($active, fn($a, $b) => $b['year'] <=> $a['year']);
+        return $active[0];
+    }
+    $upcoming = array_values(array_filter($editions, fn($e) => $e['effectiveStatus'] === 'upcoming'));
+    if (!$upcoming) return null;
+    usort($upcoming, function ($a, $b) {
+        $ta = $a['startDate'] ? strtotime($a['startDate']) : PHP_INT_MAX;
+        $tb = $b['startDate'] ? strtotime($b['startDate']) : PHP_INT_MAX;
+        if ($ta !== $tb) return $ta <=> $tb;
+        return $a['year'] <=> $b['year'];
+    });
+    return $upcoming[0];
+}
+
 applyCorsAndSecurityHeaders();
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -3367,6 +3680,131 @@ try {
         requireAdminUser($pdo);
         $result = xaiSummarizeOrders($pdo);
         jsonSuccess($result);
+    }
+
+
+    // Éditions GDG Lomé / DevFest : cycle de vie complet
+    $editionMatch = [];
+    $adminEditionMatch = [];
+    $isEditionPublic = $path === '/editions' || $path === '/editions/current' || (bool)preg_match('#^/editions/([^/]+)$#', $path, $editionMatch);
+    $isEditionAdmin = $path === '/admin/editions' || (bool)preg_match('#^/admin/editions/(\d+)(?:/(publish|archive))?$#', $path, $adminEditionMatch);
+    if ($isEditionPublic || $isEditionAdmin) {
+        reconcileEditionLifecycle($pdo);
+
+        if ($method === 'GET' && $path === '/editions') {
+            $rows = $pdo->query("SELECT * FROM editions WHERE status <> 'draft' ORDER BY year DESC")->fetchAll();
+            $list = array_map('mapEditionRow', $rows);
+            jsonSuccess([
+                'editions' => $list,
+                'currentEdition' => editionPickCurrent($list),
+                'archivedEditions' => array_values(array_filter($list, fn($e) => $e['status'] === 'archived')),
+            ]);
+        }
+
+        if ($method === 'GET' && $path === '/editions/current') {
+            $rows = $pdo->query("SELECT * FROM editions WHERE status IN ('upcoming','active') ORDER BY year DESC")->fetchAll();
+            jsonSuccess(editionPickCurrent(array_map('mapEditionRow', $rows)));
+        }
+
+        if ($method === 'GET' && isset($editionMatch[1]) && $path !== '/editions/current' && !str_starts_with($path, '/admin/')) {
+            $key = rawurldecode((string)$editionMatch[1]);
+            if (ctype_digit($key)) {
+                $stmt = $pdo->prepare("SELECT * FROM editions WHERE status <> 'draft' AND year = ? LIMIT 1");
+                $stmt->execute([(int)$key]);
+            } else {
+                $stmt = $pdo->prepare("SELECT * FROM editions WHERE status <> 'draft' AND slug = ? LIMIT 1");
+                $stmt->execute([$key]);
+            }
+            $row = $stmt->fetch();
+            if (!$row) jsonError('Édition introuvable.', 404);
+            jsonSuccess(mapEditionRow($row));
+        }
+
+        if ($path === '/admin/editions' && $method === 'GET') {
+            requireEditionsAdmin($pdo);
+            $rows = $pdo->query('SELECT * FROM editions ORDER BY year DESC')->fetchAll();
+            jsonSuccess(array_map('mapEditionRow', $rows));
+        }
+
+        if ($path === '/admin/editions' && $method === 'POST') {
+            requireEditionsAdmin($pdo);
+            $b = readJsonBody();
+            if (!isset($b['year']) || (int)$b['year'] === 0) {
+                $max = (int)$pdo->query('SELECT COALESCE(MAX(year), 0) FROM editions')->fetchColumn();
+                $b['year'] = max($max + 1, (int)date('Y'));
+            }
+            if (!isset($b['status'])) $b['status'] = 'draft';
+            $data = editionApplyBody($pdo, $b, null);
+            $cols = array_keys($data);
+            $stmt = $pdo->prepare('INSERT INTO editions (' . implode(',', $cols) . ') VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')');
+            $stmt->execute(array_values($data));
+            reconcileEditionLifecycle($pdo);
+            $newEditionId = (int)$pdo->lastInsertId();
+            if ($newEditionId <= 0) {
+                $q = $pdo->prepare('SELECT id FROM editions WHERE year = ? LIMIT 1');
+                $q->execute([(int)$data['year']]);
+                $newEditionId = (int)$q->fetchColumn();
+            }
+            jsonSuccess(mapEditionRow(editionLoadById($pdo, $newEditionId)), 201);
+        }
+
+        if (isset($adminEditionMatch[1]) && str_starts_with($path, '/admin/editions/')) {
+            $editionId = (int)$adminEditionMatch[1];
+            $action = $adminEditionMatch[2] ?? '';
+
+            if ($method === 'DELETE') {
+                requireEditionsAdmin($pdo);
+                $row = editionLoadById($pdo, $editionId);
+                if ((string)$row['status'] === 'archived') {
+                    jsonError('Une archive est permanente et ne peut pas être supprimée.', 403);
+                }
+                jsonError('La suppression des éditions est désactivée : archivez plutôt l\'édition.', 405);
+            }
+
+            if ($method === 'GET' && $action === '') {
+                requireEditionsAdmin($pdo);
+                jsonSuccess(mapEditionRow(editionLoadById($pdo, $editionId)));
+            }
+
+            if (($method === 'PUT' || $method === 'PATCH') && $action === '') {
+                requireEditionsAdmin($pdo);
+                $existing = editionLoadById($pdo, $editionId);
+                $b = readJsonBody();
+                $data = editionApplyBody($pdo, $b, $existing);
+                $sets = implode(', ', array_map(fn($c) => "$c = ?", array_keys($data)));
+                $stmt = $pdo->prepare("UPDATE editions SET $sets WHERE id = ?");
+                $stmt->execute([...array_values($data), $editionId]);
+                reconcileEditionLifecycle($pdo);
+                jsonSuccess(mapEditionRow(editionLoadById($pdo, $editionId)));
+            }
+
+            if ($method === 'POST' && $action === 'publish') {
+                requireEditionsAdmin($pdo);
+                $row = editionLoadById($pdo, $editionId);
+                $now = time();
+                $start = $row['start_date'] ? strtotime((string)$row['start_date']) : null;
+                $end = $row['end_date'] ? strtotime((string)$row['end_date']) : null;
+                if ($end !== null && $end < $now) {
+                    $next = 'archived';
+                } elseif ($start !== null && $start <= $now && ($end === null || $end >= $now)) {
+                    $next = 'active';
+                } else {
+                    $next = 'upcoming';
+                }
+                $pdo->prepare('UPDATE editions SET status = ? WHERE id = ?')->execute([$next, $editionId]);
+                reconcileEditionLifecycle($pdo);
+                jsonSuccess(mapEditionRow(editionLoadById($pdo, $editionId)));
+            }
+
+            if ($method === 'POST' && $action === 'archive') {
+                requireEditionsAdmin($pdo);
+                editionLoadById($pdo, $editionId);
+                $pdo->prepare("UPDATE editions SET status = 'archived' WHERE id = ?")->execute([$editionId]);
+                jsonSuccess(mapEditionRow(editionLoadById($pdo, $editionId)));
+            }
+        }
+
+        jsonError('Méthode non autorisée.', 405);
     }
 
     jsonError('Endpoint introuvable.', 404);
