@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useSiteData } from "@/lib/store";
 import { BEVY_PARTNERS, buildWhatsAppUrl } from "@/lib/seed-data";
-import { categoryColors, formatDateFr, formatDayMonth } from "@/lib/format";
+import { categoryColor, formatShortDateParts } from "@/lib/format";
 import { SlantedBrandBars, TunnelLines } from "@/components/TunnelDecor";
 
 const DEVFEST_2027_TARGET = new Date("2027-11-27T08:30:00Z").getTime();
@@ -425,8 +425,8 @@ export default function HomePage() {
 
         <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
           {upcomingEvents.map((ev) => {
-            const st = categoryColors(ev.category);
-            const dm = formatDayMonth(ev.date);
+            const st = categoryColor(ev.category);
+            const dm = formatShortDateParts(ev.date);
             return (
               <Link
                 key={ev.id}
@@ -442,7 +442,7 @@ export default function HomePage() {
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
                   <span className="absolute top-3 right-3 rounded-full bg-black/75 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
-                    {dm.day} {dm.month}
+                    {dm.dayNum} {dm.monthShort}
                   </span>
                 </div>
 
@@ -450,7 +450,7 @@ export default function HomePage() {
                   <div className="flex items-center justify-between gap-2">
                     <span
                       className="etiquette rounded-full px-2.5 py-0.5 text-[11px] font-bold"
-                      style={{ backgroundColor: st.bg, color: st.text }}
+                      style={{ backgroundColor: st.pillBg, color: st.pillText }}
                     >
                       {ev.category}
                     </span>
@@ -470,7 +470,7 @@ export default function HomePage() {
                   <div className="mt-auto pt-4 space-y-1.5 border-t border-[var(--border)] text-xs text-[var(--muted)]">
                     <p className="flex items-center gap-1.5">
                       <Clock className="h-3.5 w-3.5 text-[#4285F4] shrink-0" />
-                      {formatDateFr(ev.date)} · {ev.startTime}–{ev.endTime}
+                      {dm.full} · {ev.startTime}–{ev.endTime}
                     </p>
                     <p className="flex items-center gap-1.5">
                       <MapPin className="h-3.5 w-3.5 text-[#EA4335] shrink-0" />
@@ -498,3 +498,221 @@ export default function HomePage() {
           {[
             {
               num: "01",
+              title: "Éduquer",
+              desc: "Ateliers pratiques IA, Cloud, Android et Flutter pour passer de l'idée au produit réel.",
+              color: "#F9AB00",
+            },
+            {
+              num: "02",
+              title: "Connecter",
+              desc: "Réunir développeurs, étudiants, designers et entreprises tech chaque mois à Lomé.",
+              color: "#4285F4",
+            },
+            {
+              num: "03",
+              title: "Impacter",
+              desc: "Encourager des solutions locales en Agritech, FinTech et services publics numériques.",
+              color: "#34A853",
+            },
+          ].map((p) => (
+            <div
+              key={p.num}
+              className="card-surface relative overflow-hidden rounded-2xl p-6"
+            >
+              <div
+                aria-hidden="true"
+                className="absolute right-4 top-4 h-7 w-2.5 -skew-x-12 rounded-xs"
+                style={{ backgroundColor: p.color }}
+              />
+              <span className="etiquette text-[var(--muted)]">{p.num}</span>
+              <h3 className="font-apf text-xl font-extrabold text-[var(--title)] mt-2">
+                {p.title}
+              </h3>
+              <p className="mt-2 text-sm text-[var(--muted)] leading-relaxed">
+                {p.desc}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 6. DARK EDITORIAL SECTION — "Les bâtisseurs de GDG Lomé" */}
+      <section className="apf-section-dark relative overflow-hidden py-14 md:py-18">
+        <TunnelLines dark />
+        <div className="cadre relative z-10">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <span className="etiquette text-[#FDD663] font-bold">
+                ÉQUIPE &amp; BÉNÉVOLES
+              </span>
+              <h2 className="font-apf text-2xl md:text-4xl font-extrabold text-white mt-2">
+                Les <span className="text-[#8AB4F8]">bâtisseurs</span> de la communauté
+              </h2>
+            </div>
+            <Link
+              href="/benevoles"
+              className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20 transition-colors"
+            >
+              <Users className="h-3.5 w-3.5" />
+              Voir toute l&apos;équipe
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          <div className="mt-8 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            {featuredLeads.map((lead) => (
+              <Link
+                key={lead.id}
+                href={`/benevoles/${lead.slug}`}
+                className="group rounded-2xl border border-white/10 bg-white/5 p-4 text-center hover:border-[#4285F4] hover:bg-white/10 transition-colors"
+              >
+                <img
+                  src={lead.photo}
+                  alt={lead.name}
+                  loading="eager"
+                  className="mx-auto h-20 w-20 rounded-full object-cover border-2 border-white/20 group-hover:border-[#4285F4]"
+                />
+                <p className="mt-3 text-sm font-bold text-white leading-tight">
+                  {lead.name}
+                </p>
+                <p className="mt-1 text-[11px] text-slate-400 line-clamp-2">
+                  {lead.role}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 7. BENTO GALERIE — ALL images loading="eager" so ZERO blank frames on mobile! */}
+      <section className="cadre py-14 md:py-18">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <span className="legende">INSTANTS GDG LOMÉ</span>
+            <h2 className="section-title mt-2">La communauté en images</h2>
+          </div>
+          <Link
+            href="/galerie"
+            className="inline-flex items-center gap-1.5 text-sm font-bold text-[#4285F4] hover:underline"
+          >
+            Ouvrir la galerie
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+
+        <div className="mt-7 grid grid-cols-2 md:grid-cols-4 gap-3.5">
+          {GALLERY_PREVIEW.map((photo, i) => (
+            <Link
+              key={photo.src}
+              href="/galerie"
+              className={`group relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] ${
+                i === 0 ? "col-span-2 row-span-2 aspect-[16/11]" : "aspect-[4/3]"
+              }`}
+            >
+              <img
+                src={photo.src}
+                alt={photo.alt}
+                loading="eager"
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {/* 8. SPONSORS & PARTENAIRES — ALL 13 Bevy logos loading="eager" */}
+      <section className="cadre pb-14">
+        <div className="text-center max-w-2xl mx-auto">
+          <span className="etiquette text-[#4285F4] font-bold">
+            ILS RENDENT L&apos;AVENTURE POSSIBLE
+          </span>
+          <h2 className="section-title mt-2">Sponsors &amp; Partenaires GDG Lomé</h2>
+        </div>
+
+        <div className="mt-8 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
+          {BEVY_PARTNERS.map((partner) => (
+            <div
+              key={partner.name}
+              className="card-surface flex flex-col items-center justify-center rounded-2xl p-4 text-center"
+            >
+              <div className="flex h-12 w-full items-center justify-center">
+                <img
+                  src={partner.logo}
+                  alt={partner.name}
+                  loading="eager"
+                  className="max-h-11 max-w-[130px] object-contain"
+                />
+              </div>
+              <p className="mt-2 text-[11px] font-semibold text-[var(--muted)] truncate max-w-full">
+                {partner.name}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        {/* 3 Partner Categories with top Google accent bars (APF touch) */}
+        <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+          {[
+            { title: "Partenaires stratégiques", desc: "Institutions et acteurs majeurs de la transformation digitale au Togo.", bar: "#4285F4" },
+            { title: "Communautés partenaires", desc: "WTM Lomé, Togo Community Day, clubs universitaires et réseaux builders.", bar: "#34A853" },
+            { title: "Sponsors officiels", desc: "Entreprises engagées auprès des développeurs lors du DevFest et des meetups.", bar: "#F9AB00" },
+          ].map((cat) => (
+            <div key={cat.title} className="card-surface rounded-2xl overflow-hidden">
+              <div className="h-1 w-full" style={{ backgroundColor: cat.bar }} />
+              <div className="p-5">
+                <h3 className="font-bold text-sm text-[var(--title)]">{cat.title}</h3>
+                <p className="mt-1.5 text-xs text-[var(--muted)] leading-relaxed">{cat.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 9. DARK ROUNDED CTA BANNER (APF signature with slanted Google bars) */}
+      <section className="cadre pb-8">
+        <div className="relative overflow-hidden rounded-[28px] bg-[#1D1D1B] text-white px-6 py-10 md:px-12 md:py-12">
+          <SlantedBrandBars subtle />
+          <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+            <div className="max-w-xl">
+              <span className="inline-flex items-center gap-2 etiquette text-[#FDD663] font-bold">
+                <Sparkles className="h-3.5 w-3.5" />
+                REJOINDRE GDG LOMÉ
+              </span>
+              <h2 className="font-apf text-2xl md:text-3xl font-extrabold text-white mt-2">
+                Prêt à faire partie de l&apos;aventure ?
+              </h2>
+              <p className="mt-2.5 text-sm md:text-base text-slate-300">
+                Participez au prochain atelier, proposez un talk, rejoignez les bénévoles ou
+                devenez sponsor pour la saison 2027.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href={buildWhatsAppUrl(
+                  "Bonjour GDG Lomé, je souhaite rejoindre la communauté / devenir partenaire pour la saison 2027."
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="pill-cta bg-[#34A853] text-white hover:bg-[#2b9348]"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <MessageCircle className="h-4 w-4" />
+                  Rejoindre sur WhatsApp
+                </span>
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#34A853]">
+                  <ArrowRight className="h-4 w-4" />
+                </span>
+              </a>
+              <Link
+                href="/boutique"
+                className="rounded-full border border-white/25 bg-white/10 px-5 py-3 text-sm font-semibold text-white hover:bg-white/20 transition-colors"
+              >
+                Boutique Goodies
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
