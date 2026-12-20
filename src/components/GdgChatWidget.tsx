@@ -1,0 +1,305 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import { Bot, RotateCcw, Send, X } from "lucide-react";
+import { SEED_EVENTS, SEED_GOODIES } from "@/lib/seed-data";
+
+interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+}
+
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
+
+const QUICK_CHIPS = [
+  "Prochain événement ?",
+  "Comment réserver un goodie ?",
+  "Devenir bénévole ou speaker",
+  "Objets perdus",
+];
+
+const WELCOME_MESSAGE: ChatMessage = {
+  id: "welcome",
+  role: "assistant",
+  content:
+    "Bonjour ! Je suis l'assistant GDG Lomé. Posez-moi une question sur nos prochains événements, le DevFest, la boutique goodies, les candidatures ou les objets perdus.",
+};
+
+function buildLocalFallbackReply(question: string): string {
+  const q = question.toLowerCase();
+
+  if (/(goodie|boutique|t-shirt|tee|sweat|casquette|command|promo|acheter|r[eé]serv)/.test(q)) {
+    const sample = SEED_GOODIES.slice(0, 3)
+      .map((g) => `${g.name}${g.price ? ` (${g.price.toLocaleString("fr-FR")} FCFA)` : ""}`)
+      .join(", ");
+    return `Vous pouvez réserver vos goodies officiels sur la page Boutique (/boutique), sans paiement en ligne. Choisissez votre taille, appliquez éventuellement un code promo et recevez aussitôt votre numéro de commande et reçu PDF par email. Articles phares : ${sample}.`;
+  }
+
+  if (/(perdu|trouv|objet|badge|cl[eé]|t[eé]l[eé]phone)/.test(q)) {
+    return "Pour signaler ou retrouver un objet perdu lors d'un événement GDG Lomé, rendez-vous sur la page Objets perdus (/objets-perdus). Vous pouvez consulter la liste des objets déclarés ou soumettre un signalement.";
+  }
+
+  if (/(b[eé]n[eé]vole|volontaire|speaker|conf[eé]renc|sponsor|partenair|rejoindre)/.test(q)) {
+    return "Vous pouvez rejoindre la communauté en proposant un talk sur /call-for-speakers, en postulant comme bénévole sur /call-for-benevoles ou en devenant partenaire sur /partenariat. Pour toute question directe : info@gdglome.org.";
+  }
+
+  if (/(prochain|[eé]v[eé]nement|agenda|devfest|date|quand|lieu|programme|inscri)/.test(q)) {
+    const upcoming = SEED_EVENTS.filter((e) => e.status === "upcoming").slice(0, 2);
+    if (upcoming.length > 0) {
+      const list = upcoming
+        .map((e) => `${e.title} le ${e.date} (${e.venue})`)
+        .join(" · ");
+      return `Voici les prochains rendez-vous GDG Lomé : ${list}. Tous les détails et liens d'inscription sont disponibles sur la page Agenda (/agenda).`;
+    }
+    return "Retrouvez le calendrier à jour des meetups, ateliers et du DevFest sur la page Agenda (/agenda).";
+  }
+
+  return "Je peux vous aider sur les prochains événements (/agenda), la réservation de goodies (/boutique), les appels à speakers et bénévoles (/call-for-speakers, /call-for-benevoles) et les objets perdus (/objets-perdus). Vous pouvez aussi écrire à info@gdglome.org.";
+}
+
+export function GdgChatWidget() {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      endRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages, open, loading]);
+
+  useEffect(() => {
+    if (open) {
+      const t = setTimeout(() => inputRef.current?.focus(), 120);
+      return () => clearTimeout(t);
+    }
+  }, [open]);
+
+  const sendMessage = async (rawText: string) => {
+    const text = rawText.trim();
+    if (!text || loading) return;
+
+    const userMsg: ChatMessage = {
+      id: "u-" + Date.now(),
+      role: "user",
+      content: text,
+    };
+
+    const historyForApi = messages
+      .filter((m) => m.id !== "welcome")
+      .slice(-8)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    setMessages((prev) => [...prev, userMsg]);
+    setInput("");
+    setLoading(true);
+
+    try {
+      if (!API_BASE) {
+        const reply = buildLocalFallbackReply(text);
+        setMessages((prev) => [
+          ...prev,
+          { id: "a-" + Date.now(), role: "assistant", content: reply },
+        ]);
+        return;
+      }
+
+      const res = await fetch(`${API_BASE}/ai/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ message: text, history: historyForApi }),
+      });
+
+      if (!res.ok) {
+        throw new Error("HTTP " + res.status);
+      }
+
+      const json = await res.json();
+      const replyText =
+        typeof json?.data?.reply === "string" && json.data.reply.trim() !== ""
+          ? json.data.reply.trim()
+          : buildLocalFallbackReply(text);
+
+      setMessages((prev) => [
+        ...prev,
+        { id: "a-" + Date.now(), role: "assistant", content: replyText },
+      ]);
+    } catch {
+      const fallback = buildLocalFallbackReply(text);
+      setMessages((prev) => [
+        ...prev,
+        { id: "a-" + Date.now(), role: "assistant", content: fallback },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleReset = () => {
+    setMessages([WELCOME_MESSAGE]);
+    setInput("");
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void sendMessage(input);
+  };
+
+  return (
+    <>
+      {/* Bouton flottant au-dessus du bouton WhatsApp (z-40) */}
+      {!open && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Ouvrir l'assistant GDG Lomé"
+          className="fixed bottom-[88px] right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full border border-[#E5E7EB] bg-[#111827] text-white shadow-[0_10px_24px_rgba(17,24,39,0.22)] transition-transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-[#4285F4] focus:ring-offset-2"
+        >
+          <Bot className="h-6 w-6" />
+          <span
+            aria-hidden="true"
+            className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border-2 border-[#111827] bg-[#4285F4]"
+          />
+        </button>
+      )}
+
+      {/* Fenêtre du chatbot */}
+      {open && (
+        <section
+          role="dialog"
+          aria-label="Assistant GDG Lomé"
+          className="fixed bottom-[88px] right-4 sm:right-5 z-50 flex w-[min(368px,calc(100vw-2rem))] max-h-[min(560px,calc(100vh-7.5rem))] flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-[0_20px_50px_rgba(17,24,39,0.16)]"
+        >
+          {/* Barre d'accent Google 4 couleurs (2px, sans dégradé) */}
+          <div className="grid h-[3px] w-full grid-cols-4 shrink-0">
+            <span className="bg-[#4285F4]" />
+            <span className="bg-[#EA4335]" />
+            <span className="bg-[#F9AB00]" />
+            <span className="bg-[#34A853]" />
+          </div>
+
+          {/* En-tête */}
+          <header className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] bg-white px-4 py-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111827] text-white">
+                <Bot className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold leading-tight text-[#111827]">
+                  Assistant GDG Lomé
+                </p>
+                <p className="truncate text-[11px] font-medium text-[#5F6368]">
+                  Propulsé par Grok
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handleReset}
+                aria-label="Réinitialiser la conversation"
+                title="Nouvelle conversation"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5F6368] transition-colors hover:bg-[#F3F4F6] hover:text-[#111827]"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Fermer l'assistant"
+                title="Fermer"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5F6368] transition-colors hover:bg-[#F3F4F6] hover:text-[#111827]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </header>
+
+          {/* Messages */}
+          <div className="flex-1 overflow-y-auto bg-white px-4 py-3.5 space-y-3">
+            {messages.map((msg) => {
+              const isUser = msg.role === "user";
+              return (
+                <div
+                  key={msg.id}
+                  className={isUser ? "flex justify-end" : "flex justify-start"}
+                >
+                  <div
+                    className={
+                      isUser
+                        ? "max-w-[85%] rounded-2xl rounded-br-sm bg-[#111827] px-3.5 py-2.5 text-[13px] leading-relaxed text-white"
+                        : "max-w-[88%] rounded-2xl rounded-bl-sm border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#111827] whitespace-pre-line"
+                    }
+                  >
+                    {msg.content}
+                  </div>
+                </div>
+              );
+            })}
+
+            {loading && (
+              <div className="flex justify-start">
+                <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-bl-sm border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#5F6368]">
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#4285F4]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#EA4335] [animation-delay:120ms]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#F9AB00] [animation-delay:240ms]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#34A853] [animation-delay:360ms]" />
+                </div>
+              </div>
+            )}
+
+            {/* Suggestions rapides visibles au démarrage */}
+            {messages.length <= 2 && !loading && (
+              <div className="pt-1 flex flex-wrap gap-1.5">
+                {QUICK_CHIPS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => void sendMessage(chip)}
+                    className="rounded-full border border-[#DFE4ED] bg-white px-3 py-1.5 text-[12px] font-medium text-[#111827] transition-colors hover:border-[#4285F4] hover:bg-[#F8FAFC] hover:text-[#1967D2]"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div ref={endRef} />
+          </div>
+
+          {/* Zone de saisie */}
+          <form
+            onSubmit={handleSubmit}
+            className="flex items-center gap-2 border-t border-[#E5E7EB] bg-white px-3 py-2.5"
+          >
+            <input
+              ref={inputRef}
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Posez votre question..."
+              maxLength={1000}
+              disabled={loading}
+              className="flex-1 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-[13px] text-[#111827] placeholder:text-[#6B7280] focus:border-[#4285F4] focus:bg-white focus:outline-none disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={loading || input.trim() === ""}
+              aria-label="Envoyer"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#4285F4] text-white transition-colors hover:bg-[#1967D2] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </form>
+        </section>
+      )}
+    </>
+  );
+}

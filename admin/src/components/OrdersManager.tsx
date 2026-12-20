@@ -18,6 +18,9 @@ import {
   Tag,
   Trash2,
   TrendingUp,
+  Bot,
+  Loader2,
+  X,
 } from "lucide-react";
 
 export type OrderPaymentStatus = "pending" | "paid" | "cancelled";
@@ -164,6 +167,35 @@ export default function OrdersManager({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [offlineMode, setOfflineMode] = useState(false);
+  const [aiSummary, setAiSummary] = useState<{ text: string; mode: string } | null>(null);
+  const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
+
+  const handleSummarizeOrders = async () => {
+    if (aiSummaryLoading) return;
+    setAiSummaryLoading(true);
+    try {
+      const res = await fetch(apiUrl + "/admin/ai/summarize-orders", {
+        method: "POST",
+        headers: getAuthHeaders(true),
+      });
+      const json = await res.json().catch(() => ({}));
+      const d = json?.data ?? json;
+      if (res.ok && typeof d?.summary === "string" && d.summary.trim() !== "") {
+        setAiSummary({ text: d.summary.trim(), mode: d.mode || "fallback" });
+        return;
+      }
+      throw new Error("fallback");
+    } catch {
+      const fmt = (n: number) => n.toLocaleString("fr-FR") + " FCFA";
+      const fallback =
+        stats.totalOrders === 0
+          ? "Aucune commande de goodies enregistrée pour le moment."
+          : `${stats.totalOrders} commande(s) active(s) : ${fmt(stats.revenuePaidFcfa)} encaissé net (${stats.paidCount} payée(s)), ${fmt(stats.revenuePendingFcfa)} en attente sur ${stats.pendingPaymentCount} commande(s) à appeler, et ${stats.deliveredCount}/${stats.totalOrders} livrée(s).`;
+      setAiSummary({ text: fallback, mode: "fallback" });
+    } finally {
+      setAiSummaryLoading(false);
+    }
+  };
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
@@ -550,6 +582,19 @@ export default function OrdersManager({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={() => void handleSummarizeOrders()}
+                disabled={aiSummaryLoading}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#4285F4] bg-[#E8F0FE] px-3 py-2 text-xs font-semibold text-[#1967D2] transition-colors hover:bg-[#D2E3FC] disabled:opacity-50"
+              >
+                {aiSummaryLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Bot className="h-3.5 w-3.5" />
+                )}
+                Résumé IA
+              </button>
+              <button
+                type="button"
                 onClick={() => void loadOrders()}
                 disabled={loading}
                 className="adm-btn-soft inline-flex items-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs font-semibold text-[#161519]"
@@ -606,6 +651,37 @@ export default function OrdersManager({
             )}
           </div>
         </div>
+
+        {aiSummary && (
+          <div className="flex items-start justify-between gap-3 rounded-2xl border border-[#D2E3FC] bg-[#F8FAFC] px-4 py-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#4285F4] text-white">
+                <Bot className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-[#111827]">
+                    Synthèse IA des commandes
+                  </span>
+                  <span className="rounded-full bg-[#E8F0FE] px-2 py-0.5 text-[10px] font-bold text-[#1967D2]">
+                    {aiSummary.mode === "xai" ? "Grok" : "Synthèse locale"}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs leading-relaxed text-[#374151]">
+                  {aiSummary.text}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAiSummary(null)}
+              aria-label="Fermer la synthèse IA"
+              className="shrink-0 rounded-lg p-1 text-[#5F6368] hover:bg-[#E5E7EB] hover:text-[#111827]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
 
         {/* Orders Table */}
         <div className="rounded-2xl border border-[#DFE4ED] bg-white overflow-hidden">

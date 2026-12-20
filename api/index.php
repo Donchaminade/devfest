@@ -7,6 +7,7 @@ require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/ratelimit.php';
 require_once __DIR__ . '/lib/notifier.php';
 require_once __DIR__ . '/lib/mailerlite.php';
+require_once __DIR__ . '/lib/xai.php';
 require_once __DIR__ . '/cron/run_reminders.php';
 
 function decodeJsonList($value): array {
@@ -3218,6 +3219,179 @@ try {
             }
             jsonSuccess(['deleted' => true]);
         }
+    }
+
+    // =========================================================================
+    // INTÉGRATION xAI GROK (Chatbot public + Optimisation emails + Résumé CA)
+    // =========================================================================
+
+    if ($path === '/ai/chat' && $method === 'POST') {
+        checkRateLimit($pdo, 'ai_chat', 20, 300);
+        recordAttempt($pdo, 'ai_chat');
+
+        $body = readJsonBody();
+        $message = trim((string)($body['message'] ?? ''));
+        if ($message === '') {
+            jsonError('Veuillez saisir une question.', 422);
+        }
+        if (function_exists('mb_strlen') ? mb_strlen($message, 'UTF-8') > 1000 : strlen($message) > 1000) {
+            jsonError('Votre message est trop long (1000 caractères maximum).', 422);
+        }
+
+        $cfg = xaiLoadConfig($pdo);
+        if (!$cfg['enabled'] || !$cfg['chatbotEnabled'] || !$cfg['hasApiKey']) {
+            jsonSuccess([
+                'reply' => xaiBuildFallbackReply($pdo, $message),
+                'model' => 'fallback-local',
+                'mode' => 'fallback',
+            ]);
+        }
+
+        $context = xaiBuildPublicContext($pdo);
+        $systemPrompt = "Tu es l'assistant officiel de GDG Lomé (Google Developer Group Lomé, Togo) et du DevFest Lomé. "
+            . "Réponds toujours en français clair, chaleureux, concis et utile (3 à 6 lignes max sauf si on te demande un programme détaillé). "
+            . "Appuie-toi uniquement sur le contexte temps réel ci-dessous pour les dates, lieux, tarifs et pages du site. "
+            . "Si une information n'est pas dans le contexte, dis-le honnêtement et invite la personne à écrire à info@gdglome.org.\n\n"
+            . "CONTEXTE TEMPS RÉEL GDG LOMÉ :\n" . $context;
+
+        if ($cfg['systemPromptExtra'] !== '') {
+            $systemPrompt .= "\n\nCONSIGNES SUPPLÉMENTAIRES DE L'ÉQUIPE :\n" . $cfg['systemPromptExtra'];
+        }
+
+        $messages = [
+            ['role' => 'system', 'content' => $systemPrompt],
+        ];
+
+        $rawHistory = $body['history'] ?? [];
+        if (is_array($rawHistory)) {
+            $trimmedHistory = array_slice($rawHistory, -8);
+            foreach ($trimmedHistory as $turn) {
+                if (!is_array($turn)) continue;
+                $role = strtolower(trim((string)($turn['role'] ?? '')));
+                $content = trim((string)($turn['content'] ?? ''));
+                if (!in_array($role, ['user', 'assistant'], true) || $content === '') continue;
+                if (function_exists('mb_substr')) {
+                    $content = mb_substr($content, 0, 1000, 'UTF-8');
+                } else {
+                    $content = substr($content, 0, 1000);
+                }
+                $messages[] = ['role' => $role, 'content' => $content];
+            }
+        }
+        $messages[] = ['role' => 'user', 'content' => $message];
+
+        $res = xaiChatCompletion($messages, [
+            'apiKey' => $cfg['effectiveApiKey'],
+            'model' => $cfg['model'],
+            'timeout' => 25,
+            'temperature' => 0.45,
+            'max_tokens' => 600,
+        ]);
+
+        if (!$res['ok']) {
+            jsonSuccess([
+                'reply' => xaiBuildFallbackReply($pdo, $message),
+                'model' => 'fallback-local',
+                'mode' => 'fallback',
+            ]);
+        }
+
+        jsonSuccess([
+            'reply' => $res['content'],
+            'model' => $res['model'],
+            'mode' => 'xai',
+        ]);
+    }
+
+    if ($path === '/admin/ai/settings' && $method === 'GET') {
+        requireAdminUser($pdo);
+        $cfg = xaiLoadConfig($pdo);
+        jsonSuccess(xaiPublicSettingsView($cfg));
+    }
+
+    if ($path === '/admin/ai/settings' && $method === 'PUT') {
+        $admin = requireAdminUser($pdo);
+        $role = normalizeAdminRole((string)($admin['role'] ?? 'viewer'));
+        $perms = is_array($admin['permissions'] ?? null) ? $admin['permissions'] : [];
+        if ($role !== 'super_admin' && empty($perms['manage_settings']) && empty($perms['manage_automations'])) {
+            jsonError('Permission insuffisante pour modifier la configuration IA.', 403);
+        }
+        $body = readJsonBody();
+        $saved = xaiSaveConfig($pdo, $body);
+        jsonSuccess(xaiPublicSettingsView($saved));
+    }
+
+    if ($path === '/admin/ai/test' && $method === 'POST') {
+        requireAdminUser($pdo);
+        $body = readJsonBody();
+        $cfg = xaiLoadConfig($pdo);
+
+        $testKey = trim((string)($body['apiKey'] ?? ''));
+        if ($testKey === '') {
+            $testKey = (string)$cfg['effectiveApiKey'];
+        }
+        $testModel = trim((string)($body['model'] ?? ''));
+        if ($testModel === '') {
+            $testModel = (string)$cfg['model'];
+        }
+
+        if ($testKey === '') {
+            jsonError('Aucune clé API xAI renseignée. Collez votre clé API xAI puis réessayez.', 400);
+        }
+
+        $res = xaiChatCompletion(
+            [
+                ['role' => 'system', 'content' => 'Réponds en une seule phrase courte en français pour confirmer que la connexion xAI Grok pour GDG Lomé fonctionne.'],
+                ['role' => 'user', 'content' => 'Test de connexion GDG Lomé.'],
+            ],
+            [
+                'apiKey' => $testKey,
+                'model' => $testModel,
+                'timeout' => 20,
+                'temperature' => 0.2,
+                'max_tokens' => 80,
+            ]
+        );
+
+        if (!$res['ok']) {
+            jsonSuccess([
+                'ok' => false,
+                'model' => $res['model'],
+                'reply' => '',
+                'latencyMs' => $res['latencyMs'],
+                'error' => $res['error'] ?? 'Échec du test de connexion xAI.',
+            ]);
+        }
+
+        jsonSuccess([
+            'ok' => true,
+            'model' => $res['model'],
+            'reply' => $res['content'],
+            'latencyMs' => $res['latencyMs'],
+        ]);
+    }
+
+    if ($path === '/admin/ai/optimize-email' && $method === 'POST') {
+        requireAdminUser($pdo);
+        $body = readJsonBody();
+        $subject = trim((string)($body['subject'] ?? ''));
+        $emailBody = trim((string)($body['body'] ?? ''));
+        $ctaLabel = trim((string)($body['ctaLabel'] ?? ''));
+        $tone = trim((string)($body['tone'] ?? 'variante'));
+        $ruleTitle = trim((string)($body['ruleTitle'] ?? 'Automatisation GDG Lomé'));
+
+        if ($subject === '' && $emailBody === '') {
+            jsonError('Objet ou corps du message requis pour l\'optimisation.', 422);
+        }
+
+        $result = xaiOptimizeEmail($pdo, $subject, $emailBody, $ctaLabel, $tone, $ruleTitle);
+        jsonSuccess($result);
+    }
+
+    if ($path === '/admin/ai/summarize-orders' && $method === 'POST') {
+        requireAdminUser($pdo);
+        $result = xaiSummarizeOrders($pdo);
+        jsonSuccess($result);
     }
 
     jsonError('Endpoint introuvable.', 404);

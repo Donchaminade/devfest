@@ -859,6 +859,14 @@ function fireAutomationRules(PDO $pdo, string $triggerType, array $vars, ?string
         $posterUrl = !empty($rule['poster_url']) ? (string)$rule['poster_url'] : null;
         $subject = renderTemplate((string)$rule['template_subject'], $vars);
         $body = renderTemplate((string)$rule['template_body'], $vars);
+        if (is_file(__DIR__ . '/xai.php')) {
+            require_once __DIR__ . '/xai.php';
+            if (function_exists('xaiVaryEmailBeforeSend')) {
+                $varied = xaiVaryEmailBeforeSend($pdo, $subject, $body, (string)($rule['name'] ?? $triggerType));
+                $subject = (string)($varied['subject'] ?? $subject);
+                $body = (string)($varied['body'] ?? $body);
+            }
+        }
         $target = (string)$rule['target'];
         $channel = (string)$rule['channel'];
 
@@ -1850,6 +1858,14 @@ function sendGoodieOrderEmail(PDO $pdo, array $order, string $ruleKey): bool {
 
     $subject = renderTemplate((string)($rule['template_subject'] ?? $defaultSubjects[$ruleKey] ?? 'Commande GDG Lomé'), $vars);
     $body = renderTemplate((string)($rule['template_body'] ?? $defaultBodies[$ruleKey] ?? ''), $vars);
+    if (is_file(__DIR__ . '/xai.php')) {
+        require_once __DIR__ . '/xai.php';
+        if (function_exists('xaiVaryEmailBeforeSend')) {
+            $varied = xaiVaryEmailBeforeSend($pdo, $subject, $body, (string)($rule['name'] ?? $ruleKey));
+            $subject = (string)($varied['subject'] ?? $subject);
+            $body = (string)($varied['body'] ?? $body);
+        }
+    }
     $ctaLabel = trim((string)($rule['cta_label'] ?? '')) !== '' ? renderTemplate((string)$rule['cta_label'], $vars) : '';
     $ctaUrl = trim((string)($rule['cta_url'] ?? '')) !== '' ? renderTemplate((string)$rule['cta_url'], $vars) : '';
 
