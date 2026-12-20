@@ -395,6 +395,53 @@ export default function AdminDashboardPage() {
     }
   };
 
+  // Envoi générique vers l'API Hostinger (source de vérité du site public)
+  const syncToApi = async (
+    path: string,
+    method: "POST" | "PUT" | "DELETE",
+    body?: unknown
+  ): Promise<{ ok: boolean; data: Record<string, unknown> | null }> => {
+    if (!API_URL) return { ok: false, data: null };
+    setApiSyncStatus("syncing");
+    try {
+      const res = await fetch(API_URL + path, {
+        method,
+        headers: authHeaders(),
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      if (res.status === 401) {
+        localStorage.removeItem("gdg-admin-token");
+        router.replace("/");
+        return { ok: false, data: null };
+      }
+      const json = await res.json().catch(() => null);
+      setApiSyncStatus(res.ok ? "connected" : "error");
+      if (!res.ok) {
+        notify(
+          "Enregistrement local effectué, mais la synchronisation avec le site public a échoué" +
+            (json?.error ? " : " + String(json.error) : ".")
+        );
+      }
+      return { ok: res.ok, data: json?.data ?? null };
+    } catch {
+      setApiSyncStatus("error");
+      notify("Enregistrement local effectué, mais l'API du site public est injoignable.");
+      return { ok: false, data: null };
+    }
+  };
+
+  const speakerPayload = (spk: AdminSpeaker) => ({
+    id: spk.id,
+    eventId: spk.eventId,
+    name: spk.name,
+    role: spk.role,
+    company: spk.company,
+    topic: spk.topic,
+    timeSlot: spk.timeSlot,
+    bio: spk.bio,
+    photo: spk.photo,
+  });
+
   useEffect(() => {
     const token = localStorage.getItem("gdg-admin-token");
     if (!token) {
@@ -413,7 +460,22 @@ export default function AdminDashboardPage() {
           Accept: "application/json",
           Authorization: "Bearer " + token,
         };
-        const [meRes, settingsRes, callsRes, appsRes, sponsorsRes, eventsRes, subsRes, bcsRes] = await Promise.all([
+        const [
+          meRes,
+          settingsRes,
+          callsRes,
+          appsRes,
+          sponsorsRes,
+          eventsRes,
+          subsRes,
+          bcsRes,
+          speakersRes,
+          volunteersRes,
+          goodiesRes,
+          archivesRes,
+          galleryRes,
+          automationsRes,
+        ] = await Promise.all([
           fetch(API_URL + "/auth/me", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/settings", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/calls", { headers, cache: "no-store" }).catch(() => null),
@@ -422,6 +484,12 @@ export default function AdminDashboardPage() {
           fetch(API_URL + "/events", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/admin/newsletter/subscribers", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/admin/newsletter/broadcasts", { headers, cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/speakers", { cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/volunteers", { cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/goodies", { cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/archives", { cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/gallery", { cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/automations", { headers, cache: "no-store" }).catch(() => null),
         ]);
 
         if (cancelled) return;
@@ -447,6 +515,12 @@ export default function AdminDashboardPage() {
         const eventsJson = eventsRes && eventsRes.ok ? await eventsRes.json().catch(() => null) : null;
         const subsJson = subsRes && subsRes.ok ? await subsRes.json().catch(() => null) : null;
         const bcsJson = bcsRes && bcsRes.ok ? await bcsRes.json().catch(() => null) : null;
+        const speakersJson = speakersRes && speakersRes.ok ? await speakersRes.json().catch(() => null) : null;
+        const volunteersJson = volunteersRes && volunteersRes.ok ? await volunteersRes.json().catch(() => null) : null;
+        const goodiesJson = goodiesRes && goodiesRes.ok ? await goodiesRes.json().catch(() => null) : null;
+        const archivesJson = archivesRes && archivesRes.ok ? await archivesRes.json().catch(() => null) : null;
+        const galleryJson = galleryRes && galleryRes.ok ? await galleryRes.json().catch(() => null) : null;
+        const automationsJson = automationsRes && automationsRes.ok ? await automationsRes.json().catch(() => null) : null;
 
         if (cancelled) return;
 
@@ -458,6 +532,13 @@ export default function AdminDashboardPage() {
           const remoteEvents = Array.isArray(eventsJson?.data) ? eventsJson.data : null;
           const remoteSubs = Array.isArray(subsJson?.data) ? subsJson.data : null;
           const remoteBcs = Array.isArray(bcsJson?.data) ? bcsJson.data : null;
+          const remoteSpeakers = Array.isArray(speakersJson?.data) ? speakersJson.data : null;
+          const remoteVolunteers = Array.isArray(volunteersJson?.data) ? volunteersJson.data : null;
+          const remoteGoodies = Array.isArray(goodiesJson?.data) ? goodiesJson.data : null;
+          const remoteArchives = Array.isArray(archivesJson?.data) ? archivesJson.data : null;
+          const remoteGallery = Array.isArray(galleryJson?.data) ? galleryJson.data : null;
+          const remoteAutomations = Array.isArray(automationsJson?.data) ? automationsJson.data : null;
+          const str = (v: unknown, d = "") => (v === null || v === undefined ? d : String(v));
 
           const nextSettings = remoteSettings
             ? {
@@ -501,6 +582,81 @@ export default function AdminDashboardPage() {
             sponsors: remoteSponsors && remoteSponsors.length > 0 ? remoteSponsors : prev.sponsors,
             newsletterSubscribers: remoteSubs ?? prev.newsletterSubscribers,
             newsletterBroadcasts: remoteBcs ?? prev.newsletterBroadcasts,
+            // Speakers : la base peut être vide tant qu'aucun speaker n'a été publié ;
+            // dans ce cas on garde la liste locale (publiée à la première modification).
+            speakers:
+              remoteSpeakers && remoteSpeakers.length > 0
+                ? remoteSpeakers.map((r: Record<string, unknown>) => ({
+                    id: str(r.id),
+                    eventId: str(r.eventId ?? r.event_id),
+                    name: str(r.name),
+                    role: str(r.role),
+                    company: str(r.company),
+                    topic: str(r.topic),
+                    timeSlot: str(r.timeSlot ?? r.time_slot),
+                    bio: str(r.bio),
+                    photo: str(r.photo),
+                  }))
+                : prev.speakers,
+            volunteers:
+              remoteVolunteers && remoteVolunteers.length > 0
+                ? remoteVolunteers.map((r: Record<string, unknown>) => ({
+                    id: str(r.id),
+                    slug: str(r.slug),
+                    name: str(r.name),
+                    role: str(r.role),
+                    badge: str(r.badge, "Bénévole"),
+                    cellule: str(r.cellule, "Organisation"),
+                    editions: Array.isArray(r.editions) ? r.editions.map(String) : [],
+                    bio: str(r.bio),
+                    contribution: str(r.contribution),
+                    photo: str(r.photo),
+                    roles: Array.isArray(r.roles) ? r.roles.map(String) : undefined,
+                    cellules: Array.isArray(r.cellules) ? r.cellules.map(String) : undefined,
+                    eventIds: Array.isArray(r.eventIds) ? r.eventIds.map(String) : [],
+                  }))
+                : prev.volunteers,
+            goodies:
+              remoteGoodies && remoteGoodies.length > 0
+                ? remoteGoodies.map((r: Record<string, unknown>) => ({
+                    id: str(r.id),
+                    name: str(r.name),
+                    category: str(r.category, "Textile"),
+                    priceLabel: str(r.priceLabel ?? r.price_label),
+                    promoPriceLabel: str(r.promoPriceLabel ?? r.promo_price_label) || undefined,
+                    onPromo: Boolean(r.onPromo ?? r.on_promo),
+                    status: (str(r.status, "Disponible") as AdminDataBundle["goodies"][number]["status"]),
+                    sizes: Array.isArray(r.sizes) ? r.sizes.map(String) : [],
+                    description: str(r.description),
+                    image: str(r.image),
+                  }))
+                : prev.goodies,
+            archives: remoteArchives && remoteArchives.length > 0 ? (remoteArchives as AdminDataBundle["archives"]) : prev.archives,
+            gallery:
+              remoteGallery && remoteGallery.length > 0
+                ? remoteGallery.map((r: Record<string, unknown>) => ({
+                    id: str(r.id),
+                    src: str(r.src),
+                    caption: str(r.caption),
+                    edition: str(r.edition, "DevFest 2026"),
+                  }))
+                : prev.gallery,
+            automations:
+              remoteAutomations && remoteAutomations.length > 0
+                ? remoteAutomations.map((r: Record<string, unknown>) => ({
+                    id: Number(r.id),
+                    name: str(r.name),
+                    trigger_type: str(r.trigger_type, "event_j_minus") as AdminDataBundle["automations"][number]["trigger_type"],
+                    enabled: Boolean(Number(r.enabled)),
+                    days_before: r.days_before === null || r.days_before === undefined ? null : Number(r.days_before),
+                    channel: str(r.channel, "email") as AdminDataBundle["automations"][number]["channel"],
+                    target: str(r.target),
+                    template_subject: str(r.template_subject),
+                    template_body: str(r.template_body),
+                    poster_url: r.poster_url ? str(r.poster_url) : null,
+                    require_poster: Boolean(Number(r.require_poster)),
+                  }))
+                : prev.automations,
             events:
               remoteEvents && remoteEvents.length > 0
                 ? remoteEvents.map((raw: Record<string, unknown>, idx: number) => {
@@ -549,7 +705,7 @@ export default function AdminDashboardPage() {
         const token = localStorage.getItem("gdg-admin-token") || "";
         const fd = new FormData();
         fd.append("file", file);
-        const res = await fetch(API_URL + "/admin/upload", {
+        const res = await fetch(API_URL + "/upload", {
           method: "POST",
           headers: token ? { Authorization: "Bearer " + token } : {},
           body: fd,
@@ -832,6 +988,11 @@ export default function AdminDashboardPage() {
       ? data.volunteers.map((v) => (v.id === editingVolId ? item : v))
       : [item, ...data.volunteers];
     persist({ ...data, volunteers: nextVols }, editingVolId ? "Bénévole mis à jour." : "Bénévole ajouté.");
+    void syncToApi(
+      editingVolId ? "/volunteers/" + encodeURIComponent(editingVolId) : "/volunteers",
+      editingVolId ? "PUT" : "POST",
+      item
+    );
     resetVolForm();
   };
 
@@ -1901,12 +2062,13 @@ export default function AdminDashboardPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
                                   persist(
                                     { ...data, events: data.events.filter((x) => x.id !== ev.id) },
                                     "Événement supprimé."
-                                  )
-                                }
+                                  );
+                                  void syncToApi("/events/" + encodeURIComponent(ev.id), "DELETE");
+                                }}
                                 className="inline-flex items-center rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2 py-1 text-[#C5221F]"
                               >
                                 <Trash2 className="h-3 w-3" />
@@ -1959,13 +2121,22 @@ export default function AdminDashboardPage() {
                   ? data.speakers.map((s) => (s.id === spk.id ? spk : s))
                   : [spk, ...data.speakers];
                 persist({ ...data, speakers: next }, exists ? "Speaker mis à jour." : "Speaker ajouté.");
+                // Publie toute la liste affichée : la base peut être vide au départ,
+                // sinon le site public perdrait les autres speakers.
+                void (async () => {
+                  for (const s of next) {
+                    const r = await syncToApi("/admin/speakers", "POST", speakerPayload(s));
+                    if (!r.ok) break;
+                  }
+                })();
               }}
-              onDeleteSpeaker={(id) =>
+              onDeleteSpeaker={(id) => {
                 persist(
                   { ...data, speakers: data.speakers.filter((s) => s.id !== id) },
                   "Speaker supprimé."
-                )
-              }
+                );
+                void syncToApi("/admin/speakers/" + encodeURIComponent(id), "DELETE");
+              }}
             />
           )}
 
@@ -1983,6 +2154,39 @@ export default function AdminDashboardPage() {
                     edition: newPhoto.edition.trim() || "DevFest 2026",
                   };
                   persist({ ...data, gallery: [item, ...data.gallery] }, "Photo ajoutée à la galerie.");
+                  void (async () => {
+                    // Photos encore locales (jamais publiées) : on les publie d'abord pour que
+                    // le site public conserve la galerie affichée dans l'admin.
+                    const idMap = new Map<string, string>();
+                    const unpublished = data.gallery.filter((g) => !/^\d+$/.test(g.id));
+                    for (const g of [...unpublished].reverse()) {
+                      const r = await syncToApi("/admin/gallery", "POST", {
+                        src: g.src,
+                        caption: g.caption,
+                        edition: g.edition,
+                      });
+                      if (!r.ok) return;
+                      if (r.data?.id !== undefined && r.data?.id !== null) idMap.set(g.id, String(r.data.id));
+                    }
+                    const created = await syncToApi("/admin/gallery", "POST", {
+                      src: item.src,
+                      caption: item.caption,
+                      edition: item.edition,
+                    });
+                    const newId = created.data?.id;
+                    if (created.ok && newId !== undefined && newId !== null) idMap.set(item.id, String(newId));
+                    if (idMap.size > 0) {
+                      // L'API attribue l'identifiant définitif (nécessaire pour supprimer ensuite).
+                      setData((prev) => {
+                        const merged = {
+                          ...prev,
+                          gallery: prev.gallery.map((g) => (idMap.has(g.id) ? { ...g, id: idMap.get(g.id)! } : g)),
+                        };
+                        saveLocalAdminData(merged);
+                        return merged;
+                      });
+                    }
+                  })();
                   setNewPhoto({ src: "", caption: "", edition: "DevFest 2026" });
                 }}
                 className="rounded-2xl border border-[#DFE4ED] bg-white p-5 grid gap-3 sm:grid-cols-12 items-end"
@@ -2102,12 +2306,15 @@ export default function AdminDashboardPage() {
                           <td className="px-4 py-2.5 text-right">
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
                                 persist(
                                   { ...data, gallery: data.gallery.filter((x) => x.id !== ph.id) },
                                   "Photo supprimée."
-                                )
-                              }
+                                );
+                                if (/^\d+$/.test(ph.id)) {
+                                  void syncToApi("/admin/gallery/" + encodeURIComponent(ph.id), "DELETE");
+                                }
+                              }}
                               className="inline-flex items-center gap-1 rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2.5 py-1 text-[11px] font-semibold text-[#C5221F]"
                             >
                               <Trash2 className="h-3 w-3" />
@@ -2590,12 +2797,13 @@ export default function AdminDashboardPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
                                   persist(
                                     { ...data, volunteers: data.volunteers.filter((x) => x.id !== v.id) },
                                     "Bénévole supprimé."
-                                  )
-                                }
+                                  );
+                                  void syncToApi("/volunteers/" + encodeURIComponent(v.id), "DELETE");
+                                }}
                                 className="inline-flex items-center rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2 py-1 text-[#C5221F]"
                               >
                                 <Trash2 className="h-3 w-3" />
@@ -2632,6 +2840,7 @@ export default function AdminDashboardPage() {
                       "https://devfest-beta.vercel.app/images/goodies/tshirt-devfest.webp",
                   };
                   persist({ ...data, goodies: [g, ...data.goodies] }, "Article ajouté à la boutique.");
+                  void syncToApi("/goodies", "POST", g);
                   setNewGoodie({
                     name: "",
                     category: "Textile",
@@ -2761,12 +2970,13 @@ export default function AdminDashboardPage() {
                           <td className="px-4 py-3 text-right">
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
                                 persist(
                                   { ...data, goodies: data.goodies.filter((x) => x.id !== g.id) },
                                   "Article supprimé."
-                                )
-                              }
+                                );
+                                void syncToApi("/goodies/" + encodeURIComponent(g.id), "DELETE");
+                              }}
                               className="inline-flex items-center rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2 py-1 text-[#C5221F]"
                             >
                               <Trash2 className="h-3 w-3" />
@@ -2922,6 +3132,8 @@ export default function AdminDashboardPage() {
                             r.id === rule.id ? { ...r, enabled: !r.enabled } : r
                           );
                           persist({ ...data, automations: next }, "Règle mise à jour.");
+                          const updatedRule = next.find((r) => r.id === rule.id);
+                          if (updatedRule) void syncToApi("/automations/" + rule.id, "PUT", updatedRule);
                         }}
                         className={
                           "rounded-full px-2.5 py-0.5 text-[11px] font-bold " +
@@ -2944,6 +3156,8 @@ export default function AdminDashboardPage() {
                                   r.id === rule.id ? { ...r, require_poster: e.target.checked } : r
                                 );
                                 persist({ ...data, automations: next });
+                                const updatedRule = next.find((r) => r.id === rule.id);
+                                if (updatedRule) void syncToApi("/automations/" + rule.id, "PUT", updatedRule);
                               }}
                             />
                             Attendre l&apos;affiche avant envoi
@@ -2963,6 +3177,8 @@ export default function AdminDashboardPage() {
                                     r.id === rule.id ? { ...r, poster_url: url } : r
                                   );
                                   persist({ ...data, automations: next }, "Affiche J- ajoutée.");
+                                  const updatedRule = next.find((r) => r.id === rule.id);
+                                  if (updatedRule) void syncToApi("/automations/" + rule.id, "PUT", updatedRule);
                                 }
                               }}
                             />
