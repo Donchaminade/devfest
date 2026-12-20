@@ -133,7 +133,7 @@ export default function AdminDashboardPage() {
   });
 
   useEffect(() => {
-    const token = sessionStorage.getItem("gdg_admin_jwt");
+    const token = localStorage.getItem("gdg-admin-token");
     if (!token) {
       router.replace("/");
       return;
@@ -160,7 +160,7 @@ export default function AdminDashboardPage() {
   };
 
   const handleLogout = () => {
-    sessionStorage.removeItem("gdg_admin_jwt");
+    localStorage.removeItem("gdg-admin-token");
     router.replace("/");
   };
 
