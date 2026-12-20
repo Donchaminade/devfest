@@ -12,6 +12,7 @@ import {
   Mic,
   Users,
 } from "lucide-react";
+import { PageHero } from "@/components/apf/PageHero";
 import { useSiteData } from "@/lib/store";
 import { PhotoGallery } from "@/components/PhotoGallery";
 
@@ -47,55 +48,16 @@ export default function ArchiveEditionPage() {
   }
 
   return (
-    <div className="cadre py-8 md:py-10 animate-fade-up space-y-8">
-      <Link
-        href="/archives"
-        className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#4285F4] hover:underline"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Toutes les éditions DevFest
-      </Link>
-
-      {/* Banner */}
-      <section className="relative overflow-hidden rounded-[28px] bg-[#111827] text-white p-6 md:p-10">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-7 space-y-4">
-            <span className="etiquette inline-block rounded-full bg-[#4285F4] px-3 py-1 font-semibold text-white">
-              Archive officielle · {edition.year}
-            </span>
-            <h1 className="condensed-banner-title text-5xl md:text-6xl">
-              {edition.title}
-            </h1>
-            <p className="text-lg font-medium text-[#8AB4F8]">
-              « {edition.theme} »
-            </p>
-            <div className="flex flex-wrap gap-4 text-xs sm:text-sm text-slate-300 pt-1">
-              <span className="inline-flex items-center gap-1.5">
-                <Calendar className="h-4 w-4 text-[#F9AB00]" />
-                {edition.dates}
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Users className="h-4 w-4 text-[#34A853]" />
-                {edition.attendees} participants
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Mic className="h-4 w-4 text-[#EA4335]" />
-                {edition.speakersCount} intervenants
-              </span>
-            </div>
-          </div>
-
-          <div className="lg:col-span-5">
-            <div className="overflow-hidden rounded-2xl border border-white/10 aspect-[16/10]">
-              <img
-                src={edition.coverImage}
-                alt={edition.title}
-                className="h-full w-full object-cover"
-              />
-            </div>
-          </div>
-        </div>
-      </section>
+    <div className="animate-fade-up">
+      <PageHero
+        preTitle={"ARCHIVE OFFICIELLE · " + edition.year}
+        parentBreadcrumb={{ label: "Archives", href: "/archives" }}
+        breadcrumbLabel={edition.title}
+        title={edition.title}
+        subtitle={"« " + edition.theme + " » · " + edition.dates + " · " + edition.attendees + " participants · " + edition.speakersCount + " intervenants"}
+        accent="blue"
+      />
+      <div className="apf-container py-10 space-y-8">
 
       {/* Wrapping tabs — ZERO mobile horizontal overflow */}
       <div
@@ -340,6 +302,7 @@ export default function ArchiveEditionPage() {
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }

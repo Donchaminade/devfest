@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { Mail, MessageCircle, ShoppingBag } from "lucide-react";
+import { PageHero } from "@/components/apf/PageHero";
 import { useSiteData } from "@/lib/store";
 import { buildWhatsAppUrl, CONTACT_EMAIL } from "@/lib/seed-data";
 import type { GoodieStatus } from "@/lib/types";
@@ -44,31 +45,19 @@ export default function BoutiquePage() {
   }, [goodies, statusFilter, catFilter]);
 
   return (
-    <div className="cadre py-8 md:py-10 animate-fade-up space-y-8">
-      <section className="relative overflow-hidden rounded-[28px] bg-[#111827] text-white px-6 py-8 md:px-10 md:py-10">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full border-[16px] border-[#F9AB00]/25"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute right-24 -bottom-10 h-20 w-20 rounded-full bg-[#34A853]"
-        />
-        <div className="relative z-10 max-w-2xl">
-          <span className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-[0.12em] text-[#F9AB00]">
-            <span className="h-[2px] w-7 bg-[#F9AB00]" />
-            GOODIES OFFICIELS GDG LOMÉ
-          </span>
-          <h1 className="condensed-banner-title text-5xl md:text-6xl mt-3">
-            LA <span className="text-[#8AB4F8]">BOUTIQUE</span>
-          </h1>
-          <p className="mt-3 text-sm md:text-base text-slate-300 leading-relaxed">
-            Soutenez les activités communautaires de GDG Lomé avec les goodies
-            officiels DevFest et GDG. Commande directe sur WhatsApp ou par email
-            dès disponibilité.
-          </p>
-        </div>
-      </section>
+    <div className="animate-fade-up">
+      <PageHero
+        preTitle="GOODIES OFFICIELS GDG LOMÉ"
+        breadcrumbLabel="Boutique"
+        title={
+          <>
+            La <span className="text-[#4285F4]">Boutique</span> Communautaire
+          </>
+        }
+        subtitle="T-shirts DevFest, tote bags, mugs et stickers officiels GDG Lomé. Soutenez les activités de la communauté en commandant vos goodies."
+        accent="yellow"
+      />
+      <div className="apf-container py-10 space-y-8">
 
       {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -251,6 +240,7 @@ export default function BoutiquePage() {
             </article>
           );
         })}
+      </div>
       </div>
     </div>
   );

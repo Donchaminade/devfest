@@ -1,108 +1,174 @@
 import React from "react";
 import Link from "next/link";
-import { ArrowRight, Code2, Globe, HeartHandshake, Users } from "lucide-react";
-import { buildWhatsAppUrl, CONTACT_EMAIL } from "@/lib/seed-data";
+import { ArrowRight, Code2, Globe, HeartHandshake, Sparkles, Users } from "lucide-react";
+import { PageHero } from "@/components/apf/PageHero";
+import { BrandBars } from "@/components/apf/BrandBars";
+import { BEVY_PARTNERS, buildWhatsAppUrl, CONTACT_EMAIL } from "@/lib/seed-data";
 
 export default function AProposPage() {
   return (
-    <div className="cadre py-8 md:py-10 animate-fade-up space-y-10">
-      <section className="relative overflow-hidden rounded-[28px] bg-[#111827] text-white px-6 py-8 md:px-10 md:py-10">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full border-[16px] border-[#4285F4]/25"
-        />
-        <div className="relative z-10 max-w-2xl">
-          <span className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-[0.12em] text-[#F9AB00]">
-            <span className="h-[2px] w-7 bg-[#F9AB00]" />
-            À PROPOS DE GDG LOMÉ
-          </span>
-          <h1 className="condensed-banner-title text-5xl md:text-6xl mt-3">
-            NOTRE <span className="text-[#8AB4F8]">MISSION</span>
-          </h1>
-          <p className="mt-3 text-sm md:text-base text-slate-300 leading-relaxed">
-            Fondé en 2011, Google Developer Group Lomé rassemble développeurs,
-            étudiants, designers et entrepreneurs tech autour du partage ouvert,
-            de l&apos;apprentissage pratique et de l&apos;impact local au Togo.
-          </p>
+    <div className="animate-fade-up">
+      <PageHero
+        preTitle="À PROPOS DE GDG LOMÉ"
+        breadcrumbLabel="À propos"
+        title={
+          <>
+            Notre <span className="text-[#4285F4]">Mission</span> au Togo depuis 2011
+          </>
+        }
+        subtitle="Google Developer Group Lomé rassemble développeurs, étudiants, designers et entrepreneurs tech autour du partage ouvert, de l'apprentissage pratique et de l'impact local."
+        accent="blue"
+        actions={
+          <>
+            <Link
+              href="/nous-rejoindre"
+              className="inline-flex items-center gap-2 rounded-full bg-[#4285F4] px-6 py-3 text-sm font-bold text-white hover:bg-[#2b6ee0]"
+            >
+              Rejoindre la communauté
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              href="/agenda"
+              className="inline-flex items-center gap-2 rounded-full border px-6 py-3 text-sm font-bold"
+              style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)", color: "var(--ink)" }}
+            >
+              Voir l&apos;agenda 2027
+            </Link>
+          </>
+        }
+      />
+
+      <section className="apf-section">
+        <div className="apf-container">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {[
+              {
+                icon: Code2,
+                color: "#4285F4",
+                title: "Apprendre par la pratique",
+                text: "Des codelabs concrets sur l'IA (Gemini, Gemma), Android, Flutter, Cloud et Web, accessibles aux débutants comme aux ingénieurs confirmés.",
+              },
+              {
+                icon: Users,
+                color: "#34A853",
+                title: "Communauté ouverte & inclusive",
+                text: "Des rencontres mensuelles gratuites, un accompagnement dédié aux femmes dans la tech (Women Techmakers) et un mentorat bienveillant.",
+              },
+              {
+                icon: HeartHandshake,
+                color: "#F9AB00",
+                title: "Impact local & écosystème",
+                text: "Connecter les talents togolais aux entreprises, startups, universités et opportunités internationales autour des technologies Google.",
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <article key={item.title} className="apf-pillar">
+                  <span
+                    className="apf-pillar-bar"
+                    style={{ backgroundColor: item.color }}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className="inline-flex h-12 w-12 items-center justify-center rounded-2xl"
+                    style={{ backgroundColor: item.color + "18", color: item.color }}
+                  >
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <h2 className="mt-5 font-apf text-xl font-bold" style={{ color: "var(--title)" }}>
+                    {item.title}
+                  </h2>
+                  <p className="mt-2.5 text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
+                    {item.text}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        <div className="rounded-2xl p-6 card-surface space-y-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#E8F0FE] text-[#4285F4]">
-            <Code2 className="h-5 w-5" />
+      <section className="apf-section apf-section-dark overflow-hidden">
+        <BrandBars className="pointer-events-none absolute -right-10 top-8 h-64 w-64 opacity-20" />
+        <div className="apf-container relative">
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { value: "15+", label: "Années d'existence", color: "#4285F4" },
+              { value: "2 500+", label: "Membres actifs", color: "#34A853" },
+              { value: "60+", label: "Meetups & ateliers", color: "#F9AB00" },
+              { value: "100%", label: "Bénévole & ouvert", color: "#EA4335" },
+            ].map((st) => (
+              <div key={st.label} className="rounded-3xl bg-white/[0.04] p-7 ring-1 ring-white/10">
+                <p className="font-apf text-4xl font-bold" style={{ color: st.color }}>
+                  {st.value}
+                </p>
+                <p className="mt-2 text-sm font-medium text-white/75">{st.label}</p>
+              </div>
+            ))}
           </div>
-          <h2 className="text-lg font-bold" style={{ color: "var(--title)" }}>
-            Apprendre par la pratique
-          </h2>
-          <p className="text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
-            Des codelabs concrets sur l&apos;IA (Gemini, Gemma), Android,
-            Flutter, Cloud et Web, accessibles aussi bien aux débutants qu&apos;aux
-            ingénieurs confirmés.
-          </p>
         </div>
+      </section>
 
-        <div className="rounded-2xl p-6 card-surface space-y-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#E6F4EA] text-[#34A853]">
-            <Users className="h-5 w-5" />
-          </div>
-          <h2 className="text-lg font-bold" style={{ color: "var(--title)" }}>
-            Connecter l&apos;écosystème
-          </h2>
-          <p className="text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
-            Plus de 2 100 membres à Lomé et dans tout le Togo qui échangent lors
-            des meetups mensuels, Study Jams et du grand DevFest annuel.
-          </p>
-        </div>
-
-        <div className="rounded-2xl p-6 card-surface space-y-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#FEF7E0] text-[#D97706]">
-            <HeartHandshake className="h-5 w-5" />
-          </div>
-          <h2 className="text-lg font-bold" style={{ color: "var(--title)" }}>
-            Bâtir pour le terrain
-          </h2>
-          <p className="text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
-            Mettre la technologie au service des défis concrets locaux :
-            Agritech, EdTech, FinTech, santé et transformation numérique des PME.
-          </p>
-        </div>
-      </div>
-
-      <section className="rounded-[24px] p-6 md:p-8 card-surface flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-        <div className="space-y-2 max-w-xl">
-          <h2 className="text-2xl font-bold" style={{ color: "var(--title)" }}>
-            Rejoindre GDG Lomé ou devenir partenaire
-          </h2>
-          <p className="text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
-            Vous souhaitez proposer un talk, devenir bénévole sur la prochaine
-            édition DevFest 2027 ou sponsoriser un atelier ? Écrivez-nous à{" "}
-            <a href={`mailto:${CONTACT_EMAIL}`} className="text-[#4285F4] font-semibold underline">
-              {CONTACT_EMAIL}
-            </a>
-            .
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <a
-            href={buildWhatsAppUrl("Bonjour GDG Lomé, je souhaite rejoindre la communauté !")}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="pill-cta bg-[#4285F4] hover:bg-[#2b6ee0] text-white"
-          >
-            <span>Nous écrire sur WhatsApp</span>
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#4285F4]">
+      <section className="apf-section">
+        <div className="apf-container space-y-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div>
+              <span className="legende">PARTENAIRES & SOUTIENS</span>
+              <h2 className="section-title mt-3">Ils nous font confiance</h2>
+            </div>
+            <Link href="/partenariat" className="apf-link-arrow">
+              Devenir partenaire 2027
               <ArrowRight className="h-4 w-4" />
-            </span>
-          </a>
-          <Link
-            href="/benevoles"
-            className="inline-flex items-center gap-2 rounded-full border px-5 py-3 text-sm font-semibold"
-            style={{ borderColor: "var(--border)", color: "var(--ink)" }}
-          >
-            <Globe className="h-4 w-4 text-[#34A853]" />
-            Voir l&apos;équipe
-          </Link>
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
+            {BEVY_PARTNERS.slice(0, 10).map((p) => (
+              <div
+                key={p.name}
+                className="apf-surface-card flex items-center justify-center p-4 h-20"
+              >
+                <img
+                  src={p.logo}
+                  alt={p.name}
+                  className="max-h-10 max-w-full object-contain"
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="apf-surface-card p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6 border-l-4 border-l-[#4285F4]">
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 etiquette font-bold text-[#4285F4]">
+                <Sparkles className="h-3.5 w-3.5" />
+                Contact officiel
+              </span>
+              <h3 className="font-apf text-xl font-bold" style={{ color: "var(--title)" }}>
+                Écrire à l&apos;équipe GDG Lomé
+              </h3>
+              <p className="text-sm" style={{ color: "var(--muted)" }}>
+                Email : {CONTACT_EMAIL} · Lomé, Togo
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <a
+                href={buildWhatsAppUrl("Bonjour GDG Lomé, je souhaite entrer en contact avec l'équipe.")}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-full bg-[#34A853] px-5 py-2.5 text-sm font-bold text-white"
+              >
+                <Globe className="h-4 w-4" />
+                WhatsApp
+              </a>
+              <Link
+                href="/nous-rejoindre"
+                className="inline-flex items-center gap-2 rounded-full bg-[#4285F4] px-5 py-2.5 text-sm font-bold text-white"
+              >
+                Nous rejoindre
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </div>
         </div>
       </section>
     </div>

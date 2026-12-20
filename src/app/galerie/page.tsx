@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { TunnelLines } from "@/components/TunnelDecor";
-import { BrandBars } from "@/components/apf/BrandBars";
+import { PageHero } from "@/components/apf/PageHero";
 import { MazeGallery, type MazePhoto } from "@/components/apf/MazeGallery";
 
 const ALL_PHOTOS: (MazePhoto & { category: string })[] = [
@@ -24,59 +23,69 @@ const ALL_PHOTOS: (MazePhoto & { category: string })[] = [
   { id: "g16", src: "/images/gallery/devfest-2026-j2-03.webp", caption: "Clôture & chill-out Hôtel SARAKAWA", category: "DevFest 2026" },
 ];
 
-const FILTERS = ["Toutes", "DevFest 2026", "Google I/O Extended", "DevFest 2025"];
-
 export default function GaleriePage() {
-  const [cat, setCat] = useState("Toutes");
-  const filtered = useMemo(
-    () => (cat === "Toutes" ? ALL_PHOTOS : ALL_PHOTOS.filter((p) => p.category === cat)),
-    [cat]
+  const [filter, setFilter] = useState("Toutes");
+
+  const categories = useMemo(
+    () => ["Toutes", ...Array.from(new Set(ALL_PHOTOS.map((p) => p.category)))],
+    []
+  );
+
+  const photos = useMemo(
+    () =>
+      filter === "Toutes"
+        ? ALL_PHOTOS
+        : ALL_PHOTOS.filter((p) => p.category === filter),
+    [filter]
   );
 
   return (
-    <div className="cadre py-8 md:py-10 animate-fade-up space-y-8">
-      <section className="relative overflow-hidden rounded-[28px] bg-[#1D1D1B] text-white px-6 py-10 md:px-12 md:py-12">
-        <TunnelLines dark />
-        <div className="pointer-events-none absolute -right-4 bottom-0 opacity-25">
-          <BrandBars className="h-44 w-auto" />
-        </div>
-        <div className="relative z-10 max-w-2xl">
-          <span className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-[0.14em] text-[#F9AB00]">
-            <span className="h-[2px] w-7 bg-[#F9AB00]" />
-            GALERIE COMMUNAUTAIRE GDG LOMÉ
-          </span>
-          <h1 className="font-apf text-3xl md:text-5xl font-extrabold text-white mt-3 tracking-tight">
-            La <span className="text-[#8AB4F8]">Galerie</span>
-          </h1>
-          <p className="mt-3 text-sm md:text-base text-slate-300 leading-relaxed">
-            Revivez les meilleurs moments de nos éditions DevFest, Google I/O Extended et
-            meetups à Lomé. Cliquez sur une photo pour l&apos;ouvrir en plein écran.
-          </p>
+    <div className="animate-fade-up">
+      <PageHero
+        preTitle="SOUVENIRS & MOMENTS FORTS"
+        breadcrumbLabel="Galerie"
+        title={
+          <>
+            Galerie <span className="text-[#4285F4]">Communautaire</span>
+          </>
+        }
+        subtitle="Revivez l'énergie de nos DevFest, Google I/O Extended, Build with AI et ateliers pratiques à Lomé."
+        accent="yellow"
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setFilter(cat)}
+                className={
+                  "rounded-full px-4 py-2 text-xs font-bold transition-colors border " +
+                  (filter === cat
+                    ? "bg-[#4285F4] text-white border-[#4285F4]"
+                    : "hover:border-[#4285F4]")
+                }
+                style={
+                  filter === cat
+                    ? undefined
+                    : {
+                        backgroundColor: "var(--surface)",
+                        borderColor: "var(--border)",
+                        color: "var(--ink)",
+                      }
+                }
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        }
+      />
+
+      <section className="apf-section">
+        <div className="apf-container">
+          <MazeGallery photos={photos} />
         </div>
       </section>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {FILTERS.map((f) => {
-          const active = cat === f;
-          return (
-            <button
-              key={f}
-              type="button"
-              onClick={() => setCat(f)}
-              className="rounded-full px-4 py-2 text-xs font-bold border transition-colors cursor-pointer"
-              style={{
-                backgroundColor: active ? "#4285F4" : "var(--surface)",
-                borderColor: active ? "#4285F4" : "var(--border)",
-                color: active ? "#FFFFFF" : "var(--ink)",
-              }}
-            >
-              {f}
-            </button>
-          );
-        })}
-      </div>
-
-      <MazeGallery photos={filtered} />
     </div>
   );
 }

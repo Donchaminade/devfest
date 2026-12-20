@@ -13,6 +13,7 @@ import {
   List,
   MapPin,
 } from "lucide-react";
+import { PageHero } from "@/components/apf/PageHero";
 import { useSiteData } from "@/lib/store";
 import {
   categoryColor,
@@ -148,81 +149,58 @@ export default function AgendaPage() {
   const todayIso = new Date().toISOString().slice(0, 10);
 
   return (
-    <div className="cadre py-8 md:py-10 animate-fade-up">
-      {/* Agora Tech dark rounded header banner (28px radius, crisp Google shapes, no blurry glow) */}
-      <section className="relative overflow-hidden rounded-[28px] bg-[#111827] text-white px-6 py-8 md:px-10 md:py-10">
-        {/* Subtle geometric Google accents */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full border-[18px] border-[#4285F4]/25"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute right-24 -bottom-10 h-20 w-20 rounded-full bg-[#F9AB00]"
-        />
-
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-          <div className="max-w-xl">
-            <span className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-[0.12em] text-[#F9AB00]">
-              <span className="h-[2px] w-7 bg-[#F9AB00]" />
-              GDG LOMÉ · CALENDRIER ANNUEL
-            </span>
-            <h1 className="condensed-banner-title text-5xl md:text-6xl mt-3">
-              L&apos;<span className="text-[#8AB4F8]">AGENDA</span>
-            </h1>
-            <p className="mt-3 text-sm md:text-base text-slate-300 leading-relaxed">
-              {tab === "passes"
-                ? "Tous les événements déjà tenus par GDG Lomé : comptes rendus, photos, programmes et intervenants."
-                : "Conférences DevFest, Build with AI, Cloud Study Jams et meetups mensuels de la communauté GDG Lomé."}
-            </p>
-          </div>
-
-          <div className="flex flex-col items-start lg:items-end gap-3">
-            {/* 3 pill tabs */}
-            <div
-              role="tablist"
-              aria-label="Vue de l'agenda"
-              className="inline-flex items-center rounded-full bg-white/10 p-1.5 gap-1"
-            >
+    <div className="animate-fade-up">
+      <PageHero
+        preTitle="GDG LOMÉ · CALENDRIER ANNUEL"
+        breadcrumbLabel="Agenda"
+        title={
+          <>
+            L&apos;<span className="text-[#4285F4]">Agenda</span> communautaire
+          </>
+        }
+        subtitle={
+          tab === "passes"
+            ? "Tous les événements déjà tenus par GDG Lomé : comptes rendus, photos, programmes et intervenants."
+            : "Conférences DevFest, Build with AI, Cloud Study Jams et meetups mensuels de la communauté GDG Lomé."
+        }
+        accent="blue"
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
+            <div role="tablist" aria-label="Vue de l'agenda" className="apf-tabs">
               {(
                 [
                   { id: "liste", label: "Liste", icon: List },
                   { id: "mois", label: "Mois", icon: CalendarIcon },
                   { id: "passes", label: "Passés", icon: History },
                 ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                const active = tab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    role="tab"
-                    aria-selected={active}
-                    type="button"
-                    onClick={() => setTab(item.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                      active
-                        ? "bg-white text-[#111827]"
-                        : "text-slate-200 hover:text-white"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {item.label}
-                  </button>
-                );
-              })}
+              ).map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  onClick={() => setTab(id)}
+                  className={
+                    "inline-flex items-center gap-1.5" + (tab === id ? " is-active" : "")
+                  }
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              ))}
             </div>
-
             <a
               href="/api/agenda.ics"
-              className="inline-flex items-center gap-2 text-xs font-semibold text-slate-200 hover:text-white transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-xs font-bold transition-colors hover:border-[#4285F4] hover:text-[#4285F4]"
+              style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)", color: "var(--ink)" }}
             >
-              <Download className="h-3.5 w-3.5 text-[#F9AB00]" />
-              S&apos;abonner à l&apos;agenda (iCal)
+              <Download className="h-3.5 w-3.5" />
+              Exporter .ics
             </a>
           </div>
-        </div>
-      </section>
+        }
+      />
+      <div className="apf-container py-10">
 
       {/* TAB 1: LISTE */}
       {tab === "liste" && (
@@ -686,6 +664,7 @@ export default function AgendaPage() {
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 }

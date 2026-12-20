@@ -10,12 +10,13 @@ import {
   Github,
   Linkedin,
 } from "lucide-react";
+import { PageHero } from "@/components/apf/PageHero";
 import { useSiteData } from "@/lib/store";
 import { celluleColors } from "@/lib/format";
 
 export default function VolunteerDetailPage() {
   const params = useParams<{ slug: string }>();
-  const { volunteers } = useSiteData();
+  const { volunteers, events } = useSiteData();
   const vol = volunteers.find((v) => v.slug === params.slug);
 
   if (!vol) {
@@ -37,8 +38,21 @@ export default function VolunteerDetailPage() {
   const cellules = vol.cellules?.length ? vol.cellules : vol.cellule ? [vol.cellule] : [];
   const celColor = celluleColors(cellules[0] || vol.cellule);
 
+  const linkedEvents = (vol.eventIds || [])
+    .map((id) => events.find((e) => e.id === id))
+    .filter((e): e is NonNullable<typeof e> => Boolean(e));
+
   return (
-    <div className="cadre py-8 md:py-10 animate-fade-up space-y-6">
+    <div className="animate-fade-up">
+      <PageHero
+        preTitle={vol.badge || "BÉNÉVOLE GDG LOMÉ"}
+        parentBreadcrumb={{ label: "Bénévoles", href: "/benevoles" }}
+        breadcrumbLabel={vol.name}
+        title={vol.name}
+        subtitle={vol.role}
+        accent="green"
+      />
+      <div className="apf-container py-10 space-y-6">
       <Link
         href="/benevoles"
         className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#4285F4] hover:underline"
@@ -134,6 +148,15 @@ export default function VolunteerDetailPage() {
           </div>
 
           <div className="mt-4 flex flex-wrap gap-2">
+            {linkedEvents.map((ev) => (
+              <Link
+                key={ev.id}
+                href={"/agenda/" + ev.slug}
+                className="rounded-full bg-[#E6F4EA] text-[#137333] hover:bg-[#d2ebd9] px-3 py-1 text-xs font-semibold transition-colors"
+              >
+                {ev.title}
+              </Link>
+            ))}
             {vol.editions.map((ed) => (
               <span
                 key={ed}
@@ -178,6 +201,7 @@ export default function VolunteerDetailPage() {
             ))}
           </ul>
         </div>
+      </div>
       </div>
     </div>
   );
