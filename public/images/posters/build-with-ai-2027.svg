@@ -31,7 +31,7 @@
   <!-- Big Event Title -->
   <text x="48" y="185" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="52" font-weight="900" letter-spacing="-1">BUILD WITH AI</text>
   <text x="48" y="248" fill="#4285F4" font-family="system-ui, -apple-system, sans-serif" font-size="52" font-weight="900" letter-spacing="-1">LOMÉ 2027</text>
-  <!-- Date & Venue -->
+  <!-- Date &amp; Venue -->
   <rect x="48" y="310" width="440" height="1" fill="rgba(255,255,255,0.16)"/>
   <text x="48" y="352" fill="#F8FAFC" font-family="ui-monospace, monospace" font-size="16" font-weight="700" letter-spacing="1">SAMEDI 23 JANVIER 2027 · 09H00</text>
   <text x="48" y="384" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="500">Institut Français du Togo · Lomé</text>
