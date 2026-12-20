@@ -11,6 +11,7 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
+import { OnOffRadio, StatusBadge } from "./OnOffRadio";
 import {
   AdminSponsorAccent,
   AdminSponsorTier,
@@ -145,31 +146,22 @@ export function SponsoringManager({ value, onSave }: SponsoringManagerProps) {
             <FileText className="h-4 w-4 text-[#4285F4]" />
             Dossier de sponsoring (Google Drive / PDF)
           </p>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={deckEnabled}
-            onClick={toggleDeck}
-            className={
-              "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors " +
-              (deckEnabled ? "bg-[#E6F4EA] text-[#137333]" : "bg-[#FCE8E6] text-[#C5221F]")
-            }
-          >
-            <span
-              className={
-                "relative inline-block h-4 w-7 rounded-full transition-colors " +
-                (deckEnabled ? "bg-[#34A853]" : "bg-[#EA4335]")
-              }
-            >
-              <span
-                className={
-                  "absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all " +
-                  (deckEnabled ? "left-3.5" : "left-0.5")
-                }
-              />
-            </span>
-            {deckEnabled ? "ON" : "OFF"} · Afficher le bouton sur /partenariat
-          </button>
+          <OnOffRadio
+            name="sponsor-deck-enabled"
+            value={deckEnabled}
+            onChange={(next) => {
+              if (next !== deckEnabled) toggleDeck();
+            }}
+            onLabel="ON · Activé (Visible)"
+            offLabel="OFF · Désactivé (Masqué)"
+            ariaLabel="Affichage du dossier de sponsoring sur /partenariat"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge positive={deckEnabled}>
+            Statut actuel : {deckEnabled ? "Activé (Visible)" : "Désactivé (Masqué)"}
+          </StatusBadge>
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">

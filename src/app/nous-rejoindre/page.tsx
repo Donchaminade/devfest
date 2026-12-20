@@ -58,6 +58,14 @@ const CALL_META: Record<
   },
 };
 
+const PILL_STYLES: Record<CallType, string> = {
+  partenariat: "bg-[#4285F4] text-white focus-visible:ring-[#4285F4]",
+  benevoles: "bg-[#34A853] text-white focus-visible:ring-[#34A853]",
+  speakers: "bg-[#F9AB00] text-[#111827] focus-visible:ring-[#F9AB00]",
+  medias: "bg-[#EA4335] text-white focus-visible:ring-[#EA4335]",
+  "community-partners": "bg-[#111827] text-white focus-visible:ring-[#111827]",
+};
+
 export default function NousRejoindrePage() {
   const { calls, settings } = useSiteData();
   const whatsappUrl = settings.whatsappCommunityUrl || DEFAULT_WHATSAPP_COMMUNITY_URL;
@@ -145,10 +153,18 @@ export default function NousRejoindrePage() {
                     </span>
                   </div>
 
-                  <Link href={meta.href} className="apf-link-arrow mt-5">
-                    {status.status === "open" ? meta.cta : "Voir les détails"}
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
+                  <div className="mt-6">
+                    <Link
+                      href={meta.href}
+                      className={
+                        "inline-flex max-w-full items-center gap-2 rounded-full px-6 py-3 text-sm font-bold shadow-sm transition-all hover:translate-x-0.5 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 " +
+                        PILL_STYLES[call.type]
+                      }
+                    >
+                      {status.status === "open" ? meta.cta : "Voir les détails"}
+                      <ArrowRight className="h-4 w-4 shrink-0" />
+                    </Link>
+                  </div>
                 </article>
               );
             })}
@@ -199,15 +215,18 @@ export default function NousRejoindrePage() {
                 <span>Lien officiel géré par l&apos;équipe GDG Lomé</span>
               </div>
 
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="apf-link-arrow mt-5 !text-[#1E8E3E] hover:!text-[#137333]"
-              >
-                Rejoindre sur WhatsApp
-                <ExternalLink className="h-4 w-4" />
-              </a>
+              <div className="mt-6">
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex max-w-full items-center gap-2 rounded-full bg-[#1E8E3E] px-6 py-3 text-sm font-bold text-white shadow-sm transition-all hover:translate-x-0.5 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E8E3E] focus-visible:ring-offset-2"
+                >
+                  <MessageCircle className="h-4 w-4 shrink-0" />
+                  Rejoindre sur WhatsApp
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                </a>
+              </div>
             </article>
           </div>
         </div>
