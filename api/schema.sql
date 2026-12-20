@@ -169,8 +169,39 @@ CREATE TABLE IF NOT EXISTS gallery_photos (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
--- Migration douce pour les bases deja creees.
--- ALTER TABLE volunteers ADD COLUMN roles_json JSON NULL;
--- ALTER TABLE volunteers ADD COLUMN cellules_json JSON NULL;
--- ALTER TABLE site_settings ADD COLUMN volunteer_roles_json JSON NULL;
--- ALTER TABLE site_settings ADD COLUMN volunteer_cellules_json JSON NULL;
+-- Migration douce pour les bases déjà créées (compatible MySQL & MariaDB).
+SET @sql = (SELECT IF(
+  EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'volunteers' AND COLUMN_NAME = 'roles_json'),
+  'SELECT 1',
+  'ALTER TABLE volunteers ADD COLUMN roles_json JSON NULL'
+));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(
+  EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'volunteers' AND COLUMN_NAME = 'cellules_json'),
+  'SELECT 1',
+  'ALTER TABLE volunteers ADD COLUMN cellules_json JSON NULL'
+));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(
+  EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'site_settings' AND COLUMN_NAME = 'volunteer_roles_json'),
+  'SELECT 1',
+  'ALTER TABLE site_settings ADD COLUMN volunteer_roles_json JSON NULL'
+));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(
+  EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'site_settings' AND COLUMN_NAME = 'volunteer_cellules_json'),
+  'SELECT 1',
+  'ALTER TABLE site_settings ADD COLUMN volunteer_cellules_json JSON NULL'
+));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;

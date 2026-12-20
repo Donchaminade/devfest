@@ -18,6 +18,17 @@ const CELLULES = [
   "Contenu & Speakers",
 ];
 
+const LEGACY_CELLULE_MAP: Record<string, string> = {
+  "Technique & Web": "Technique & Dev",
+  Partenariats: "Partenariats & Sponsors",
+  "Accueil & Protocole": "Accueil & Check-in",
+  "Photo & Vidéo": "Communication & Design",
+};
+
+function normalizeCellule(cellule: string): string {
+  return LEGACY_CELLULE_MAP[cellule] ?? cellule;
+}
+
 function rolesOf(v: VolunteerItem): string[] {
   return v.roles?.length ? v.roles : v.role ? [v.role] : [];
 }
@@ -43,7 +54,12 @@ export default function BenevolesPage() {
       if (editionFilter !== "Toutes" && !v.editions.includes(editionFilter)) {
         return false;
       }
-      if (celluleFilter !== "Toutes" && !cellulesOf(v).includes(celluleFilter)) {
+      if (
+        celluleFilter !== "Toutes" &&
+        !cellulesOf(v).some(
+          (cel) => cel === celluleFilter || normalizeCellule(cel) === celluleFilter
+        )
+      ) {
         return false;
       }
       if (

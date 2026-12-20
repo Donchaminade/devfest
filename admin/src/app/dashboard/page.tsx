@@ -1232,8 +1232,8 @@ export default function AdminDashboardPage() {
 
           {/* TAB 5: BÉNÉVOLES */}
           {tab === "volunteers" && (() => {
-            const roleOptions = data.settings.volunteerRoles?.length ? data.settings.volunteerRoles : DEFAULT_VOLUNTEER_ROLES;
-            const celluleOptions = data.settings.volunteerCellules?.length ? data.settings.volunteerCellules : DEFAULT_VOLUNTEER_CELLULES;
+            const roleOptions = Array.isArray(data.settings.volunteerRoles) ? data.settings.volunteerRoles : DEFAULT_VOLUNTEER_ROLES;
+            const celluleOptions = Array.isArray(data.settings.volunteerCellules) ? data.settings.volunteerCellules : DEFAULT_VOLUNTEER_CELLULES;
             const addTaxonomy = (kind: "roles" | "cellules", value: string) => {
               const name = value.trim();
               if (!name) return;
@@ -1271,23 +1271,30 @@ export default function AdminDashboardPage() {
               if (!newVol.name.trim()) return;
               const roles = newVol.roles.length ? newVol.roles : ["Bénévole"];
               const cellules = newVol.cellules.length ? newVol.cellules : ["Organisation"];
+              const editions = newVol.editions
+                .split(",")
+                .map((ed) => ed.trim())
+                .filter(Boolean);
               const payload = {
                 name: newVol.name.trim(),
                 role: roles.join(" · "),
                 roles,
                 cellule: cellules[0],
                 cellules,
-                editions: [newVol.editions],
+                editions: editions.length ? editions : ["DevFest 2026"],
                 bio: newVol.bio,
-                contribution: newVol.bio || "Contribution communautaire GDG Lomé.",
+                contribution: newVol.contribution || newVol.bio || "Contribution communautaire GDG Lomé.",
                 photo: newVol.photo || "/images/leads/seti-afanou.webp",
-                badge: roles[0] || "Bénévole",
               };
               if (editingVolId) {
                 persist(
                   {
                     ...data,
-                    volunteers: data.volunteers.map((v) => (v.id === editingVolId ? { ...v, ...payload } : v)),
+                    volunteers: data.volunteers.map((v) =>
+                      v.id === editingVolId
+                        ? { ...v, ...payload, badge: v.badge || roles[0] || "Bénévole" }
+                        : v
+                    ),
                   },
                   "Fiche mise à jour."
                 );
@@ -1299,6 +1306,7 @@ export default function AdminDashboardPage() {
                       {
                         id: "vol-" + Date.now(),
                         slug: newVol.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+                        badge: roles[0] || "Bénévole",
                         ...payload,
                       },
                       ...data.volunteers,
@@ -1398,7 +1406,7 @@ export default function AdminDashboardPage() {
                   <input
                     value={newVol.editions}
                     onChange={(e) => setNewVol({ ...newVol, editions: e.target.value })}
-                    placeholder="Édition (ex. DevFest 2026)"
+                    placeholder="Éditions (ex. DevFest 2026, DevFest 2023)"
                     className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
                   />
                 </div>
@@ -1444,13 +1452,22 @@ export default function AdminDashboardPage() {
                     </div>
                   </div>
                 </div>
-                <textarea
-                  value={newVol.bio}
-                  onChange={(e) => setNewVol({ ...newVol, bio: e.target.value })}
-                  placeholder="Bio et contribution"
-                  rows={2}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
-                />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <textarea
+                    value={newVol.bio}
+                    onChange={(e) => setNewVol({ ...newVol, bio: e.target.value })}
+                    placeholder="Bio / À propos"
+                    rows={2}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  />
+                  <textarea
+                    value={newVol.contribution}
+                    onChange={(e) => setNewVol({ ...newVol, contribution: e.target.value })}
+                    placeholder="Contribution & impact"
+                    rows={2}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  />
+                </div>
                 <div className="flex flex-wrap items-center gap-3">
                   <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-[#4285F4] bg-[#E8F0FE]/40 px-3.5 py-2 text-xs font-semibold text-[#4285F4]">
                     <Upload className="h-3.5 w-3.5" />
@@ -1513,12 +1530,12 @@ export default function AdminDashboardPage() {
                               name: v.name,
                               role: v.role,
                               cellule: v.cellule,
-                              editions: v.editions?.[0] || "DevFest 2026",
-                              bio: v.bio || v.contribution || "",
+                              editions: v.editions?.length ? v.editions.join(", ") : "DevFest 2026",
+                              bio: v.bio || "",
                               contribution: v.contribution || "",
                               photo: v.photo,
-                              roles: v.roles?.length ? v.roles : [],
-                              cellules: v.cellules?.length ? v.cellules : [],
+                              roles,
+                              cellules,
                             });
                             window.scrollTo({ top: 0, behavior: "smooth" });
                           }}

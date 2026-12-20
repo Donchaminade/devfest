@@ -44,6 +44,43 @@ VALUES
 (7, 'Rappel Jour J', 'event_j_minus', 1, 0, 'email', 'info@gdglome.org', '[JOUR J] C''est aujourd''hui : {{event_title}}', 'Jour J ! {{event_title}} a lieu aujourd''hui à {{venue}} dès {{start_time}}.', NULL, 1)
 ON DUPLICATE KEY UPDATE name = VALUES(name);
 
+-- Garantit la présence des colonnes JSON sur les bases existantes avant les UPDATE.
+SET @sql = (SELECT IF(
+  EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'volunteers' AND COLUMN_NAME = 'roles_json'),
+  'SELECT 1',
+  'ALTER TABLE volunteers ADD COLUMN roles_json JSON NULL'
+));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(
+  EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'volunteers' AND COLUMN_NAME = 'cellules_json'),
+  'SELECT 1',
+  'ALTER TABLE volunteers ADD COLUMN cellules_json JSON NULL'
+));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(
+  EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'site_settings' AND COLUMN_NAME = 'volunteer_roles_json'),
+  'SELECT 1',
+  'ALTER TABLE site_settings ADD COLUMN volunteer_roles_json JSON NULL'
+));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql = (SELECT IF(
+  EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'site_settings' AND COLUMN_NAME = 'volunteer_cellules_json'),
+  'SELECT 1',
+  'ALTER TABLE site_settings ADD COLUMN volunteer_cellules_json JSON NULL'
+));
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
 UPDATE site_settings SET
   volunteer_roles_json = '["Organisateur","Co-Organisateur","Lead Cellule","Bénévole","Speaker / Mentor","Média & Photo"]',
   volunteer_cellules_json = '["Organisation","Technique & Dev","Communication & Design","Logistique","Partenariats & Sponsors","Accueil & Check-in","Contenu & Speakers"]'

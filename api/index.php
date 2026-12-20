@@ -15,35 +15,56 @@ function decodeJsonList($value): array {
     return is_array($decoded) ? array_values(array_filter(array_map('strval', $decoded), fn($x) => $x !== '')) : [];
 }
 
-function ensureVolunteerTaxonomyColumns(PDO $pdo): void {
-    static $done = false;
-    if ($done) return;
-    $done = true;
+function normalizeLegacyCellule(string $cellule): string {
+    static $map = [
+        'Technique & Web' => 'Technique & Dev',
+        'Partenariats' => 'Partenariats & Sponsors',
+        'Accueil & Protocole' => 'Accueil & Check-in',
+        'Photo & Vidéo' => 'Communication & Design',
+    ];
+    return $map[$cellule] ?? $cellule;
+}
+
+function ensureVolunteerTaxonomyColumns(PDO $pdo): array {
+    static $availability = null;
+    if ($availability !== null) return $availability;
+    $availability = [
+        'volunteers' => false,
+        'site_settings' => false,
+    ];
     $alters = [
         ['volunteers', 'roles_json', 'JSON NULL'],
         ['volunteers', 'cellules_json', 'JSON NULL'],
         ['site_settings', 'volunteer_roles_json', 'JSON NULL'],
         ['site_settings', 'volunteer_cellules_json', 'JSON NULL'],
     ];
+    $present = [];
     foreach ($alters as $item) {
         [$table, $column, $definition] = $item;
         try {
             $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
             $stmt->execute([$table, $column]);
-            if ((int)$stmt->fetchColumn() === 0) {
+            if ((int)$stmt->fetchColumn() > 0) {
+                $present[$table . '.' . $column] = true;
+            } else {
                 $pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN ' . $column . ' ' . $definition);
+                $present[$table . '.' . $column] = true;
             }
         } catch (Throwable $e) {
             // Colonne deja presente ou ALTER restreint par l hebergeur.
+            $present[$table . '.' . $column] = false;
         }
     }
+    $availability['volunteers'] = !empty($present['volunteers.roles_json']) && !empty($present['volunteers.cellules_json']);
+    $availability['site_settings'] = !empty($present['site_settings.volunteer_roles_json']) && !empty($present['site_settings.volunteer_cellules_json']);
+    return $availability;
 }
 
 function mapVolunteerRow(array $row): array {
     $roles = decodeJsonList($row['roles_json'] ?? null);
     $cellules = decodeJsonList($row['cellules_json'] ?? null);
     if (!$roles && !empty($row['role'])) $roles = [(string)$row['role']];
-    if (!$cellules && !empty($row['cellule'])) $cellules = [(string)$row['cellule']];
+    if (!$cellules && !empty($row['cellule'])) $cellules = [normalizeLegacyCellule((string)$row['cellule'])];
     return [
         'id' => $row['id'],
         'slug' => $row['slug'],
@@ -64,15 +85,34 @@ function mapVolunteerRow(array $row): array {
 }
 
 function mapEventRow(array $row): array {
-    $row['featured'] = (bool)($row['featured'] ?? false);
-    $row['registrationActive'] = (bool)($row['registration_active'] ?? false);
-    foreach (['themes_json' => 'themes', 'program_json' => 'program'] as $from => $to) {
-        if (array_key_exists($from, $row)) {
-            $decoded = json_decode((string)$row[$from], true);
-            $row[$to] = is_array($decoded) ? $decoded : [];
-        }
-    }
-    return $row;
+    $program = !empty($row['program_json']) ? json_decode((string)$row['program_json'], true) : [];
+    return [
+        'id' => $row['id'],
+        'slug' => $row['slug'],
+        'title' => $row['title'],
+        'subtitle' => $row['subtitle'] ?? null,
+        'category' => $row['category'],
+        'date' => (string)($row['event_date'] ?? ''),
+        'endDate' => $row['end_date'] ?? null,
+        'startTime' => (string)($row['start_time'] ?? ''),
+        'endTime' => (string)($row['end_time'] ?? ''),
+        'venue' => $row['venue'],
+        'address' => $row['address'] ?? null,
+        'format' => $row['format'],
+        'description' => $row['description'],
+        'themes' => decodeJsonList($row['themes_json'] ?? null),
+        'capacity' => isset($row['capacity']) ? (int)$row['capacity'] : null,
+        'registered' => isset($row['registered']) ? (int)$row['registered'] : 0,
+        'image' => $row['image'],
+        'featured' => (bool)($row['featured'] ?? false),
+        'status' => $row['status'],
+        'registrationUrl' => $row['registration_url'] ?? null,
+        'registrationLabel' => $row['registration_label'] ?? null,
+        'registrationActive' => (bool)($row['registration_active'] ?? false),
+        'whatsappMessage' => $row['whatsapp_message'] ?? null,
+        'priceLabel' => $row['price_label'] ?? null,
+        'program' => is_array($program) ? $program : [],
+    ];
 }
 
 function volunteerListsFromBody(array $b): array {
@@ -208,12 +248,14 @@ try {
                 trim((string)($b['registrationClosedLabel'] ?? 'Inscriptions bientôt ouvertes')),
             ]);
             if (array_key_exists('volunteerRoles', $b) || array_key_exists('volunteerCellules', $b)) {
-                ensureVolunteerTaxonomyColumns($pdo);
-                $tax = $pdo->prepare('UPDATE site_settings SET volunteer_roles_json = COALESCE(?, volunteer_roles_json), volunteer_cellules_json = COALESCE(?, volunteer_cellules_json) WHERE id = 1');
-                $tax->execute([
-                    array_key_exists('volunteerRoles', $b) ? json_encode(decodeJsonList($b['volunteerRoles'])) : null,
-                    array_key_exists('volunteerCellules', $b) ? json_encode(decodeJsonList($b['volunteerCellules'])) : null,
-                ]);
+                $cols = ensureVolunteerTaxonomyColumns($pdo);
+                if ($cols['site_settings']) {
+                    $tax = $pdo->prepare('UPDATE site_settings SET volunteer_roles_json = COALESCE(?, volunteer_roles_json), volunteer_cellules_json = COALESCE(?, volunteer_cellules_json) WHERE id = 1');
+                    $tax->execute([
+                        array_key_exists('volunteerRoles', $b) ? json_encode(decodeJsonList($b['volunteerRoles'])) : null,
+                        array_key_exists('volunteerCellules', $b) ? json_encode(decodeJsonList($b['volunteerCellules'])) : null,
+                    ]);
+                }
             }
             jsonSuccess(['updated' => true]);
         }
@@ -358,8 +400,12 @@ try {
             ensureVolunteerTaxonomyColumns($pdo);
             $rows = array_map('mapVolunteerRow', $pdo->query('SELECT * FROM volunteers ORDER BY is_example ASC, name ASC')->fetchAll());
             if (!empty($_GET['cellule'])) {
-                $cel = (string)$_GET['cellule'];
-                $rows = array_values(array_filter($rows, fn($v) => in_array($cel, $v['cellules'], true) || $v['cellule'] === $cel));
+                $cel = normalizeLegacyCellule((string)$_GET['cellule']);
+                $rows = array_values(array_filter(
+                    $rows,
+                    fn($v) => in_array($cel, array_map('normalizeLegacyCellule', $v['cellules']), true)
+                        || normalizeLegacyCellule((string)$v['cellule']) === $cel
+                ));
             }
             if (!empty($_GET['edition'])) {
                 $ed = (string)$_GET['edition'];
@@ -372,20 +418,35 @@ try {
             $b = readJsonBody();
             $id = trim((string)($b['id'] ?? ('vol-' . bin2hex(random_bytes(4)))));
             $slug = trim((string)($b['slug'] ?? strtolower(preg_replace('/[^a-z0-9]+/i', '-', (string)($b['name'] ?? $id)))));
-            ensureVolunteerTaxonomyColumns($pdo);
+            $cols = ensureVolunteerTaxonomyColumns($pdo);
             [$role, $cellule, $roles, $cellules] = volunteerListsFromBody($b);
-            $stmt = $pdo->prepare(
-                'INSERT INTO volunteers (id, slug, name, role, badge, is_example, photo, cellule, roles_json, cellules_json, editions_json, bio, contribution, missions_json, socials_json)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
-            );
-            $stmt->execute([
-                $id, $slug, (string)($b['name'] ?? ''), $role,
-                (string)($b['badge'] ?? 'Bénévole'), !empty($b['isExample']) ? 1 : 0,
-                (string)($b['photo'] ?? ''), $cellule, json_encode($roles), json_encode($cellules),
-                json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
-                (string)($b['contribution'] ?? ''), json_encode($b['missions'] ?? []),
-                json_encode($b['socials'] ?? new stdClass()),
-            ]);
+            if ($cols['volunteers']) {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO volunteers (id, slug, name, role, badge, is_example, photo, cellule, roles_json, cellules_json, editions_json, bio, contribution, missions_json, socials_json)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                );
+                $stmt->execute([
+                    $id, $slug, (string)($b['name'] ?? ''), $role,
+                    (string)($b['badge'] ?? 'Bénévole'), !empty($b['isExample']) ? 1 : 0,
+                    (string)($b['photo'] ?? ''), $cellule, json_encode($roles), json_encode($cellules),
+                    json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
+                    (string)($b['contribution'] ?? ''), json_encode($b['missions'] ?? []),
+                    json_encode($b['socials'] ?? new stdClass()),
+                ]);
+            } else {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO volunteers (id, slug, name, role, badge, is_example, photo, cellule, editions_json, bio, contribution, missions_json, socials_json)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                );
+                $stmt->execute([
+                    $id, $slug, (string)($b['name'] ?? ''), $role,
+                    (string)($b['badge'] ?? 'Bénévole'), !empty($b['isExample']) ? 1 : 0,
+                    (string)($b['photo'] ?? ''), $cellule,
+                    json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
+                    (string)($b['contribution'] ?? ''), json_encode($b['missions'] ?? []),
+                    json_encode($b['socials'] ?? new stdClass()),
+                ]);
+            }
             jsonSuccess(['id' => $id, 'slug' => $slug], 201);
         }
     }
@@ -402,18 +463,31 @@ try {
         if ($method === 'PUT') {
             requireAdmin();
             $b = readJsonBody();
-            ensureVolunteerTaxonomyColumns($pdo);
+            $cols = ensureVolunteerTaxonomyColumns($pdo);
             [$role, $cellule, $roles, $cellules] = volunteerListsFromBody($b);
-            $stmt = $pdo->prepare(
-                'UPDATE volunteers SET name=?, role=?, badge=?, photo=?, cellule=?, roles_json=?, cellules_json=?, editions_json=?, bio=?, contribution=?, missions_json=?, socials_json=? WHERE id=? OR slug=?'
-            );
-            $stmt->execute([
-                (string)($b['name'] ?? ''), $role, (string)($b['badge'] ?? 'Bénévole'),
-                (string)($b['photo'] ?? ''), $cellule, json_encode($roles), json_encode($cellules),
-                json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
-                (string)($b['contribution'] ?? ''), json_encode($b['missions'] ?? []),
-                json_encode($b['socials'] ?? new stdClass()), $key, $key,
-            ]);
+            if ($cols['volunteers']) {
+                $stmt = $pdo->prepare(
+                    'UPDATE volunteers SET name=?, role=?, badge=?, photo=?, cellule=?, roles_json=?, cellules_json=?, editions_json=?, bio=?, contribution=?, missions_json=?, socials_json=? WHERE id=? OR slug=?'
+                );
+                $stmt->execute([
+                    (string)($b['name'] ?? ''), $role, (string)($b['badge'] ?? 'Bénévole'),
+                    (string)($b['photo'] ?? ''), $cellule, json_encode($roles), json_encode($cellules),
+                    json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
+                    (string)($b['contribution'] ?? ''), json_encode($b['missions'] ?? []),
+                    json_encode($b['socials'] ?? new stdClass()), $key, $key,
+                ]);
+            } else {
+                $stmt = $pdo->prepare(
+                    'UPDATE volunteers SET name=?, role=?, badge=?, photo=?, cellule=?, editions_json=?, bio=?, contribution=?, missions_json=?, socials_json=? WHERE id=? OR slug=?'
+                );
+                $stmt->execute([
+                    (string)($b['name'] ?? ''), $role, (string)($b['badge'] ?? 'Bénévole'),
+                    (string)($b['photo'] ?? ''), $cellule,
+                    json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
+                    (string)($b['contribution'] ?? ''), json_encode($b['missions'] ?? []),
+                    json_encode($b['socials'] ?? new stdClass()), $key, $key,
+                ]);
+            }
             jsonSuccess(['updated' => true]);
         }
         if ($method === 'DELETE') {

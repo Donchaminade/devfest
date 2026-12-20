@@ -94,14 +94,19 @@ export function celluleColors(cellule: string): {
   switch (cellule) {
     case "Organisation":
       return { bg: "#E8F0FE", text: "#1A56DB" };
+    case "Technique & Dev":
     case "Technique & Web":
       return { bg: "#E6F4EA", text: "#137333" };
     case "Communication & Design":
+    case "Photo & Vidéo":
       return { bg: "#FCE8E6", text: "#C5221F" };
     case "Logistique":
+    case "Contenu & Speakers":
       return { bg: "#FEF7E0", text: "#B06000" };
+    case "Partenariats & Sponsors":
     case "Partenariats":
       return { bg: "#E8F0FE", text: "#1A56DB" };
+    case "Accueil & Check-in":
     case "Accueil & Protocole":
       return { bg: "#E6F4EA", text: "#137333" };
     default:
