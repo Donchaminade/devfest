@@ -22,7 +22,7 @@ import {
 import type { SponsorTier } from "@/lib/types";
 import { useSiteData } from "@/lib/store";
 import { submitCallApplication } from "@/lib/api";
-import { formatCallDateTime, getCallStatus } from "@/lib/calls";
+import { DEFAULT_CLOSED_NOTICE, formatCallDateTime, getCallStatus } from "@/lib/calls";
 import { DEFAULT_WHATSAPP_COMMUNITY_URL } from "@/lib/seed-data";
 import type { CallType } from "@/lib/types";
 
@@ -206,6 +206,7 @@ export function CallPageClient({ callType }: { callType: CallType }) {
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [packConfirmed, setPackConfirmed] = useState<string | null>(null);
   const formAnchorRef = useRef<HTMLDivElement | null>(null);
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -231,6 +232,7 @@ export function CallPageClient({ callType }: { callType: CallType }) {
     e.preventDefault();
     if (!fullName.trim() || !email.trim()) return;
     setSubmitting(true);
+    setSubmitError(null);
     const res = await submitCallApplication({
       callType,
       fullName: fullName.trim(),
@@ -245,6 +247,8 @@ export function CallPageClient({ callType }: { callType: CallType }) {
     setSubmitting(false);
     if (res.ok) {
       setSubmittedRef(res.reference);
+    } else if (res.error) {
+      setSubmitError(res.error);
     }
   };
 
@@ -375,13 +379,39 @@ export function CallPageClient({ callType }: { callType: CallType }) {
                       <Lock className="h-6 w-6" />
                     )}
                   </div>
+                  <div>
+                    <span
+                      className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold uppercase tracking-wider"
+                      style={{ backgroundColor: status.softBg, color: status.color }}
+                    >
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: status.color }}
+                      />
+                      {status.label}
+                    </span>
+                  </div>
                   <h2 className="font-apf text-2xl font-bold" style={{ color: "var(--title)" }}>
                     {status.status === "upcoming"
                       ? "Les candidatures ouvrent bientôt"
+                      : status.status === "expired"
+                      ? "Délai atteint — Candidatures expirées"
                       : "Candidatures actuellement fermées"}
                   </h2>
+                  {status.status === "expired" && call.endsAt && (
+                    <p className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-[#EA4335]/30 bg-[#FCE8E6]/70 px-3.5 py-1 text-xs font-semibold text-[#A50E0E]">
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      Date limite dépassée le {formatCallDateTime(call.endsAt)}
+                    </p>
+                  )}
+                  {status.status === "upcoming" && call.startsAt && (
+                    <p className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-[#F9AB00]/40 bg-[#FEF7E0]/80 px-3.5 py-1 text-xs font-semibold text-[#7A4300]">
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      Ouverture prévue le {formatCallDateTime(call.startsAt)}
+                    </p>
+                  )}
                   <p className="mx-auto max-w-md text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
-                    {call.closedNotice}
+                    {call.closedNotice?.trim() || DEFAULT_CLOSED_NOTICE}
                   </p>
                   <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                     <Link
@@ -457,6 +487,15 @@ export function CallPageClient({ callType }: { callType: CallType }) {
                       Remplissez les champs ci-dessous. Tous les dossiers sont suivis depuis notre espace d&apos;organisation.
                     </p>
                   </div>
+
+                  {submitError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-[#EA4335]/30 bg-[#FCE8E6] px-4 py-3 text-xs font-semibold text-[#A50E0E]"
+                    >
+                      {submitError}
+                    </div>
+                  )}
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">

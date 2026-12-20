@@ -96,6 +96,7 @@ function ensureSponsoringColumns(PDO $pdo): void {
     if ($done) return;
     $done = true;
     $alters = [
+        ['site_settings', 'home_ctas_json', 'JSON NULL'],
         ['site_settings', 'whatsapp_community_url', 'VARCHAR(500) NULL'],
         ['site_settings', 'sponsor_deck_url', 'VARCHAR(500) NULL'],
         ['site_settings', 'sponsor_deck_enabled', 'TINYINT(1) NOT NULL DEFAULT 1'],
@@ -291,10 +292,11 @@ try {
                     array_key_exists('volunteerCellules', $b) ? json_encode(decodeJsonList($b['volunteerCellules'])) : null,
                 ]);
             }
-            if (array_key_exists('sponsorDeckUrl', $b) || array_key_exists('sponsorDeckEnabled', $b) || array_key_exists('sponsorTiers', $b) || array_key_exists('whatsappCommunityUrl', $b)) {
+            if (array_key_exists('homeCtas', $b) || array_key_exists('sponsorDeckUrl', $b) || array_key_exists('sponsorDeckEnabled', $b) || array_key_exists('sponsorTiers', $b) || array_key_exists('whatsappCommunityUrl', $b)) {
                 ensureSponsoringColumns($pdo);
-                $sp = $pdo->prepare('UPDATE site_settings SET sponsor_deck_url = COALESCE(?, sponsor_deck_url), sponsor_deck_enabled = COALESCE(?, sponsor_deck_enabled), sponsor_tiers_json = COALESCE(?, sponsor_tiers_json), whatsapp_community_url = COALESCE(?, whatsapp_community_url) WHERE id = 1');
+                $sp = $pdo->prepare('UPDATE site_settings SET home_ctas_json = COALESCE(?, home_ctas_json), sponsor_deck_url = COALESCE(?, sponsor_deck_url), sponsor_deck_enabled = COALESCE(?, sponsor_deck_enabled), sponsor_tiers_json = COALESCE(?, sponsor_tiers_json), whatsapp_community_url = COALESCE(?, whatsapp_community_url) WHERE id = 1');
                 $sp->execute([
+                    array_key_exists('homeCtas', $b) && is_array($b['homeCtas']) ? json_encode($b['homeCtas'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
                     array_key_exists('sponsorDeckUrl', $b) ? trim((string)$b['sponsorDeckUrl']) : null,
                     array_key_exists('sponsorDeckEnabled', $b) ? (!empty($b['sponsorDeckEnabled']) ? 1 : 0) : null,
                     array_key_exists('sponsorTiers', $b) ? json_encode(sanitizeSponsorTiers($b['sponsorTiers']), JSON_UNESCAPED_UNICODE) : null,
@@ -785,26 +787,31 @@ try {
 
     // 13. Calls & Candidatures + Emails auto Retenu / Recalé
     if ($method === 'GET' && $path === '/calls') {
-        $rows = $pdo->query('SELECT * FROM call_configs ORDER BY type ASC')->fetchAll();
+        $rows = $pdo->query("SELECT type, title, subtitle, description, active, starts_at AS startsAt, ends_at AS endsAt, closed_notice AS closedNotice, accent_color AS accentColor FROM call_configs ORDER BY FIELD(type, 'partenariat', 'benevoles', 'speakers', 'medias', 'community-partners'), type ASC")->fetchAll();
+        foreach ($rows as &$r) {
+            $r['active'] = (bool)$r['active'];
+        }
+        unset($r);
         jsonSuccess($rows);
     }
-    if ($method === 'PUT' && preg_match('#^/admin/calls/([^/]+)$#', $path, $m)) {
+    if ($method === 'PUT' && (preg_match('#^/admin/calls/([^/]+)$#', $path, $m) || preg_match('#^/calls/([^/]+)$#', $path, $m))) {
         requireAdmin();
         $type = $m[1];
         $b = readJsonBody();
+        $isActive = array_key_exists('active', $b) ? !empty($b['active']) : !empty($b['enabled']);
         $stmt = $pdo->prepare('REPLACE INTO call_configs (type, title, subtitle, description, active, starts_at, ends_at, closed_notice, accent_color) VALUES (?,?,?,?,?,?,?,?,?)');
         $stmt->execute([
             $type,
             (string)($b['title'] ?? $type),
             (string)($b['subtitle'] ?? ''),
             (string)($b['description'] ?? ''),
-            !empty($b['active']) ? 1 : 0,
-            (string)($b['startsAt'] ?? ''),
-            (string)($b['endsAt'] ?? ''),
-            (string)($b['closedNotice'] ?? ''),
-            (string)($b['accentColor'] ?? '#4285F4'),
+            $isActive ? 1 : 0,
+            (string)($b['startsAt'] ?? $b['starts_at'] ?? ''),
+            (string)($b['endsAt'] ?? $b['ends_at'] ?? ''),
+            (string)($b['closedNotice'] ?? $b['closed_notice'] ?? ''),
+            (string)($b['accentColor'] ?? $b['accent_color'] ?? '#4285F4'),
         ]);
-        jsonSuccess(['updated' => true]);
+        jsonSuccess(['updated' => true, 'type' => $type, 'active' => $isActive]);
     }
     if ($method === 'POST' && $path === '/applications') {
         $b = readJsonBody();
@@ -813,6 +820,35 @@ try {
         $callType = trim((string)($b['callType'] ?? ''));
         if ($fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || $callType === '') {
             jsonError('Champs obligatoires manquants.', 422);
+        }
+        $cfgStmt = $pdo->prepare('SELECT active, starts_at, ends_at FROM call_configs WHERE type = ? LIMIT 1');
+        $cfgStmt->execute([$callType]);
+        $callCfg = $cfgStmt->fetch();
+        if ($callCfg) {
+            if (!(bool)$callCfg['active']) {
+                jsonError('Les candidatures pour cet appel sont fermées ou le délai est atteint.', 403);
+            }
+            $now = new DateTimeImmutable('now');
+            $startsAt = trim((string)($callCfg['starts_at'] ?? ''));
+            $endsAt = trim((string)($callCfg['ends_at'] ?? ''));
+            if ($startsAt !== '') {
+                try {
+                    if ($now < new DateTimeImmutable($startsAt)) {
+                        jsonError('Les candidatures pour cet appel sont fermées ou le délai est atteint.', 403);
+                    }
+                } catch (Throwable $e) {
+                    // ignore unparseable date
+                }
+            }
+            if ($endsAt !== '') {
+                try {
+                    if ($now > new DateTimeImmutable($endsAt)) {
+                        jsonError('Les candidatures pour cet appel sont fermées ou le délai est atteint.', 403);
+                    }
+                } catch (Throwable $e) {
+                    // ignore unparseable date
+                }
+            }
         }
         $ref = 'APP-' . strtoupper(bin2hex(random_bytes(4)));
         $stmt = $pdo->prepare('INSERT INTO call_applications (id, call_type, full_name, email, phone, organization, role_or_title, details, links, extra_json) VALUES (?,?,?,?,?,?,?,?,?,?)');
@@ -832,7 +868,12 @@ try {
     }
     if ($method === 'GET' && $path === '/admin/applications') {
         requireAdmin();
-        $rows = $pdo->query('SELECT * FROM call_applications ORDER BY created_at DESC')->fetchAll();
+        $rows = $pdo->query('SELECT id, call_type AS callType, full_name AS fullName, email, phone, organization, role_or_title AS roleOrTitle, details, links, extra_json, status, decided_at AS decidedAt, created_at AS createdAt FROM call_applications ORDER BY created_at DESC')->fetchAll();
+        foreach ($rows as &$r) {
+            $r['extra'] = !empty($r['extra_json']) ? json_decode((string)$r['extra_json'], true) : [];
+            unset($r['extra_json']);
+        }
+        unset($r);
         jsonSuccess($rows);
     }
     if ($method === 'POST' && preg_match('#^/applications/([^/]+)/decision$#', $path, $m)) {

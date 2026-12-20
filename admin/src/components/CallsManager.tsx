@@ -228,7 +228,17 @@ export function CallsManager({
               const st = computeCallStatus(c);
               return (
                 <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge positive={st.open}>Statut actuel : {st.label}</StatusBadge>
+                  <StatusBadge
+                    variant={
+                      st.state === "open"
+                        ? "positive"
+                        : st.state === "upcoming"
+                        ? "warning"
+                        : "negative"
+                    }
+                  >
+                    Statut actuel : {st.label}
+                  </StatusBadge>
                   {st.detail && <span className="text-[11px] text-[#5F6368]">({st.detail})</span>}
                 </div>
               );
