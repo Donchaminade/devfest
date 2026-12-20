@@ -179,8 +179,8 @@ export default function NousRejoindrePage() {
                       className={
                         "mt-3.5 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed " +
                         (isUpcoming
-                          ? "border-[#F9AB00]/40 bg-[#FEF7E0]/75 text-[#7A4300] dark:border-[#F9AB00]/30 dark:bg-[#F9AB00]/10 dark:text-[#FDD663]"
-                          : "border-[#EA4335]/30 bg-[#FCE8E6]/70 text-[#A50E0E] dark:border-[#EA4335]/30 dark:bg-[#EA4335]/10 dark:text-[#F6AEA9]")
+                          ? "border-[#F9AB00]/40 bg-[#FEF7E0]/75 font-medium text-[#7A4300] [.dark_&]:border-[#F9AB00]/30 [.dark_&]:bg-[#F9AB00]/10 [.dark_&]:text-[#FDD663]"
+                          : "border-red-200 bg-red-50 font-medium text-[#991B1B] [.dark_&]:border-[#EA4335]/30 [.dark_&]:bg-[#EA4335]/10 [.dark_&]:text-[#F6AEA9]")
                       }
                       role="status"
                     >
@@ -221,7 +221,7 @@ export default function NousRejoindrePage() {
                         type="button"
                         disabled
                         aria-disabled="true"
-                        className="inline-flex max-w-full cursor-not-allowed items-center gap-2 rounded-full border border-slate-300 bg-slate-200 px-6 py-3 text-sm font-bold text-slate-500 opacity-90 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                        className="inline-flex max-w-full cursor-not-allowed items-center gap-2 rounded-full border border-slate-300 bg-slate-200 px-6 py-3 text-sm font-bold text-slate-500 opacity-90 [.dark_&]:border-slate-700 [.dark_&]:bg-slate-800 [.dark_&]:text-slate-400"
                       >
                         {isUpcoming ? (
                           <Clock className="h-4 w-4 shrink-0" />
