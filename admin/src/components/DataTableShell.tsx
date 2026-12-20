@@ -71,7 +71,7 @@ export function DataTableShell({
             type="button"
             disabled={safePage <= 1}
             onClick={() => onPageChange(safePage - 1)}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#DFE4ED] bg-white px-2.5 py-1 font-semibold text-[#161519] hover:border-[#4285F4] disabled:opacity-40"
+            className="adm-btn-soft inline-flex items-center gap-1 rounded-lg border border-[#DFE4ED] bg-white px-2.5 py-1 font-semibold text-[#161519]  disabled:opacity-40"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
             Précédent
@@ -80,7 +80,7 @@ export function DataTableShell({
             type="button"
             disabled={safePage >= safeTotal}
             onClick={() => onPageChange(safePage + 1)}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#DFE4ED] bg-white px-2.5 py-1 font-semibold text-[#161519] hover:border-[#4285F4] disabled:opacity-40"
+            className="adm-btn-soft inline-flex items-center gap-1 rounded-lg border border-[#DFE4ED] bg-white px-2.5 py-1 font-semibold text-[#161519]  disabled:opacity-40"
           >
             Suivant
             <ChevronRight className="h-3.5 w-3.5" />

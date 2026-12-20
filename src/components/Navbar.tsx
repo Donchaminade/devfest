@@ -122,7 +122,7 @@ export function Navbar() {
 
             <Link
               href="/partenariat"
-              className="hidden whitespace-nowrap rounded-full border border-[var(--ink)]/15 px-3.5 py-2 text-xs font-bold tracking-wide text-[var(--ink)] transition-colors hover:bg-[var(--ink)] hover:text-[var(--surface)] 2xl:inline-flex"
+              className="gdg-btn-outline hidden whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-bold tracking-wide 2xl:inline-flex"
             >
               Partenariat
             </Link>
@@ -194,7 +194,7 @@ export function Navbar() {
                           "flex min-h-[46px] items-center justify-between rounded-xl border-l-4 py-2 pl-3 pr-2 font-apf text-lg font-bold " +
                           (active
                             ? "border-[#4285F4] bg-[#4285F4]/10 text-[#4285F4]"
-                            : "border-transparent text-[var(--ink)]")
+                            : "apf-mobile-link border-transparent text-[var(--ink)]")
                         }
                       >
                         {item.label}
@@ -223,7 +223,7 @@ export function Navbar() {
                 <Link
                   href="/partenariat"
                   onClick={() => setMenuOpen(false)}
-                  className="inline-flex w-full items-center justify-center rounded-full border border-[var(--ink)]/15 px-5 py-3.5 text-sm font-bold text-[var(--ink)]"
+                  className="gdg-btn-outline inline-flex w-full items-center justify-center rounded-full border px-5 py-3.5 text-sm font-bold"
                 >
                   Partenariat
                 </Link>

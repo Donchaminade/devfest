@@ -482,8 +482,7 @@ export default function EventDetailPage() {
 
                   <a
                     href="/api/agenda.ics"
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-xs font-bold"
-                    style={{ borderColor: "var(--border)", color: "var(--ink)" }}
+                    className="gdg-btn-soft inline-flex w-full items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-xs font-bold"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Télécharger .ics
@@ -492,8 +491,7 @@ export default function EventDetailPage() {
                   <button
                     type="button"
                     onClick={shareEvent}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-xs font-bold"
-                    style={{ borderColor: "var(--border)", color: "var(--ink)" }}
+                    className="gdg-btn-soft inline-flex w-full items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-xs font-bold"
                   >
                     <Share2 className="h-3.5 w-3.5" />
                     Partager cet événement

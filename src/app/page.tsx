@@ -207,7 +207,7 @@ export default function HomePage() {
             {heroSecondary && heroSecondary.enabled && (
               <CtaLink
                 cta={heroSecondary}
-                className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--ink)]/15 bg-[var(--surface)]/70 px-7 py-3.5 text-sm font-bold tracking-wide text-[var(--title)] transition-all duration-300 hover:bg-[var(--ink)] hover:text-[var(--surface)]"
+                className="gdg-btn-outline inline-flex items-center justify-center gap-2 rounded-full border px-7 py-3.5 text-sm font-bold tracking-wide"
               >
                 {heroSecondary.label}
               </CtaLink>
@@ -339,7 +339,7 @@ export default function HomePage() {
               </div>
               <Link
                 href="/archives/2026"
-                className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-bold text-[#1D1D1B] hover:bg-slate-100 transition-colors"
+                className="gdg-btn-soft inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
               >
                 Explorer l&apos;archive 2026
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -375,7 +375,7 @@ export default function HomePage() {
           </div>
           <Link
             href="/agenda"
-            className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-xs font-bold text-[var(--title)] hover:border-[#4285F4] hover:text-[#4285F4] transition-colors"
+            className="gdg-btn-soft inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold"
           >
             <Calendar className="h-3.5 w-3.5 text-[#4285F4]" />
             Voir l&apos;agenda complet
@@ -490,7 +490,7 @@ export default function HomePage() {
             </div>
             <Link
               href="/benevoles"
-              className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/20 transition-colors"
+              className="gdg-btn-ondark inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-bold text-white"
             >
               <Users className="h-3.5 w-3.5" />
               Voir toute l&apos;équipe

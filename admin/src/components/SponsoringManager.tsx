@@ -239,7 +239,7 @@ export function SponsoringManager({ value, onSave }: SponsoringManagerProps) {
             <button
               type="button"
               onClick={addTier}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs font-bold text-[#161519] hover:border-[#4285F4]"
+              className="adm-btn-soft inline-flex items-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs font-bold text-[#161519]"
             >
               <Plus className="h-3.5 w-3.5 text-[#4285F4]" />
               Ajouter un pack
@@ -332,7 +332,7 @@ export function SponsoringManager({ value, onSave }: SponsoringManagerProps) {
                     onClick={() => updateTier(t.id, { highlighted: !t.highlighted })}
                     className={
                       "inline-flex w-full items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold " +
-                      (t.highlighted ? "bg-[#FEF7E0] text-[#B06000]" : "border border-[#DFE4ED] bg-white text-[#5F6368]")
+                      (t.highlighted ? "bg-[#FEF7E0] text-[#B06000]" : "adm-btn-soft border border-[#DFE4ED] bg-white text-[#5F6368]")
                     }
                   >
                     <Star className={"h-3 w-3 " + (t.highlighted ? "fill-[#F9AB00] text-[#F9AB00]" : "")} />

@@ -153,7 +153,7 @@ export function NewsletterChat({
               "inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors " +
               (showSubscribers
                 ? "border-[#4285F4] bg-[#E8F0FE] text-[#1A56DB]"
-                : "border-[#DFE4ED] bg-white text-[#161519] hover:border-[#4285F4]")
+                : "adm-btn-soft border-[#DFE4ED] bg-white text-[#161519]")
             }
           >
             <Users className="h-3.5 w-3.5" />
@@ -163,7 +163,7 @@ export function NewsletterChat({
           <button
             type="button"
             onClick={() => setShowConfig((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-white px-3.5 py-2 text-xs font-bold text-[#161519] hover:border-[#4285F4]"
+            className="adm-btn-soft inline-flex items-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-white px-3.5 py-2 text-xs font-bold text-[#161519] "
           >
             <Settings className="h-3.5 w-3.5 text-[#5F6368]" />
             MailerLite API
@@ -264,7 +264,7 @@ export function NewsletterChat({
             <button
               type="button"
               onClick={exportCsv}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-white px-3 py-1.5 text-xs font-bold text-[#161519] hover:border-[#4285F4]"
+              className="adm-btn-soft inline-flex items-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-white px-3 py-1.5 text-xs font-bold text-[#161519] "
             >
               <Download className="h-3.5 w-3.5 text-[#4285F4]" />
               Exporter CSV
@@ -357,7 +357,7 @@ export function NewsletterChat({
               placeholder="Objet de la newsletter (ex. Rappel Build with AI Lomé 2027)..."
               className="flex-1 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#161519] outline-none focus:border-[#4285F4] focus:bg-white"
             />
-            <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3.5 py-2 text-xs font-bold text-[#161519] hover:border-[#4285F4]">
+            <label className="adm-btn-soft inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3.5 py-2 text-xs font-bold text-[#161519] ">
               <ImageIcon className="h-3.5 w-3.5 text-[#F9AB00]" />
               {posterUrl ? "Affiche jointe" : "Joindre affiche"}
               <input

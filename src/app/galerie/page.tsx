@@ -59,19 +59,8 @@ export default function GaleriePage() {
                 type="button"
                 onClick={() => setFilter(cat)}
                 className={
-                  "rounded-full px-4 py-2 text-xs font-bold transition-colors border " +
-                  (filter === cat
-                    ? "bg-[#4285F4] text-white border-[#4285F4]"
-                    : "hover:border-[#4285F4]")
-                }
-                style={
-                  filter === cat
-                    ? undefined
-                    : {
-                        backgroundColor: "var(--surface)",
-                        borderColor: "var(--border)",
-                        color: "var(--ink)",
-                      }
+                  "gdg-filter rounded-full px-4 py-2 text-xs font-bold border " +
+                  (filter === cat ? "is-active" : "")
                 }
               >
                 {cat}

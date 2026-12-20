@@ -69,12 +69,7 @@ export default function BoutiquePage() {
                 key={st}
                 type="button"
                 onClick={() => setStatusFilter(st)}
-                className="rounded-full px-3.5 py-1.5 text-xs font-semibold border transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: active ? "#4285F4" : "var(--surface)",
-                  borderColor: active ? "#4285F4" : "var(--border)",
-                  color: active ? "#FFFFFF" : "var(--ink)",
-                }}
+                className={`gdg-filter rounded-full px-3.5 py-1.5 text-xs font-semibold border ${active ? " is-active" : ""}`}
               >
                 {st}
               </button>
@@ -90,12 +85,7 @@ export default function BoutiquePage() {
                 key={c}
                 type="button"
                 onClick={() => setCatFilter(c)}
-                className="rounded-full px-3.5 py-1.5 text-xs font-semibold border transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: active ? "#111827" : "var(--surface)",
-                  borderColor: active ? "#111827" : "var(--border)",
-                  color: active ? "#FFFFFF" : "var(--ink)",
-                }}
+                className={`gdg-filter rounded-full px-3.5 py-1.5 text-xs font-semibold border ${active ? " is-active-ink" : ""}`}
               >
                 {c}
               </button>
@@ -179,12 +169,7 @@ export default function BoutiquePage() {
                                 [item.id]: sz,
                               }))
                             }
-                            className="rounded-lg border px-2.5 py-1 text-xs font-semibold cursor-pointer"
-                            style={{
-                              backgroundColor: active ? "#4285F4" : "var(--surface)",
-                              borderColor: active ? "#4285F4" : "var(--border)",
-                              color: active ? "#FFFFFF" : "var(--ink)",
-                            }}
+                            className={`gdg-filter rounded-lg border px-2.5 py-1 text-xs font-semibold ${active ? " is-active" : ""}`}
                           >
                             {sz}
                           </button>
@@ -225,11 +210,7 @@ export default function BoutiquePage() {
                         )}&body=${encodeURIComponent(orderMsg)}`}
                         aria-label={`Commander ${item.name} par email`}
                         title="Commander par email"
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-colors"
-                        style={{
-                          borderColor: "var(--border)",
-                          color: "var(--ink)",
-                        }}
+                        className="gdg-btn-soft flex h-10 w-10 shrink-0 items-center justify-center rounded-full border"
                       >
                         <Mail className="h-4 w-4" />
                       </a>
