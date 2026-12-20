@@ -982,7 +982,7 @@ export default function AdminDashboardPage() {
       contribution: volForm.contribution.trim() || "Membre actif de la communauté GDG Lomé.",
       photo:
         volForm.photo.trim() ||
-        "https://devfest-beta.vercel.app/images/devfest-2026-16.jpg",
+        "https://devfest-beta.vercel.app/images/devfest-2026/devfest-2026-16.jpg",
     };
     const nextVols = editingVolId
       ? data.volunteers.map((v) => (v.id === editingVolId ? item : v))
