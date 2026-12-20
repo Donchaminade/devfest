@@ -321,3 +321,19 @@ CREATE TABLE IF NOT EXISTS lost_found_items (
   INDEX idx_lf_type (type),
   INDEX idx_lf_event (event_slug)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 13. Codes promo Boutique Goodies (limite d'utilisations + date de fin)
+CREATE TABLE IF NOT EXISTS promo_codes (
+  id VARCHAR(64) PRIMARY KEY,
+  code VARCHAR(64) NOT NULL UNIQUE,
+  description VARCHAR(255) NULL,
+  discount_type ENUM('percent', 'fixed') NOT NULL DEFAULT 'percent',
+  discount_value INT NOT NULL,
+  max_uses INT NULL,
+  used_count INT NOT NULL DEFAULT 0,
+  expires_at DATETIME NULL,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_promo_code_active (active, expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -257,3 +257,19 @@ export interface LostFoundItem {
   createdAt: string;
   updatedAt?: string;
 }
+
+export interface PromoCodeValidationData {
+  valid: boolean;
+  redeemed?: boolean;
+  id: string;
+  code: string;
+  description: string;
+  discountType: "percent" | "fixed";
+  discountValue: number;
+  discountFcfa: number;
+  finalFcfa: number;
+  maxUses: number | null;
+  usedCount: number;
+  remainingUses: number | null;
+  expiresAt: string | null;
+}
