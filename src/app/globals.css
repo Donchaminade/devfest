@@ -667,19 +667,25 @@ html.dark .gdg-btn-outline:focus-visible {
 
 /* Variantes d'accent (packs sponsoring) */
 .gdg-btn-outline[data-accent="red"]:hover,
-.gdg-btn-outline[data-accent="red"]:focus-visible {
+.gdg-btn-outline[data-accent="red"]:focus-visible,
+html.dark .gdg-btn-outline[data-accent="red"]:hover,
+html.dark .gdg-btn-outline[data-accent="red"]:focus-visible {
   background-color: #EA4335;
   border-color: #EA4335;
   color: #FFFFFF;
 }
 .gdg-btn-outline[data-accent="green"]:hover,
-.gdg-btn-outline[data-accent="green"]:focus-visible {
+.gdg-btn-outline[data-accent="green"]:focus-visible,
+html.dark .gdg-btn-outline[data-accent="green"]:hover,
+html.dark .gdg-btn-outline[data-accent="green"]:focus-visible {
   background-color: #34A853;
   border-color: #34A853;
   color: #FFFFFF;
 }
 .gdg-btn-outline[data-accent="yellow"]:hover,
-.gdg-btn-outline[data-accent="yellow"]:focus-visible {
+.gdg-btn-outline[data-accent="yellow"]:focus-visible,
+html.dark .gdg-btn-outline[data-accent="yellow"]:hover,
+html.dark .gdg-btn-outline[data-accent="yellow"]:focus-visible {
   background-color: #F9AB00;
   border-color: #F9AB00;
   color: #111827;

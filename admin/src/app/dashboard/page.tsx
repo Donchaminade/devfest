@@ -573,7 +573,7 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        <nav className="flex-1 min-h-0 overflow-hidden px-3 py-3 space-y-3">
+        <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-3">
           {NAV_GROUPS.map((grp) => (
             <div key={grp.title}>
               <p className="px-3 mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-white/40">

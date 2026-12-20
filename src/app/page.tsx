@@ -339,7 +339,7 @@ export default function HomePage() {
               </div>
               <Link
                 href="/archives/2026"
-                className="gdg-btn-soft inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+                className="gdg-btn-ondark inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-bold text-[#1D1D1B]"
               >
                 Explorer l&apos;archive 2026
                 <ArrowRight className="h-3.5 w-3.5" />
