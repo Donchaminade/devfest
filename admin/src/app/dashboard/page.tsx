@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Archive,
@@ -212,6 +212,21 @@ export default function AdminDashboardPage() {
   const router = useRouter();
   const [tab, setTab] = useState<SectionTab>("overview");
   const [mobileMenu, setMobileMenu] = useState(false);
+  const desktopNavRef = useRef<HTMLElement | null>(null);
+  const mobileNavRef = useRef<HTMLElement | null>(null);
+
+  // On short screens the nav scrolls internally: keep the active item in view.
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => {
+      [desktopNavRef.current, mobileNavRef.current].forEach((nav) => {
+        const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+        if (nav && active && nav.scrollHeight > nav.clientHeight) {
+          active.scrollIntoView({ block: "nearest" });
+        }
+      });
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [tab, mobileMenu]);
   const [data, setData] = useState<AdminDataBundle>(INITIAL_ADMIN_DATA);
   const [toast, setToast] = useState("");
 
@@ -1188,26 +1203,30 @@ export default function AdminDashboardPage() {
     <div className="min-h-screen flex bg-[#F5F7FD] text-[#161519]">
       {/* Dark Sidebar (#111318) strictly in GDG palette */}
       {/* Dark Sidebar (#111318) strictly in GDG palette */}
-      <aside className="hidden lg:flex fixed inset-y-0 left-0 z-30 h-screen max-h-screen overflow-hidden w-[268px] shrink-0 flex-col bg-[#111318] text-white border-r border-white/10">
-        <div className="flex shrink-0 items-center gap-3.5 px-5 py-5 border-b border-white/10">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] border border-white/10">
-            <img src="/images/logos/gdg-mark.png" alt="Logo GDG Lomé" className="h-6 w-auto object-contain" />
+      <aside className="hidden lg:flex fixed inset-y-0 left-0 z-30 h-dvh max-h-dvh overflow-hidden w-[268px] shrink-0 flex-col bg-[#111318] text-white border-r border-white/10">
+        <div className="flex shrink-0 items-center gap-3 px-4 py-3.5 border-b border-white/10">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] border border-white/10">
+            <img src="/images/logos/gdg-mark.png" alt="Logo GDG Lomé" className="h-5 w-auto object-contain" />
           </div>
           <div className="min-w-0">
-            <p className="text-[17px] font-semibold leading-tight tracking-tight text-white">GDG Lomé</p>
-            <p className="text-[11px] font-medium text-slate-400 tracking-[0.14em] uppercase mt-1">
+            <p className="text-[15px] font-semibold leading-tight tracking-tight text-white">GDG Lomé</p>
+            <p className="text-[10px] font-medium text-slate-400 tracking-[0.14em] uppercase mt-0.5">
               Console Admin
             </p>
           </div>
         </div>
 
-        <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <nav
+          ref={desktopNavRef}
+          aria-label="Navigation principale"
+          className="flex-1 min-h-0 overflow-y-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           {visibleNavGroups.map((grp, gi) => (
-            <div key={grp.title} className={gi > 0 ? "mt-1.5 border-t border-white/[0.06]" : ""}>
-              <p className={(gi > 0 ? "pt-3 " : "pt-1 ") + "pb-1.5 px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400/90"}>
+            <div key={grp.title}>
+              <p className={(gi > 0 ? "mt-2.5 " : "mt-0 ") + "mb-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400/90"}>
                 {grp.title}
               </p>
-              <ul className="space-y-1">
+              <ul className="space-y-0.5">
                 {grp.items.map((item) => {
                   const Icon = item.icon;
                   const active = tab === item.id;
@@ -1218,18 +1237,18 @@ export default function AdminDashboardPage() {
                         onClick={() => setTab(item.id)}
                         aria-current={active ? "page" : undefined}
                         className={
-                          "flex w-full items-center justify-between rounded-xl px-3.5 py-2 text-[14px] font-medium leading-5 transition-colors " +
+                          "flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[13px] font-medium leading-5 transition-colors " +
                           (active
                             ? "bg-[#4285F4] text-white"
                             : "text-slate-200 hover:bg-white/[0.06] hover:text-white")
                         }
                       >
-                        <span className="flex items-center gap-3 truncate">
-                          <Icon className={"h-[18px] w-[18px] shrink-0 " + (active ? "text-white" : "text-slate-400")} />
+                        <span className="flex items-center gap-2.5 truncate">
+                          <Icon className={"h-4 w-4 shrink-0 " + (active ? "text-white" : "text-slate-400")} />
                           <span className="truncate">{item.label}</span>
                         </span>
                         {item.badge && pendingAppsCount > 0 && (
-                          <span className="rounded-full bg-[#EA4335] px-2 py-0.5 text-[11px] font-semibold text-white">
+                          <span className="rounded-full bg-[#EA4335] px-1.5 text-[10.5px] font-semibold leading-[18px] text-white">
                             {pendingAppsCount}
                           </span>
                         )}
@@ -1242,14 +1261,14 @@ export default function AdminDashboardPage() {
           ))}
         </nav>
 
-        <div className="shrink-0 border-t border-white/10 px-4 py-3.5 space-y-2">
-          <div className="flex items-center gap-3 px-1">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#4285F4]/20 text-[12px] font-semibold text-[#8AB4F8] border border-[#4285F4]/30">
+        <div className="shrink-0 space-y-1 border-t border-white/10 px-3 py-2.5">
+          <div className="flex items-center gap-2.5 px-1">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4285F4]/20 text-[11px] font-semibold text-[#8AB4F8] border border-[#4285F4]/30">
               {getUserInitials(currentUser.name)}
             </div>
-            <div className="min-w-0">
-              <p className="text-[13.5px] font-medium text-white truncate">{currentUser.name}</p>
-              <p className="text-xs text-slate-400 truncate">
+            <div className="min-w-0 flex-1">
+              <p className="text-[12.5px] font-medium leading-tight text-white truncate">{currentUser.name}</p>
+              <p className="text-[11px] leading-tight text-slate-400 truncate mt-0.5">
                 {ADMIN_ROLE_META[currentUser.role].label}
               </p>
             </div>
@@ -1257,9 +1276,9 @@ export default function AdminDashboardPage() {
           <button
             type="button"
             onClick={handleLogout}
-            className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white"
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-medium leading-5 text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white"
           >
-            <LogOut className="h-[18px] w-[18px] text-slate-400" />
+            <LogOut className="h-4 w-4 text-slate-400" />
             Déconnexion
           </button>
         </div>
@@ -1268,45 +1287,82 @@ export default function AdminDashboardPage() {
       {/* Mobile Sidebar Drawer */}
       {mobileMenu && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="w-[300px] max-w-[85vw] bg-[#111318] text-white flex flex-col">
-            <div className="flex h-16 items-center justify-between px-4 border-b border-white/10">
-              <span className="flex items-center gap-2">
+          <div className="flex h-dvh w-[300px] max-w-[85vw] flex-col bg-[#111318] text-white">
+            <div className="flex h-14 shrink-0 items-center justify-between px-4 border-b border-white/10">
+              <span className="flex items-center gap-2.5">
                 <img src="/images/logos/gdg-mark.png" alt="Logo GDG Lomé" className="h-5 w-auto object-contain" />
-                <span className="text-sm font-bold">GDG Lomé · Admin</span>
+                <span className="text-sm font-semibold">GDG Lomé · Admin</span>
               </span>
-              <button type="button" onClick={() => setMobileMenu(false)} className="p-1 text-white/70">
+              <button type="button" onClick={() => setMobileMenu(false)} className="p-1 text-white/70" aria-label="Fermer le menu">
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {visibleNavGroups.map((grp) => (
+            <nav
+              ref={mobileNavRef}
+              aria-label="Navigation principale"
+              className="flex-1 min-h-0 overflow-y-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {visibleNavGroups.map((grp, gi) => (
                 <div key={grp.title}>
-                  <p className="pt-4 pb-1.5 px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400/90">
+                  <p className={(gi > 0 ? "mt-3 " : "mt-0.5 ") + "mb-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400/90"}>
                     {grp.title}
                   </p>
-                  {grp.items.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setTab(item.id);
-                          setMobileMenu(false);
-                        }}
-                        className={
-                          "flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium " +
-                          (tab === item.id ? "bg-[#4285F4] text-white" : "text-slate-200")
-                        }
-                      >
-                        <Icon className="h-[18px] w-[18px] shrink-0" />
-                        {item.label}
-                      </button>
-                    );
-                  })}
+                  <ul className="space-y-0.5">
+                    {grp.items.map((item) => {
+                      const Icon = item.icon;
+                      const active = tab === item.id;
+                      return (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTab(item.id);
+                              setMobileMenu(false);
+                            }}
+                            aria-current={active ? "page" : undefined}
+                            className={
+                              "flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13.5px] font-medium leading-5 " +
+                              (active ? "bg-[#4285F4] text-white" : "text-slate-200")
+                            }
+                          >
+                            <span className="flex items-center gap-2.5 truncate">
+                              <Icon className={"h-4 w-4 shrink-0 " + (active ? "text-white" : "text-slate-400")} />
+                              <span className="truncate">{item.label}</span>
+                            </span>
+                            {item.badge && pendingAppsCount > 0 && (
+                              <span className="rounded-full bg-[#EA4335] px-1.5 text-[10.5px] font-semibold leading-[18px] text-white">
+                                {pendingAppsCount}
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
               ))}
             </nav>
+            <div className="shrink-0 border-t border-white/10 px-3 py-2.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4285F4]/20 text-[11px] font-semibold text-[#8AB4F8] border border-[#4285F4]/30">
+                  {getUserInitials(currentUser.name)}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12.5px] font-medium leading-tight text-white truncate">{currentUser.name}</p>
+                  <p className="text-[11px] leading-tight text-slate-400 truncate mt-0.5">
+                    {ADMIN_ROLE_META[currentUser.role].label}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white"
+                >
+                  <LogOut className="h-4 w-4 text-slate-400" />
+                  Déconnexion
+                </button>
+              </div>
+            </div>
           </div>
           <button
             type="button"
