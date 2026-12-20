@@ -79,3 +79,13 @@ ON DUPLICATE KEY UPDATE
   is_global = VALUES(is_global),
   active = VALUES(active),
   display_order = VALUES(display_order);
+
+-- Appels par defaut GDG Lome (partenariat, benevoles, speakers, medias, community-partners)
+-- Idempotent : INSERT IGNORE n'ecrase jamais une configuration deja modifiee depuis l'Admin.
+INSERT IGNORE INTO call_configs (type, title, subtitle, description, active, starts_at, ends_at, closed_notice, accent_color) VALUES
+('partenariat', 'Devenir Partenaire / Sponsor', 'Associez votre marque à la plus grande communauté tech du Togo', 'Soutenez nos conférences, ateliers et hackathons 2027 : visibilité marque, stands dédiés, recrutement de talents et accès VIP.', 1, '2026-12-01T08:00', '2027-11-30T23:59', 'La campagne de sponsoring pour la saison en cours est clôturée.', '#4285F4'),
+('benevoles', 'Call for Bénévoles', 'Rejoignez les cellules opérationnelles de GDG Lomé', 'Accueil, Logistique, Communication & Design, Technique & Web, Photo & Vidéo ou Partenariats : contribuez concrètement aux événements.', 1, '2026-12-01T08:00', '2027-10-31T23:59', 'Le recrutement des bénévoles pour cette session est actuellement fermé.', '#34A853'),
+('speakers', 'Call for Speakers', 'Proposez un talk, un atelier pratique ou un retour d''expérience', 'IA & Gemini, Cloud, Android, Flutter, Web, Sécurité ou Produit : partagez votre expertise devant les développeurs de Lomé.', 1, '2026-12-01T08:00', '2027-09-30T23:59', 'L''appel à conférenciers est actuellement fermé. Revenez bientôt !', '#F9AB00'),
+('medias', 'Call for Médias', 'Couvrez nos événements tech, podcasts, presse et réseaux sociaux', 'Accréditations presse, accès coulisses, interviews des speakers et kits médias officiels pour les créateurs et rédactions.', 1, '2026-12-01T08:00', '2027-11-15T23:59', 'Les accréditations médias ne sont pas ouvertes pour le moment.', '#EA4335'),
+('community-partners', 'Call for Community Partners', 'Clubs tech, associations étudiantes et communautés partenaires', 'Co-organisons des sessions, relayons les opportunités et renforçons l''écosystème numérique togolais ensemble.', 1, '2026-12-01T08:00', '2027-11-15T23:59', 'Les demandes de partenariat communautaire sont temporairement fermées.', '#4285F4');
+

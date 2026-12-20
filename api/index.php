@@ -64,16 +64,127 @@ function mapVolunteerRow(array $row): array {
     ];
 }
 
-function mapEventRow(array $row): array {
-    $row['featured'] = (bool)($row['featured'] ?? false);
-    $row['registrationActive'] = (bool)($row['registration_active'] ?? false);
-    foreach (['themes_json' => 'themes', 'program_json' => 'program'] as $from => $to) {
-        if (array_key_exists($from, $row)) {
-            $decoded = json_decode((string)$row[$from], true);
-            $row[$to] = is_array($decoded) ? $decoded : [];
+function decodeJsonArray($value): array {
+    if (is_array($value)) return array_values($value);
+    if ($value === null || $value === '') return [];
+    $decoded = json_decode((string)$value, true);
+    return is_array($decoded) ? array_values($decoded) : [];
+}
+
+function mapEventRow(array $row, array $speakers = []): array {
+    $pick = function (array $keys, $default = null) use ($row) {
+        foreach ($keys as $k) {
+            if (array_key_exists($k, $row) && $row[$k] !== null) return $row[$k];
         }
+        return $default;
+    };
+    $toBool = fn($v) => is_bool($v) ? $v : (is_numeric($v) ? ((int)$v !== 0) : in_array(strtolower((string)$v), ['true', 'yes', 'on'], true));
+
+    $capacity = $pick(['capacity']);
+    $registrationMode = (string)$pick(['registrationMode', 'registration_mode'], '');
+    $status = (string)$pick(['status'], 'upcoming');
+
+    $mappedSpeakers = [];
+    foreach ($speakers as $sp) {
+        if (!is_array($sp)) continue;
+        $mappedSpeakers[] = [
+            'id' => (string)($sp['id'] ?? ''),
+            'eventId' => (string)($sp['eventId'] ?? $sp['event_id'] ?? ($row['id'] ?? '')),
+            'name' => (string)($sp['name'] ?? ''),
+            'role' => (string)($sp['role'] ?? ''),
+            'company' => (string)($sp['company'] ?? ''),
+            'topic' => (string)($sp['topic'] ?? ''),
+            'timeSlot' => (string)($sp['timeSlot'] ?? $sp['time_slot'] ?? ''),
+            'bio' => (string)($sp['bio'] ?? ''),
+            'photo' => (string)($sp['photo'] ?? ''),
+        ];
     }
-    return $row;
+
+    $out = [
+        'id' => (string)$pick(['id'], ''),
+        'slug' => (string)$pick(['slug'], ''),
+        'title' => (string)$pick(['title'], ''),
+        'subtitle' => (string)$pick(['subtitle'], ''),
+        'category' => (string)$pick(['category'], 'Meetup'),
+        'date' => substr((string)$pick(['date', 'event_date'], ''), 0, 10),
+        'endDate' => $pick(['endDate', 'end_date']) !== null ? substr((string)$pick(['endDate', 'end_date']), 0, 10) : null,
+        'startTime' => substr((string)$pick(['startTime', 'start_time'], '09:00'), 0, 5),
+        'endTime' => substr((string)$pick(['endTime', 'end_time'], '16:00'), 0, 5),
+        'venue' => (string)$pick(['venue'], ''),
+        'address' => (string)$pick(['address'], ''),
+        'format' => (string)$pick(['format'], 'Présentiel'),
+        'description' => (string)$pick(['description'], ''),
+        'themes' => array_map('strval', decodeJsonArray($pick(['themes', 'themes_json'], []))),
+        'capacity' => $capacity !== null && $capacity !== '' ? (int)$capacity : null,
+        'registered' => (int)$pick(['registered', 'registeredCount', 'registered_count'], 0),
+        'image' => (string)$pick(['image', 'coverImage', 'cover_image'], ''),
+        'featured' => $toBool($pick(['featured'], 0)),
+        'status' => $status === 'past' ? 'past' : 'upcoming',
+        'registrationUrl' => (string)$pick(['registrationUrl', 'registration_url'], ''),
+        'registrationLabel' => (string)$pick(['registrationLabel', 'registration_label'], ''),
+        'registrationActive' => $toBool($pick(['registrationActive', 'registration_active'], 1)),
+        'whatsappMessage' => (string)$pick(['whatsappMessage', 'whatsapp_message'], ''),
+        'priceLabel' => (string)$pick(['priceLabel', 'price_label'], ''),
+        'program' => decodeJsonArray($pick(['program', 'program_json'], [])),
+        'speakers' => $mappedSpeakers,
+    ];
+    if ($registrationMode !== '') $out['registrationMode'] = $registrationMode;
+    $out['registeredCount'] = $out['registered'];
+    $out['coverImage'] = $out['image'];
+    $out['highlights'] = $out['themes'];
+    $out['agenda'] = $out['program'];
+    if ($out['endDate'] === null) unset($out['endDate']);
+    return $out;
+}
+
+function loadEventSpeakersByEvent(PDO $pdo): array {
+    $byEvent = [];
+    try {
+        foreach ($pdo->query('SELECT * FROM event_speakers ORDER BY created_at ASC')->fetchAll() as $sp) {
+            $byEvent[(string)($sp['event_id'] ?? '')][] = $sp;
+        }
+    } catch (Throwable $e) {
+        // Table absente : les evenements sont renvoyes sans speakers.
+    }
+    return $byEvent;
+}
+
+function mapGoodieRow(array $r): array {
+    return [
+        'id' => (string)($r['id'] ?? ''),
+        'name' => (string)($r['name'] ?? ''),
+        'category' => (string)($r['category'] ?? 'Textile'),
+        'description' => (string)($r['description'] ?? ''),
+        'price' => isset($r['price']) && $r['price'] !== null ? (int)$r['price'] : null,
+        'priceLabel' => (string)($r['price_label'] ?? $r['priceLabel'] ?? ''),
+        'promoPrice' => isset($r['promo_price_fcfa']) && $r['promo_price_fcfa'] !== null ? (int)$r['promo_price_fcfa'] : null,
+        'promoPriceLabel' => (string)($r['promo_price_label'] ?? ''),
+        'onPromo' => !empty($r['on_promo']),
+        'status' => (string)($r['status'] ?? 'Disponible'),
+        'sizes' => array_map('strval', decodeJsonArray($r['sizes_json'] ?? ($r['sizes'] ?? []))),
+        'image' => (string)($r['image'] ?? ''),
+        'edition' => (string)($r['edition'] ?? ''),
+    ];
+}
+
+function mapArchiveRow(array $r): array {
+    return [
+        'year' => (int)($r['year'] ?? 0),
+        'title' => (string)($r['title'] ?? ''),
+        'theme' => (string)($r['theme'] ?? ''),
+        'dates' => (string)($r['dates'] ?? ''),
+        'venues' => array_map('strval', decodeJsonArray($r['venues_json'] ?? ($r['venues'] ?? []))),
+        'summary' => (string)($r['summary'] ?? ''),
+        'attendees' => (string)($r['attendees'] ?? ''),
+        'sessionsCount' => (int)($r['sessions_count'] ?? $r['sessionsCount'] ?? 0),
+        'speakersCount' => (int)($r['speakers_count'] ?? $r['speakersCount'] ?? 0),
+        'coverImage' => (string)($r['cover_image'] ?? $r['coverImage'] ?? ''),
+        'highlights' => array_map('strval', decodeJsonArray($r['highlights_json'] ?? ($r['highlights'] ?? []))),
+        'days' => decodeJsonArray($r['days_json'] ?? ($r['days'] ?? [])),
+        'speakers' => decodeJsonArray($r['speakers_json'] ?? ($r['speakers'] ?? [])),
+        'gallery' => decodeJsonArray($r['gallery_json'] ?? ($r['gallery'] ?? [])),
+        'sponsors' => decodeJsonArray($r['sponsors_json'] ?? ($r['sponsors'] ?? [])),
+    ];
 }
 
 function volunteerListsFromBody(array $b): array {
@@ -411,7 +522,11 @@ try {
             $sql = 'SELECT * FROM events' . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY event_date ASC';
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
-            $rows = array_map('mapEventRow', $stmt->fetchAll());
+            $speakersByEvent = loadEventSpeakersByEvent($pdo);
+            $rows = array_map(
+                fn(array $r) => mapEventRow($r, $speakersByEvent[(string)($r['id'] ?? '')] ?? []),
+                $stmt->fetchAll()
+            );
             jsonSuccess($rows);
         }
         if ($method === 'POST') {
@@ -448,7 +563,8 @@ try {
             $stmt->execute([$key, $key]);
             $row = $stmt->fetch();
             if (!$row) jsonError('Événement introuvable.', 404);
-            jsonSuccess(mapEventRow($row));
+            $speakersByEvent = loadEventSpeakersByEvent($pdo);
+            jsonSuccess(mapEventRow($row, $speakersByEvent[(string)($row['id'] ?? '')] ?? []));
         }
         if ($method === 'PUT') {
             requireAdmin();
