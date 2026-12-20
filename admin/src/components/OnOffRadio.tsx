@@ -25,12 +25,12 @@ export function OnOffRadio({
   ariaLabel,
 }: OnOffRadioProps) {
   const base =
-    "inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors select-none focus-within:ring-2 focus-within:ring-offset-1";
+    "inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors select-none focus-within:ring-2 focus-within:ring-offset-1";
   return (
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className="inline-flex max-w-full flex-nowrap items-center gap-1 rounded-full border border-[#DFE4ED] bg-[#F8FAFC] p-1"
+      className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl sm:rounded-full border border-[#DFE4ED] bg-[#F8FAFC] p-1"
     >
       <label
         className={
@@ -49,7 +49,7 @@ export function OnOffRadio({
           onChange={() => {
             if (!value) onChange(true);
           }}
-          className="h-3.5 w-3.5 cursor-pointer accent-[#34A853]"
+          className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-[#34A853]"
         />
         {onLabel}
       </label>
@@ -70,7 +70,7 @@ export function OnOffRadio({
           onChange={() => {
             if (value) onChange(false);
           }}
-          className="h-3.5 w-3.5 cursor-pointer accent-[#EA4335]"
+          className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-[#EA4335]"
         />
         {offLabel}
       </label>

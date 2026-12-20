@@ -217,8 +217,8 @@ export function CallGuidelines({ callType }: { callType: CallType }) {
           return (
             <article
               key={card.title}
-              className="flex flex-col rounded-2xl border bg-white p-5 md:p-6"
-              style={{ borderColor: "var(--border)" }}
+              className="flex flex-col rounded-2xl border p-5 md:p-6"
+              style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
             >
               <div className="flex items-center justify-between gap-3">
                 <span

@@ -1103,7 +1103,7 @@ export default function AdminDashboardPage() {
                         );
                         persist({ ...data, settings: { ...data.settings, homeCtas: next } });
                       }}
-                      className="md:col-span-5 rounded-lg border border-[#DFE4ED] bg-white px-3 py-2 text-xs"
+                      className="rounded-lg border border-[#DFE4ED] bg-white px-3 py-2 text-xs"
                     />
                     </div>
                   </div>
