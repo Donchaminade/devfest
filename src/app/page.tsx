@@ -28,6 +28,9 @@ import {
 import { EditionsCylinder } from "@/components/apf/EditionsCylinder";
 import { MazeGallery } from "@/components/apf/MazeGallery";
 import type { HomeCtaButton } from "@/lib/types";
+import { getUpcomingEvents } from "@/lib/upcoming-event";
+import { useNow } from "@/lib/use-now";
+import { FeaturedUpcomingEvent } from "@/components/FeaturedUpcomingEvent";
 
 const DEVFEST_2027_TARGET = new Date("2027-11-27T08:30:00Z").getTime();
 
@@ -173,13 +176,15 @@ export default function HomePage() {
   const bannerPrimary = findCta("banner_primary");
   const bannerSecondary = findCta("banner_secondary");
 
-  const upcomingEvents = useMemo(() => {
-    const up = events
-      .filter((e) => e.status === "upcoming")
-      .sort((a, b) => a.date.localeCompare(b.date));
-    const featured = up.filter((e) => e.featured);
-    return (featured.length > 0 ? featured : up).slice(0, 3);
-  }, [events]);
+  // Horloge client : recalculée périodiquement pour basculer automatiquement
+  // vers l'événement suivant dès que le prochain événement se termine.
+  const nowTick = useNow(30_000);
+  const upcomingSorted = useMemo(
+    () => getUpcomingEvents(events, nowTick ?? Date.now()),
+    [events, nowTick]
+  );
+  const nextEvent = upcomingSorted[0] ?? null;
+  const upcomingEvents = useMemo(() => upcomingSorted.slice(1, 4), [upcomingSorted]);
 
   const featuredLeads = useMemo(() => volunteers.slice(0, 5), [volunteers]);
 
@@ -442,7 +447,18 @@ export default function HomePage() {
           </Link>
         </div>
 
-        <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
+        {nextEvent && nowTick !== null && (
+          <div className="mt-8">
+            <FeaturedUpcomingEvent
+              event={nextEvent}
+              now={nowTick}
+              label="À la une · Prochain rendez-vous"
+            />
+          </div>
+        )}
+
+        {upcomingEvents.length > 0 && (
+        <div className={(nextEvent ? "mt-6" : "mt-8") + " grid grid-cols-1 gap-6 md:grid-cols-3"}>
           {upcomingEvents.map((ev) => {
             const st = categoryColor(ev.category);
             const dm = formatShortDateParts(ev.date);
@@ -500,6 +516,7 @@ export default function HomePage() {
             );
           })}
         </div>
+        )}
       </section>
 
       {/* 5. APF 3-PILLAR SECTION */}

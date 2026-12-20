@@ -23,6 +23,9 @@ import {
   parseDateLocal,
 } from "@/lib/format";
 import type { EventItem } from "@/lib/types";
+import { getNextUpcomingEvent, getUpcomingEvents } from "@/lib/upcoming-event";
+import { useNow } from "@/lib/use-now";
+import { FeaturedUpcomingEvent } from "@/components/FeaturedUpcomingEvent";
 
 type TabMode = "liste" | "mois" | "passes";
 
@@ -53,12 +56,16 @@ export default function AgendaPage() {
   const [calYear, setCalYear] = useState(2027);
   const [calMonth, setCalMonth] = useState(0); // 0 = Jan
 
+  // Sélection dynamique : les événements terminés disparaissent et le suivant
+  // devient automatiquement « À la une ».
+  const nowTick = useNow(30_000);
   const upcomingEvents = useMemo(
-    () =>
-      events
-        .filter((e) => e.status === "upcoming")
-        .sort((a, b) => a.date.localeCompare(b.date)),
-    [events]
+    () => getUpcomingEvents(events, nowTick ?? Date.now()),
+    [events, nowTick]
+  );
+  const nextEvent = useMemo(
+    () => getNextUpcomingEvent(events, nowTick ?? Date.now()),
+    [events, nowTick]
   );
 
   const pastEvents = useMemo(
@@ -208,6 +215,11 @@ export default function AgendaPage() {
         }
       />
       <div className="apf-container py-10">
+      {nextEvent && nowTick !== null && tab !== "passes" && (
+        <section className="mb-2" aria-label="Prochain événement à la une">
+          <FeaturedUpcomingEvent event={nextEvent} now={nowTick} label="À la une · Prochain événement" />
+        </section>
+      )}
 
       {/* TAB 1: LISTE */}
       {tab === "liste" && (

@@ -892,3 +892,20 @@ html:not(.dark) #hero .hero-title-photo {
 #hero .hero-title-photo {
   padding-bottom: 0.26em;
 }
+
+
+/* Pop-up « Prochain événement » : entrée douce (fondu + léger zoom) */
+@keyframes event-popup-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes event-popup-rise {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-event-popup-backdrop { animation: event-popup-fade 0.22s ease-out both; }
+.animate-event-popup-card { animation: event-popup-rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .animate-event-popup-backdrop,
+  .animate-event-popup-card { animation: event-popup-fade 0.15s ease-out both; }
+}
