@@ -17,6 +17,7 @@ import {
   DecisionTemplates,
 } from "@/lib/admin-store";
 import { DataTableShell } from "./DataTableShell";
+import { SponsoringManager, SponsoringValue } from "./SponsoringManager";
 
 interface CallsManagerProps {
   calls: AdminCallConfig[];
@@ -27,6 +28,8 @@ interface CallsManagerProps {
   onUpdateCall: (call: AdminCallConfig) => void;
   onUpdateTemplates: (tpl: DecisionTemplates) => void;
   onDecideApplication: (app: AdminCallApplication, decision: "accepted" | "rejected") => void;
+  sponsoring: SponsoringValue;
+  onUpdateSponsoring: (value: SponsoringValue) => void;
 }
 
 const CALL_LABELS: Record<AdminCallType, string> = {
@@ -48,6 +51,8 @@ export function CallsManager({
   onUpdateCall,
   onUpdateTemplates,
   onDecideApplication,
+  sponsoring,
+  onUpdateSponsoring,
 }: CallsManagerProps) {
   const [waDraft, setWaDraft] = useState(whatsappCommunityUrl);
   const [tplDraft, setTplDraft] = useState(decisionTemplates);
@@ -188,6 +193,9 @@ export function CallsManager({
           </div>
         </div>
       )}
+
+      {/* Dossier de Sponsoring & Grille Tarifaire */}
+      <SponsoringManager value={sponsoring} onSave={onUpdateSponsoring} />
 
       {/* 5 Call Config Cards */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

@@ -91,6 +91,80 @@ function volunteerListsFromBody(array $b): array {
 
 
 
+function ensureSponsoringColumns(PDO $pdo): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    $alters = [
+        ['site_settings', 'whatsapp_community_url', 'VARCHAR(500) NULL'],
+        ['site_settings', 'sponsor_deck_url', 'VARCHAR(500) NULL'],
+        ['site_settings', 'sponsor_deck_enabled', 'TINYINT(1) NOT NULL DEFAULT 1'],
+        ['site_settings', 'sponsor_tiers_json', 'JSON NULL'],
+    ];
+    foreach ($alters as $item) {
+        [$table, $column, $definition] = $item;
+        try {
+            $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+            $stmt->execute([$table, $column]);
+            if ((int)$stmt->fetchColumn() === 0) {
+                $pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN ' . $column . ' ' . $definition);
+            }
+        } catch (Throwable $e) {
+            // Colonne deja presente ou ALTER restreint par l hebergeur.
+        }
+    }
+}
+
+function defaultSponsorTiers(): array {
+    return [
+        ['id' => 'tier-bronze', 'name' => 'Bronze / Communauté', 'price' => '250 000 FCFA', 'subtitle' => 'Startups, écoles et partenaires de proximité', 'accent' => 'red', 'perks' => ['Logo sur le site officiel et les supports digitaux', 'Mention dans les publications réseaux sociaux', '2 pass participants', 'Flyers ou goodies dans le kit participant']],
+        ['id' => 'tier-silver', 'name' => 'Silver', 'price' => '500 000 FCFA', 'subtitle' => 'Visibilité renforcée pendant toute la saison', 'accent' => 'blue', 'perks' => ['Tout le pack Bronze / Communauté', "Logo sur les affiches et kakémonos de l'événement", "Stand partagé dans l'espace partenaires", '4 pass participants']],
+        ['id' => 'tier-gold', 'name' => 'Gold', 'price' => '1 000 000 FCFA', 'subtitle' => 'Présence forte sur scène et auprès des talents', 'badge' => 'Recommandé', 'accent' => 'yellow', 'highlighted' => true, 'perks' => ['Tout le pack Silver', "Stand dédié dans l'espace partenaires", 'Prise de parole courte en plénière (5 min)', 'Accès aux CV des participants (recrutement)', '8 pass participants dont 2 VIP']],
+        ['id' => 'tier-platinum', 'name' => 'Platinum · Partenaire Principal', 'price' => '2 000 000 FCFA', 'subtitle' => 'Association premium de votre marque à GDG Lomé', 'accent' => 'green', 'perks' => ['Tout le pack Gold', 'Logo principal « Partenaire Principal » sur tous les supports', 'Keynote ou atelier sponsorisé dans le programme', "Stand premium à l'entrée de l'événement", '15 pass participants dont 5 VIP']],
+    ];
+}
+
+function sanitizeSponsorTiers($value): array {
+    if (is_string($value)) $value = json_decode($value, true);
+    if (!is_array($value)) return [];
+    $accents = ['blue', 'green', 'yellow', 'red'];
+    $out = [];
+    $i = 0;
+    foreach ($value as $tier) {
+        if (!is_array($tier)) continue;
+        $i++;
+        $accent = (string)($tier['accent'] ?? 'blue');
+        $item = [
+            'id' => trim((string)($tier['id'] ?? '')) ?: ('tier-' . $i),
+            'name' => trim((string)($tier['name'] ?? '')),
+            'price' => trim((string)($tier['price'] ?? '')),
+            'subtitle' => trim((string)($tier['subtitle'] ?? '')),
+            'accent' => in_array($accent, $accents, true) ? $accent : 'blue',
+            'highlighted' => !empty($tier['highlighted']),
+            'perks' => decodeJsonList($tier['perks'] ?? []),
+        ];
+        $badge = trim((string)($tier['badge'] ?? ''));
+        if ($badge !== '') $item['badge'] = $badge;
+        if ($item['name'] === '') continue;
+        $out[] = $item;
+    }
+    return $out;
+}
+
+function sponsoringFromRow($row): array {
+    $tiers = is_array($row) && !empty($row['sponsor_tiers_json']) ? sanitizeSponsorTiers($row['sponsor_tiers_json']) : [];
+    if (!$tiers) $tiers = defaultSponsorTiers();
+    $url = is_array($row) ? trim((string)($row['sponsor_deck_url'] ?? '')) : '';
+    if ($url === '') $url = 'https://drive.google.com/file/d/1GDGLomeDossierSponsoring2027/view';
+    return [
+        'sponsorDeckUrl' => $url,
+        'sponsorDeckEnabled' => is_array($row) && array_key_exists('sponsor_deck_enabled', $row) && $row['sponsor_deck_enabled'] !== null ? (bool)$row['sponsor_deck_enabled'] : true,
+        'sponsorTiers' => $tiers,
+        'whatsappCommunityUrl' => is_array($row) ? (string)($row['whatsapp_community_url'] ?? '') : '',
+    ];
+}
+
+
 applyCorsAndSecurityHeaders();
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -171,14 +245,15 @@ try {
     // 3. Site Settings (Global Registration CTA toggle + URL + Label)
     if ($path === '/settings') {
         if ($method === 'GET') {
+            ensureSponsoringColumns($pdo);
             $row = $pdo->query('SELECT * FROM site_settings WHERE id = 1')->fetch();
             if (!$row) {
-                jsonSuccess([
+                jsonSuccess(array_merge([
                     'registrationUrl' => 'https://gdg.community.dev/gdg-lome/',
                     'registrationLabel' => "S'inscrire maintenant",
                     'registrationActive' => true,
                     'registrationClosedLabel' => 'Inscriptions bientôt ouvertes',
-                ]);
+                ], sponsoringFromRow(null)));
             }
             jsonSuccess([
                 'registrationUrl' => $row['registration_url'],
@@ -188,7 +263,7 @@ try {
                 'homeCtas' => !empty($row['home_ctas_json']) ? json_decode((string)$row['home_ctas_json'], true) : [],
                 'volunteerRoles' => decodeJsonList($row['volunteer_roles_json'] ?? null),
                 'volunteerCellules' => decodeJsonList($row['volunteer_cellules_json'] ?? null),
-            ]);
+            ] + sponsoringFromRow($row));
         }
         if ($method === 'PUT') {
             requireAdmin();
@@ -216,8 +291,49 @@ try {
                     array_key_exists('volunteerCellules', $b) ? json_encode(decodeJsonList($b['volunteerCellules'])) : null,
                 ]);
             }
+            if (array_key_exists('sponsorDeckUrl', $b) || array_key_exists('sponsorDeckEnabled', $b) || array_key_exists('sponsorTiers', $b) || array_key_exists('whatsappCommunityUrl', $b)) {
+                ensureSponsoringColumns($pdo);
+                $sp = $pdo->prepare('UPDATE site_settings SET sponsor_deck_url = COALESCE(?, sponsor_deck_url), sponsor_deck_enabled = COALESCE(?, sponsor_deck_enabled), sponsor_tiers_json = COALESCE(?, sponsor_tiers_json), whatsapp_community_url = COALESCE(?, whatsapp_community_url) WHERE id = 1');
+                $sp->execute([
+                    array_key_exists('sponsorDeckUrl', $b) ? trim((string)$b['sponsorDeckUrl']) : null,
+                    array_key_exists('sponsorDeckEnabled', $b) ? (!empty($b['sponsorDeckEnabled']) ? 1 : 0) : null,
+                    array_key_exists('sponsorTiers', $b) ? json_encode(sanitizeSponsorTiers($b['sponsorTiers']), JSON_UNESCAPED_UNICODE) : null,
+                    array_key_exists('whatsappCommunityUrl', $b) ? trim((string)$b['whatsappCommunityUrl']) : null,
+                ]);
+            }
             jsonSuccess(['updated' => true]);
         }
+    }
+
+    // 3b. Bootstrap public (reglages du site, dont dossier de sponsoring et grille des packs)
+    if ($method === 'GET' && $path === '/bootstrap') {
+        ensureSponsoringColumns($pdo);
+        $row = $pdo->query('SELECT * FROM site_settings WHERE id = 1')->fetch();
+        $settings = is_array($row) ? [
+            'registrationUrl' => $row['registration_url'],
+            'registrationLabel' => $row['registration_label'],
+            'registrationActive' => (bool)$row['registration_active'],
+            'registrationClosedLabel' => $row['registration_closed_label'],
+            'homeCtas' => !empty($row['home_ctas_json']) ? json_decode((string)$row['home_ctas_json'], true) : [],
+            'volunteerRoles' => decodeJsonList($row['volunteer_roles_json'] ?? null),
+            'volunteerCellules' => decodeJsonList($row['volunteer_cellules_json'] ?? null),
+        ] : [
+            'registrationUrl' => 'https://gdg.community.dev/gdg-lome/',
+            'registrationLabel' => "S'inscrire maintenant",
+            'registrationActive' => true,
+            'registrationClosedLabel' => 'Inscriptions bientôt ouvertes',
+        ];
+        $calls = [];
+        try {
+            $calls = $pdo->query('SELECT type, title, subtitle, description, active, starts_at AS startsAt, ends_at AS endsAt, closed_notice AS closedNotice, accent_color AS accentColor FROM call_configs')->fetchAll();
+            foreach ($calls as &$c) { $c['active'] = (bool)$c['active']; }
+            unset($c);
+        } catch (Throwable $e) {
+            $calls = [];
+        }
+        $settings = $settings + sponsoringFromRow(is_array($row) ? $row : null);
+        $settings['calls'] = $calls;
+        jsonSuccess(['settings' => $settings, 'calls' => $calls]);
     }
 
     // 4. Events CRUD

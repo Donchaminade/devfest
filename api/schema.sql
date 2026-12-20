@@ -26,6 +26,10 @@ CREATE TABLE IF NOT EXISTS site_settings (
   registration_closed_label VARCHAR(120) NOT NULL DEFAULT 'Inscriptions bientôt ouvertes',
   volunteer_roles_json JSON NULL,
   volunteer_cellules_json JSON NULL,
+  whatsapp_community_url VARCHAR(500) NULL,
+  sponsor_deck_url VARCHAR(500) NULL,
+  sponsor_deck_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  sponsor_tiers_json JSON NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -262,3 +266,8 @@ CREATE TABLE IF NOT EXISTS newsletter_broadcasts (
 -- ALTER TABLE events ADD COLUMN registration_mode ENUM('external','internal') NOT NULL DEFAULT 'external';
 -- ALTER TABLE volunteers ADD COLUMN event_ids_json JSON NULL;
 -- ALTER TABLE site_settings ADD COLUMN whatsapp_community_url VARCHAR(500) NULL;
+
+-- Dossier de sponsoring + grille des packs (page /partenariat)
+-- ALTER TABLE site_settings ADD COLUMN sponsor_deck_url VARCHAR(500) NULL;
+-- ALTER TABLE site_settings ADD COLUMN sponsor_deck_enabled TINYINT(1) NOT NULL DEFAULT 1;
+-- ALTER TABLE site_settings ADD COLUMN sponsor_tiers_json JSON NULL;

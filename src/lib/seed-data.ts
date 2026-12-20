@@ -5,6 +5,7 @@ import type {
   GoodieItem,
   SiteSettings,
   SpeakerItem,
+  SponsorTier,
   VolunteerItem,
 } from "./types";
 
@@ -128,8 +129,89 @@ export const SEED_SPEAKERS: SpeakerItem[] = [
   },
 ];
 
+// Packs indicatifs : montants et avantages a remplacer par le dossier officiel.
+export const DEFAULT_SPONSOR_TIERS: SponsorTier[] = [
+  {
+    id: "tier-bronze",
+    name: "Bronze / Communauté",
+    price: "250 000 FCFA",
+    subtitle: "Startups, écoles et partenaires de proximité",
+    accent: "red",
+    perks: [
+      "Logo sur le site officiel et les supports digitaux",
+      "Mention dans les publications réseaux sociaux",
+      "2 pass participants",
+      "Flyers ou goodies dans le kit participant",
+    ],
+  },
+  {
+    id: "tier-silver",
+    name: "Silver",
+    price: "500 000 FCFA",
+    subtitle: "Visibilité renforcée pendant toute la saison",
+    accent: "blue",
+    perks: [
+      "Tout le pack Bronze / Communauté",
+      "Logo sur les affiches et kakémonos de l'événement",
+      "Stand partagé dans l'espace partenaires",
+      "4 pass participants",
+    ],
+  },
+  {
+    id: "tier-gold",
+    name: "Gold",
+    price: "1 000 000 FCFA",
+    subtitle: "Présence forte sur scène et auprès des talents",
+    badge: "Recommandé",
+    accent: "yellow",
+    highlighted: true,
+    perks: [
+      "Tout le pack Silver",
+      "Stand dédié dans l'espace partenaires",
+      "Prise de parole courte en plénière (5 min)",
+      "Accès aux CV des participants (recrutement)",
+      "8 pass participants dont 2 VIP",
+    ],
+  },
+  {
+    id: "tier-platinum",
+    name: "Platinum · Partenaire Principal",
+    price: "2 000 000 FCFA",
+    subtitle: "Association premium de votre marque à GDG Lomé",
+    accent: "green",
+    perks: [
+      "Tout le pack Gold",
+      "Logo principal « Partenaire Principal » sur tous les supports",
+      "Keynote ou atelier sponsorisé dans le programme",
+      "Stand premium à l'entrée de l'événement",
+      "15 pass participants dont 5 VIP",
+    ],
+  },
+];
+
+// Lien d'exemple a remplacer par le lien Google Drive public du dossier officiel.
+export const DEFAULT_SPONSOR_DECK_URL =
+  "https://drive.google.com/file/d/1GDGLomeDossierSponsoring2027/view";
+
+export function getSponsorDeckLinks(url: string): { viewUrl: string; downloadUrl: string } {
+  const clean = (url || "").trim();
+  const m =
+    clean.match(/drive\.google\.com\/file\/d\/([\w-]+)/) ||
+    clean.match(/drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([\w-]+)/);
+  if (m) {
+    return {
+      viewUrl: "https://drive.google.com/file/d/" + m[1] + "/view",
+      downloadUrl: "https://drive.google.com/uc?export=download&id=" + m[1],
+    };
+  }
+  return { viewUrl: clean, downloadUrl: clean };
+}
+
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   whatsappCommunityUrl: DEFAULT_WHATSAPP_COMMUNITY_URL,
+  sponsorDeckUrl: DEFAULT_SPONSOR_DECK_URL,
+  sponsorDeckEnabled: true,
+  sponsorTiers: DEFAULT_SPONSOR_TIERS,
   calls: DEFAULT_CALL_CONFIGS,
   registrationUrl: "https://gdg.community.dev/gdg-lome/",
   registrationLabel: "S'inscrire maintenant",

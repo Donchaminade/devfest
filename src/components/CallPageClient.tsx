@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -13,6 +13,12 @@ import {
   Send,
 } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
+import {
+  SponsorDeckBanner,
+  SponsorPricingGrid,
+  resolveSponsorTiers,
+} from "@/components/SponsoringOffer";
+import type { SponsorTier } from "@/lib/types";
 import { useSiteData } from "@/lib/store";
 import { submitCallApplication } from "@/lib/api";
 import { formatCallDateTime, getCallStatus } from "@/lib/calls";
@@ -59,7 +65,7 @@ const CALL_SPECS: Record<
     extraFields: [
       {
         key: "tier",
-        label: "Niveau d'accompagnement",
+        label: "Pack souhaité",
         placeholder: "Choisir un niveau",
         options: ["Platine", "Gold", "Silver", "Bronze / In-Kind", "Sur mesure"],
       },
@@ -199,6 +205,26 @@ export function CallPageClient({ callType }: { callType: CallType }) {
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
+  const [packConfirmed, setPackConfirmed] = useState<string | null>(null);
+  const formAnchorRef = useRef<HTMLDivElement | null>(null);
+  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const isPartenariat = callType === "partenariat";
+  const sponsorTiers = resolveSponsorTiers(settings);
+  const tierNames = sponsorTiers.map((t) => t.name);
+  const tierOptions = tierNames.includes("Sur mesure") ? tierNames : [...tierNames, "Sur mesure"];
+
+  useEffect(() => () => {
+    if (confirmTimer.current) clearTimeout(confirmTimer.current);
+  }, []);
+
+  const chooseTier = (tier: SponsorTier) => {
+    setExtra((prev) => ({ ...prev, tier: tier.name }));
+    setPackConfirmed(tier.name);
+    if (confirmTimer.current) clearTimeout(confirmTimer.current);
+    confirmTimer.current = setTimeout(() => setPackConfirmed(null), 4000);
+    formAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -244,7 +270,18 @@ export function CallPageClient({ callType }: { callType: CallType }) {
             </Link>
           </div>
 
-          <div className="grid gap-8 lg:grid-cols-12 items-start">
+          {isPartenariat && (
+            <div className="mb-10 space-y-10">
+              <SponsorDeckBanner settings={settings} />
+              <SponsorPricingGrid
+                tiers={sponsorTiers}
+                selectedTier={extra.tier || ""}
+                onChoose={chooseTier}
+              />
+            </div>
+          )}
+
+          <div ref={formAnchorRef} className="grid scroll-mt-24 gap-8 lg:grid-cols-12 items-start">
             <div className="lg:col-span-5 space-y-5 lg:sticky lg:top-24">
               <div className="apf-surface-card p-6 md:p-7 space-y-4">
                 <div className="flex items-center justify-between gap-2">
@@ -413,7 +450,7 @@ export function CallPageClient({ callType }: { callType: CallType }) {
                 <form onSubmit={onSubmit} className="apf-surface-card p-6 md:p-8 space-y-5">
                   <div>
                     <h2 className="font-apf text-xl font-bold" style={{ color: "var(--title)" }}>
-                      Formulaire de candidature
+                      {isPartenariat ? "Formulaire de partenariat" : "Formulaire de candidature"}
                     </h2>
                     <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
                       Remplissez les champs ci-dessous. Tous les dossiers sont suivis depuis notre espace d&apos;organisation.
@@ -526,15 +563,23 @@ export function CallPageClient({ callType }: { callType: CallType }) {
                           <select
                             value={extra[field.key] || ""}
                             onChange={(e) => setExtra((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                            className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none focus:border-[#4285F4]"
+                            className={
+                              "w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none focus:border-[#4285F4] transition-shadow " +
+                              (packConfirmed && field.key === "tier" ? "ring-2 ring-[#34A853]" : "")
+                            }
                             style={{
-                              borderColor: "var(--border)",
+                              borderColor: packConfirmed && field.key === "tier" ? "#34A853" : "var(--border)",
                               backgroundColor: "var(--surface-subtle)",
                               color: "var(--ink)",
                             }}
                           >
                             <option value="">{field.placeholder}</option>
-                            {field.options.map((opt) => (
+                            {(isPartenariat && field.key === "tier"
+                              ? extra.tier && !tierOptions.includes(extra.tier)
+                                ? [extra.tier, ...tierOptions]
+                                : tierOptions
+                              : field.options || []
+                            ).map((opt) => (
                               <option key={opt} value={opt}>
                                 {opt}
                               </option>
@@ -553,6 +598,12 @@ export function CallPageClient({ callType }: { callType: CallType }) {
                               color: "var(--ink)",
                             }}
                           />
+                        )}
+                        {isPartenariat && field.key === "tier" && packConfirmed && (
+                          <p className="flex items-center gap-1.5 text-xs font-semibold text-[#1E8E3E]" role="status">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Pack « {packConfirmed} » sélectionné
+                          </p>
                         )}
                       </div>
                     ))}
