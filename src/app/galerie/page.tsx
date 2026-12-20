@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { SlantedBrandBars, TunnelLines } from "@/components/TunnelDecor";
 import { PhotoGallery } from "@/components/PhotoGallery";
 
 interface AlbumPhoto {
@@ -51,7 +52,9 @@ export default function GaleriePage() {
 
   return (
     <div className="cadre py-8 md:py-10 animate-fade-up space-y-8">
-      <section className="relative overflow-hidden rounded-[28px] bg-[#111827] text-white px-6 py-8 md:px-10 md:py-10">
+      <section className="relative overflow-hidden rounded-[28px] bg-[#1D1D1B] text-white px-6 py-10 md:px-12 md:py-12">
+        <TunnelLines dark />
+        <SlantedBrandBars subtle />
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full border-[16px] border-[#4285F4]/25"

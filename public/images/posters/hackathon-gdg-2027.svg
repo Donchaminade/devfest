@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500">
+  <rect width="800" height="500" fill="#1E1414"/>
+  <g stroke="rgba(255,255,255,0.06)" stroke-width="1">
+    <line x1="0" y1="100" x2="800" y2="100"/><line x1="0" y1="200" x2="800" y2="200"/>
+    <line x1="0" y1="300" x2="800" y2="300"/><line x1="0" y1="400" x2="800" y2="400"/>
+    <line x1="160" y1="0" x2="160" y2="500"/><line x1="320" y1="0" x2="320" y2="500"/>
+    <line x1="480" y1="0" x2="480" y2="500"/><line x1="640" y1="0" x2="640" y2="500"/>
+  </g>
+  <!-- Perspective tunnel lines -->
+  <g stroke="rgba(255,255,255,0.08)" stroke-width="1.2" fill="none">
+    <line x1="400" y1="250" x2="0" y2="0"/><line x1="400" y1="250" x2="800" y2="0"/>
+    <line x1="400" y1="250" x2="0" y2="500"/><line x1="400" y1="250" x2="800" y2="500"/>
+    <rect x="240" y="150" width="320" height="200" rx="8" stroke="rgba(255,255,255,0.05)"/>
+    <rect x="140" y="90" width="520" height="320" rx="12" stroke="rgba(255,255,255,0.04)"/>
+  </g>
+  <!-- Slanted APF-style Google brand bars -->
+  <g transform="skewX(-16)">
+    <rect x="650" y="210" width="46" height="320" rx="10" fill="#4285F4" opacity="0.92"/>
+    <rect x="710" y="130" width="52" height="400" rx="10" fill="#EA4335" opacity="0.95"/>
+    <rect x="776" y="250" width="44" height="280" rx="10" fill="#F9AB00" opacity="0.92"/>
+  </g>
+  <!-- Top 4-color Google bar -->
+  <rect x="0" y="0" width="200" height="6" fill="#4285F4"/>
+  <rect x="200" y="0" width="200" height="6" fill="#EA4335"/>
+  <rect x="400" y="0" width="200" height="6" fill="#F9AB00"/>
+  <rect x="600" y="0" width="200" height="6" fill="#34A853"/>
+  <!-- GDG Lomé pill -->
+  <rect x="48" y="44" width="270" height="34" rx="17" fill="rgba(255,255,255,0.1)" stroke="rgba(255,255,255,0.18)"/>
+  <circle cx="68" cy="61" r="5" fill="#EA4335"/>
+  <text x="84" y="66" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">HACKATHON · SOLUTIONS LOCALES</text>
+  <!-- Big Event Title -->
+  <text x="48" y="185" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="52" font-weight="900" letter-spacing="-1">HACKATHON</text>
+  <text x="48" y="248" fill="#EA4335" font-family="system-ui, -apple-system, sans-serif" font-size="52" font-weight="900" letter-spacing="-1">GDG LOMÉ & IA</text>
+  <!-- Date & Venue -->
+  <rect x="48" y="310" width="440" height="1" fill="rgba(255,255,255,0.16)"/>
+  <text x="48" y="352" fill="#F8FAFC" font-family="ui-monospace, monospace" font-size="16" font-weight="700" letter-spacing="1">SAMEDI 15 MAI 2027 · 08H30</text>
+  <text x="48" y="384" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="500">Blue Zone (ex-Canal Olympia Midè) · Lomé</text>
+  <!-- Footer brand -->
+  <text x="48" y="454" fill="rgba(255,255,255,0.75)" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" letter-spacing="0.5">GDG Lomé · Google Developer Group Togo</text>
+</svg>

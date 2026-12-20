@@ -9,7 +9,9 @@ import {
   Download,
   ExternalLink,
   Eye,
+  Image as ImageIcon,
   Link2,
+  Star,
   LogOut,
   Menu,
   Pencil,
@@ -38,6 +40,7 @@ type SectionTab =
   | "events"
   | "volunteers"
   | "goodies"
+  | "gallery"
   | "archives"
   | "automations";
 
@@ -46,6 +49,7 @@ const NAV_ITEMS: { id: SectionTab; label: string; icon: React.ElementType }[] = 
   { id: "events", label: "Événements", icon: Calendar },
   { id: "volunteers", label: "Bénévoles", icon: Users },
   { id: "goodies", label: "Boutique Goodies", icon: ShoppingBag },
+  { id: "gallery", label: "Galerie Photos", icon: ImageIcon },
   { id: "archives", label: "Archives DevFest", icon: Archive },
   { id: "automations", label: "Automatisations & J-", icon: Bell },
 ];
@@ -57,7 +61,7 @@ export default function AdminDashboardPage() {
   const [data, setData] = useState<AdminDataBundle>(INITIAL_ADMIN_DATA);
   const [toast, setToast] = useState<string>("");
   const [deleteTarget, setDeleteTarget] = useState<{
-    kind: "event" | "volunteer" | "goodie";
+    kind: "event" | "volunteer" | "goodie" | "gallery";
     id: string;
     label: string;
   } | null>(null);
@@ -72,20 +76,28 @@ export default function AdminDashboardPage() {
     endTime: "15:00",
     venue: "Lomé, Togo",
     registrationUrl: "https://gdg.community.dev/gdg-lome/",
+    image: "",
+    featured: true,
   });
   const [newVol, setNewVol] = useState({
     name: "",
     role: "Bénévole GDG Lomé",
     cellule: "Logistique",
     editions: "DevFest 2026",
+    bio: "",
     contribution: "",
+    photo: "",
   });
   const [newGoodie, setNewGoodie] = useState({
     name: "",
     category: "Textile",
     priceLabel: "5 000 F CFA",
+    promoPriceLabel: "",
+    onPromo: false,
+    image: "",
     status: "Disponible" as "Disponible" | "Précommande" | "Épuisé",
   });
+  const [newPhoto, setNewPhoto] = useState({ src: "", caption: "", edition: "DevFest 2026" });
   const [newArch, setNewArch] = useState({
     year: 2025,
     title: "DevFest Lomé 2025",
@@ -162,6 +174,8 @@ export default function AdminDashboardPage() {
         },
         "Bénévole supprimé."
       );
+    } else if (deleteTarget.kind === "gallery") {
+      persist({ ...data, gallery: (data.gallery || []).filter((p) => p.id !== deleteTarget.id) }, "Photo supprimée de la galerie.");
     } else if (deleteTarget.kind === "goodie") {
       persist(
         { ...data, goodies: data.goodies.filter((g) => g.id !== deleteTarget.id) },
@@ -229,6 +243,8 @@ export default function AdminDashboardPage() {
       name: newGoodie.name.trim(),
       category: newGoodie.category,
       priceLabel: newGoodie.priceLabel,
+                            promoPriceLabel: newGoodie.promoPriceLabel || undefined,
+                            onPromo: Boolean(newGoodie.onPromo && newGoodie.promoPriceLabel),
       status: newGoodie.status,
       sizes: newGoodie.category === "Textile" ? ["S", "M", "L", "XL"] : [],
       description: "Goodie officiel GDG Lomé.",
@@ -783,6 +799,127 @@ export default function AdminDashboardPage() {
           )}
 
           {/* TAB 5: ARCHIVES */}
+          {tab === "gallery" && (
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-[#DFE4ED] bg-white p-6 space-y-4">
+                <h2 className="text-lg font-bold text-[#111013]">
+                  Ajouter une photo à la Galerie
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    value={newPhoto.caption}
+                    onChange={(e) => setNewPhoto({ ...newPhoto, caption: e.target.value })}
+                    placeholder="Légende / titre de la photo"
+                    className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  />
+                  <select
+                    value={newPhoto.edition}
+                    onChange={(e) => setNewPhoto({ ...newPhoto, edition: e.target.value })}
+                    className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  >
+                    <option value="DevFest 2026">DevFest 2026</option>
+                    <option value="Google I/O Extended">Google I/O Extended</option>
+                    <option value="DevFest 2025">DevFest 2025</option>
+                    <option value="Build with AI">Build with AI</option>
+                    <option value="Meetup GDG Lomé">Meetup GDG Lomé</option>
+                  </select>
+                  <label className="inline-flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#4285F4] bg-[#F5F7FD] px-3 py-2 text-xs font-semibold text-[#4285F4] cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    {newPhoto.src ? "Photo sélectionnée ✓" : "Uploader une photo"}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(ev) => {
+                        const f = ev.target.files?.[0];
+                        if (!f) return;
+                        const r = new FileReader();
+                        r.onload = () => setNewPhoto((prev) => ({ ...prev, src: String(r.result) }));
+                        r.readAsDataURL(f);
+                      }}
+                    />
+                  </label>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    value={newPhoto.src.startsWith("data:") ? "" : newPhoto.src}
+                    onChange={(e) => setNewPhoto({ ...newPhoto, src: e.target.value })}
+                    placeholder="Ou coller une URL d'image (https://...)"
+                    className="flex-1 min-w-[220px] rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newPhoto.src.trim()) return;
+                      persist(
+                        {
+                          ...data,
+                          gallery: [
+                            {
+                              id: "gal-" + Date.now(),
+                              src: newPhoto.src.trim(),
+                              caption: newPhoto.caption.trim() || "Instant GDG Lomé",
+                              edition: newPhoto.edition,
+                            },
+                            ...(data.gallery || []),
+                          ],
+                        },
+                        "Photo ajoutée à la galerie."
+                      );
+                      setNewPhoto({ src: "", caption: "", edition: "DevFest 2026" });
+                    }}
+                    className="inline-flex items-center gap-2 rounded-full bg-[#4285F4] px-5 py-2 text-xs font-bold text-white hover:bg-[#2b6ee0] cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Ajouter à la galerie
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {(data.gallery || []).map((photo) => (
+                  <div
+                    key={photo.id}
+                    className="rounded-2xl border border-[#DFE4ED] bg-white overflow-hidden flex flex-col"
+                  >
+                    <div className="aspect-[16/10] bg-[#F5F7FD] overflow-hidden">
+                      <img
+                        src={photo.src}
+                        alt={photo.caption}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="p-3.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="rounded-full bg-[#E8F0FE] px-2 py-0.5 text-[10px] font-bold text-[#1967D2]">
+                          {photo.edition}
+                        </span>
+                        <p className="mt-1 text-xs font-semibold text-[#111013] truncate">
+                          {photo.caption}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        title="Supprimer cette photo"
+                        aria-label="Supprimer cette photo"
+                        onClick={() =>
+                          setDeleteTarget({
+                            kind: "gallery",
+                            id: photo.id,
+                            label: photo.caption,
+                          })
+                        }
+                        className="rounded-lg p-1.5 text-[#5F6368] hover:bg-[#FCE8E6] hover:text-[#C5221F] cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {tab === "archives" && (
             <section className="space-y-5">
               <form onSubmit={addArchive} className="rounded-2xl bg-white border border-[#DFE4ED] p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

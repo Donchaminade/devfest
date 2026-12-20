@@ -21,6 +21,7 @@ export interface AdminEvent {
   registrationLabel: string;
   registrationActive: boolean;
   image: string;
+  featured?: boolean;
 }
 
 export interface AdminVolunteer {
@@ -31,6 +32,7 @@ export interface AdminVolunteer {
   badge: string;
   cellule: string;
   editions: string[];
+  bio?: string;
   contribution: string;
   photo: string;
 }
@@ -40,10 +42,19 @@ export interface AdminGoodie {
   name: string;
   category: string;
   priceLabel: string;
+  promoPriceLabel?: string;
+  onPromo?: boolean;
   status: "Disponible" | "Précommande" | "Épuisé";
   sizes: string[];
   description: string;
   image: string;
+}
+
+export interface AdminGalleryPhoto {
+  id: string;
+  src: string;
+  caption: string;
+  edition: string;
 }
 
 export interface AdminArchive {
@@ -85,6 +96,7 @@ export interface AdminDataBundle {
   events: AdminEvent[];
   volunteers: AdminVolunteer[];
   goodies: AdminGoodie[];
+  gallery: AdminGalleryPhoto[];
   archives: AdminArchive[];
   automations: AutomationRule[];
   logs: AutomationLog[];
@@ -215,6 +227,8 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
       name: "T-shirt Officiel DevFest Lomé",
       category: "Textile",
       priceLabel: "5 000 F CFA",
+      promoPriceLabel: "4 000 F CFA",
+      onPromo: true,
       status: "Disponible",
       sizes: ["S", "M", "L", "XL", "XXL"],
       description: "Coton premium 100%, sérigraphie officielle GDG Lomé.",
@@ -240,6 +254,12 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
       description: "Casquette structurée brodée aux couleurs de la communauté.",
       image: "/images/goodies/casquette.webp",
     },
+  ],
+  gallery: [
+    { id: "gal-1", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-01.webp", caption: "Photo de groupe DevFest Lomé 2026 (Blue Zone)", edition: "DevFest 2026" },
+    { id: "gal-2", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-j2-01.webp", caption: "Jour 2 · Hôtel SARAKAWA", edition: "DevFest 2026" },
+    { id: "gal-3", src: "https://devfest-beta.vercel.app/images/gallery/io-extended-2026-01.webp", caption: "Google I/O Extended Lomé 2026", edition: "Google I/O Extended" },
+    { id: "gal-4", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2025-01.webp", caption: "Communauté DevFest Lomé 2025", edition: "DevFest 2025" },
   ],
   archives: [
     {

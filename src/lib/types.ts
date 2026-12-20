@@ -102,6 +102,9 @@ export interface GoodieItem {
   description: string;
   price: number | null;
   priceLabel: string;
+  promoPrice?: number | null;
+  promoPriceLabel?: string;
+  onPromo?: boolean;
   status: GoodieStatus;
   sizes?: string[];
   image: string;
@@ -135,4 +138,11 @@ export interface VolunteerItem {
     github?: string;
     x?: string;
   };
+}
+
+export interface GalleryPhotoItem {
+  id: string;
+  src: string;
+  caption: string;
+  edition: string;
 }

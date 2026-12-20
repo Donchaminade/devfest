@@ -12,15 +12,16 @@
   --gdg-yellow-soft: #FEF7E0;
   --gdg-green-soft: #E6F4EA;
 
-  --bg: #F5F7FD;
+  --bg: #F8F8F8;
   --surface: #FFFFFF;
-  --surface-subtle: #F0F3FA;
-  --ink: #161519;
-  --title: #111013;
+  --surface-subtle: #F1F3F6;
+  --ink: #1D1D1B;
+  --title: #111111;
   --muted: #5F6368;
-  --border: #DFE4ED;
-  --banner-bg: #111827;
-  --shadow-card: 0 1px 2px rgba(17, 16, 19, 0.04), 0 6px 18px rgba(17, 16, 19, 0.05);
+  --border: #E2E6EE;
+  --banner-bg: #1D1D1B;
+  --shadow-card: 0 1px 2px rgba(29, 29, 27, 0.04), 0 8px 24px rgba(29, 29, 27, 0.05);
+  --grid-line: rgba(29, 29, 27, 0.055);
 }
 
 html.dark {
@@ -31,8 +32,9 @@ html.dark {
   --title: #FFFFFF;
   --muted: #9AA0A6;
   --border: #2D333B;
-  --banner-bg: #0D1117;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.28);
+  --banner-bg: #141413;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.3);
+  --grid-line: rgba(255, 255, 255, 0.06);
 }
 
 html,
@@ -48,12 +50,16 @@ body {
   font-family: var(--font-barlow-condensed), var(--font-barlow), sans-serif;
 }
 
+.font-apf {
+  font-family: var(--font-unbounded), var(--font-barlow), system-ui, sans-serif;
+}
+
 .font-mono-badge {
   font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
 }
 
 .cadre {
-  width: min(92%, 76rem);
+  width: min(92%, 78rem);
   margin-inline: auto;
 }
 
@@ -64,7 +70,7 @@ body {
   color: var(--gdg-blue);
   font-weight: 700;
   letter-spacing: 0.105em;
-  font-size: 0.8125rem;
+  font-size: 0.78rem;
   text-transform: uppercase;
 }
 
@@ -83,20 +89,23 @@ body {
   text-transform: uppercase;
 }
 
+/* Africa Power Platform Bold Hero Title */
 .hero-title {
+  font-family: var(--font-unbounded), var(--font-barlow), sans-serif;
   color: var(--title);
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: -0.045em;
-  line-height: 1.03;
-  font-size: clamp(2.55rem, 4.95vw, 4.1rem);
+  line-height: 0.98;
+  font-size: clamp(2.45rem, 6.2vw, 5.25rem);
 }
 
 .section-title {
+  font-family: var(--font-unbounded), var(--font-barlow), sans-serif;
   color: var(--title);
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 1.08;
-  font-size: clamp(1.9rem, 3vw, 2.65rem);
+  font-size: clamp(1.65rem, 3.1vw, 2.55rem);
 }
 
 .condensed-banner-title {
@@ -105,6 +114,71 @@ body {
   text-transform: uppercase;
   line-height: 0.94;
   letter-spacing: -0.01em;
+}
+
+/* Architectural Grid + Perspective Tunnel Lines (Africa Power Platform signature decor) */
+.apf-hero-grid {
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+.apf-section-dark {
+  background-color: #1D1D1B;
+  color: #F8F8F8;
+}
+
+/* 3D Perspective Cylinder / Tunnel Strip */
+.apf-tunnel-track {
+  perspective: 1400px;
+  perspective-origin: 50% 45%;
+}
+
+.apf-tunnel-card-left {
+  transform: rotateY(14deg) scale(0.94);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.apf-tunnel-card-center {
+  transform: translateZ(18px) scale(1);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.apf-tunnel-card-right {
+  transform: rotateY(-14deg) scale(0.94);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.apf-tunnel-card-left:hover,
+.apf-tunnel-card-center:hover,
+.apf-tunnel-card-right:hover {
+  transform: rotateY(0deg) translateY(-4px) scale(1.01);
+}
+
+/* Rising slanted bars animation */
+@keyframes apfBarRise {
+  from {
+    transform: translateY(40px) skewX(-16deg);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) skewX(-16deg);
+    opacity: 1;
+  }
+}
+
+.apf-bar-1 {
+  animation: apfBarRise 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.apf-bar-2 {
+  animation: apfBarRise 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+.apf-bar-3 {
+  animation: apfBarRise 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
+}
+.apf-bar-4 {
+  animation: apfBarRise 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.36s both;
 }
 
 .card-surface {
@@ -134,7 +208,7 @@ body {
 @keyframes fadeUp {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(12px);
   }
   to {
     opacity: 1;
@@ -143,11 +217,15 @@ body {
 }
 
 .animate-fade-up {
-  animation: fadeUp 0.45s ease-out both;
+  animation: fadeUp 0.4s ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-fade-up {
+  .animate-fade-up,
+  .apf-bar-1,
+  .apf-bar-2,
+  .apf-bar-3,
+  .apf-bar-4 {
     animation: none;
   }
 }
