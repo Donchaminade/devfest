@@ -18,6 +18,7 @@ import { GeneralSponsorsShowcase } from "@/components/SponsorsShowcase";
 import { categoryColor, formatShortDateParts } from "@/lib/format";
 import { TunnelLines } from "@/components/TunnelDecor";
 import { BrandBars } from "@/components/apf/BrandBars";
+import { CountdownGdgWaves } from "@/components/CountdownGdgWaves";
 import {
   HERO_SLIDES,
   HeroCarouselControls,
@@ -280,11 +281,13 @@ export default function HomePage() {
             )}
           </div>
 
-          <div className="mx-auto mt-9 w-full max-w-2xl md:mt-10">
-            <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] text-white/75">
+          <div className="mx-auto mt-4 w-full max-w-2xl sm:mt-9 md:mt-10">
+            <p className="mb-6 text-xs font-bold uppercase tracking-[0.28em] text-white/85 sm:mb-7">
               Le compte à rebours est lancé
             </p>
-            <div className="grid grid-cols-4 gap-2 sm:gap-3" role="timer" aria-label="Compte à rebours DevFest Lomé 2027">
+            <div className="relative">
+            <CountdownGdgWaves />
+            <div className="relative z-10 grid grid-cols-4 gap-2 sm:gap-3" role="timer" aria-label="Compte à rebours DevFest Lomé 2027">
               {[
                 { val: countdown.days, label: "Jours" },
                 { val: countdown.hours, label: "Heures" },
@@ -311,6 +314,7 @@ export default function HomePage() {
                   )}
                 </div>
               ))}
+            </div>
             </div>
           </div>
         </div>
