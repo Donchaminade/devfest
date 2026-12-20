@@ -186,6 +186,7 @@ export interface ArchiveEdition {
   gallery: { src: string; caption: string }[];
   sponsors: ArchiveSponsorItem[];
   swags?: { name: string; image: string }[];
+  feedback?: { author: string; role?: string; quote: string }[];
 }
 
 export type GoodieStatus = "Disponible" | "Précommande" | "Épuisé";

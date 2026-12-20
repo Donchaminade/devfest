@@ -19,6 +19,7 @@ import { categoryColor, formatShortDateParts } from "@/lib/format";
 import { TunnelLines } from "@/components/TunnelDecor";
 import { BrandBars } from "@/components/apf/BrandBars";
 import { CountdownGdgWaves } from "@/components/CountdownGdgWaves";
+import { EditionHighlight } from "@/components/EditionHighlight";
 import {
   HERO_SLIDES,
   HeroCarouselControls,
@@ -332,6 +333,8 @@ export default function HomePage() {
           onGoTo={heroCarousel.goTo}
         />
       </section>
+
+      <EditionHighlight context="home" />
 
       <section id="ambitions" className="cadre py-12 md:py-16">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

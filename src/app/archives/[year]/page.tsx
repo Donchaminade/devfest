@@ -297,6 +297,26 @@ export default function ArchiveEditionPage() {
           ))}
         </div>
       )}
+
+      {/* Retours & témoignages de la communauté (archives permanentes) */}
+      {edition.feedback && edition.feedback.length > 0 && (
+        <section className="space-y-4" aria-label="Retours de la communauté">
+          <h2 className="section-title">Retours de la communauté</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {edition.feedback.map((fb, i) => (
+              <figure key={i} className="rounded-2xl p-5 card-surface flex flex-col gap-3">
+                <blockquote className="text-sm leading-relaxed" style={{ color: "var(--ink)" }}>
+                  « {fb.quote} »
+                </blockquote>
+                <figcaption className="mt-auto text-xs" style={{ color: "var(--muted)" }}>
+                  <span className="font-semibold" style={{ color: "var(--title)" }}>{fb.author}</span>
+                  {fb.role ? " · " + fb.role : ""}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        </section>
+      )}
       </div>
     </div>
   );

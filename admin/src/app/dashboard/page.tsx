@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Archive,
+  Layers,
   Bell,
   Calendar,
   CheckCircle2,
@@ -54,6 +55,7 @@ import { DataTableShell } from "@/components/DataTableShell";
 import { SpeakersManager } from "@/components/SpeakersManager";
 import { SponsorsManager } from "@/components/SponsorsManager";
 import { LostFoundManager } from "@/components/LostFoundManager";
+import { EditionsManager } from "@/components/EditionsManager";
 import { PromoCodesManager } from "@/components/PromoCodesManager";
 import OrdersManager from "@/components/OrdersManager";
 import { AutomationsManager } from "@/components/AutomationsManager";
@@ -85,6 +87,7 @@ type SectionTab =
   | "calls"
   | "newsletter"
   | "archives"
+  | "editions"
   | "lost-found"
   | "automations"
   | "users";
@@ -109,6 +112,7 @@ const NAV_GROUPS: {
       { id: "gallery", label: "Galerie Photos", icon: ImageIcon },
       { id: "volunteers", label: "Bénévoles", icon: Users },
       { id: "goodies", label: "Boutique Goodies", icon: ShoppingBag },
+      { id: "editions", label: "Éditions", icon: Layers },
       { id: "archives", label: "Archives DevFest", icon: Archive },
       { id: "lost-found", label: "Objets perdus", icon: PackageSearch },
     ],
@@ -140,6 +144,7 @@ const TAB_LABELS: Record<SectionTab, string> = {
   goodies: "Boutique Goodies",
   calls: "Calls & Candidatures",
   newsletter: "Newsletter (Hostinger natif + MailerLite)",
+  editions: "Éditions · Cycle de vie",
   archives: "Archives DevFest",
   "lost-found": "Objets perdus & trouvés",
   automations: "Automatisations & J-",
@@ -297,6 +302,7 @@ export default function AdminDashboardPage() {
     if (id === "volunteers") return hasPermission(u, "manage_volunteers");
     if (id === "goodies") return hasPermission(u, "manage_goodies");
     if (id === "archives") return hasPermission(u, "manage_archives");
+    if (id === "editions") return hasPermission(u, "manage_archives") || hasPermission(u, "manage_events");
     if (id === "lost-found") return hasPermission(u, "manage_events");
     if (id === "calls") return hasPermission(u, "manage_calls");
     if (id === "newsletter") return hasPermission(u, "manage_newsletter");
@@ -3175,6 +3181,18 @@ export default function AdminDashboardPage() {
               onUpdateMailerLite={(cfg: MailerLiteConfig) =>
                 persist({ ...data, mailerLite: cfg }, "Configuration MailerLite sauvegardée.")
               }
+            />
+          )}
+
+          {/* ÉDITIONS · CYCLE DE VIE */}
+          {tab === "editions" && (
+            <EditionsManager
+              apiUrl={API_URL}
+              authHeaders={authHeaders}
+              onUploadImage={handleUploadImage}
+              onNotify={notify}
+              onUnauthorized={handleLogout}
+              isReadOnly={isReadOnlyUser}
             />
           )}
 

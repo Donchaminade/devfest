@@ -9,6 +9,8 @@ import { formatShortDateParts } from "@/lib/format";
 import { formatRelativeCountdownBadge, getNextUpcomingEvent } from "@/lib/upcoming-event";
 import { registrationHref } from "@/components/FeaturedUpcomingEvent";
 import { useNow } from "@/lib/use-now";
+import { editionAsUpcomingEvent, isEditionEventId } from "@/lib/editions";
+import type { EventItem } from "@/lib/types";
 
 const POPUP_DELAY_MS = 5000;
 const DISMISS_PREFIX = "gdg_event_popup_dismissed_";
@@ -36,7 +38,12 @@ function rememberDismissed(id: string) {
  * que l'événement courant se termine).
  */
 export function UpcomingEventPopup() {
-  const { events, loaded } = useSiteData();
+  const { events, loaded, currentEdition } = useSiteData();
+  // Candidats : événements à venir + édition publiée (active / prochaine) depuis l'Admin.
+  const candidates = useMemo<EventItem[]>(() => {
+    const editionEvent = editionAsUpcomingEvent(currentEdition);
+    return editionEvent ? [...events, editionEvent] : events;
+  }, [events, currentEdition]);
   const now = useNow(30_000);
   const pathname = usePathname();
   const [delayElapsed, setDelayElapsed] = useState(false);
@@ -52,8 +59,8 @@ export function UpcomingEventPopup() {
 
   const nextEvent = useMemo(() => {
     if (now === null) return null;
-    return getNextUpcomingEvent(events, now);
-  }, [events, now]);
+    return getNextUpcomingEvent(candidates, now);
+  }, [candidates, now]);
 
   const nextId = nextEvent ? String(nextEvent.id) : null;
 
@@ -106,10 +113,23 @@ export function UpcomingEventPopup() {
   const description = ev.description || ev.subtitle || "";
   const reg = registrationHref(ev);
   // Inscription fermée : on propose simplement la fiche de l'événement.
+  const isEdition = isEditionEventId(ev.id);
   const registrationClosed = ev.registrationActive === false;
-  const ctaHref = registrationClosed ? "/agenda/" + ev.slug : reg.href;
-  const ctaExternal = !registrationClosed && reg.external;
-  const ctaLabel = registrationClosed ? "Voir l'événement" : "S'inscrire maintenant";
+  const ctaHref = isEdition
+    ? ev.registrationUrl && ev.registrationActive !== false
+      ? ev.registrationUrl
+      : "/agenda"
+    : registrationClosed
+      ? "/agenda/" + ev.slug
+      : reg.href;
+  const ctaExternal = isEdition ? /^https?:\/\//i.test(ctaHref) : !registrationClosed && reg.external;
+  const ctaLabel = isEdition
+    ? ctaExternal
+      ? "S'inscrire maintenant"
+      : "Voir l'agenda"
+    : registrationClosed
+      ? "Voir l'événement"
+      : "S'inscrire maintenant";
 
   const ctaClass =
     "inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#4285F4] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[#2b6ee0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4285F4] sm:w-auto";
@@ -166,7 +186,7 @@ export function UpcomingEventPopup() {
           <div className="p-5 sm:p-6">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center rounded-full bg-[#4285F4] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-white sm:text-[11px]">
-                Prochain événement
+                {isEditionEventId(ev.id) ? "Édition DevFest" : "Prochain événement"}
               </span>
               {badge ? (
                 <span
@@ -199,7 +219,7 @@ export function UpcomingEventPopup() {
               <li className="flex items-start gap-2">
                 <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#34A853]" />
                 <span>
-                  {ev.startTime} – {ev.endTime} (heure de Lomé)
+                  {ev.startTime === "À confirmer" ? "Horaires à confirmer" : ev.startTime + " – " + ev.endTime + " (heure de Lomé)"}
                 </span>
               </li>
               <li className="flex items-start gap-2">
