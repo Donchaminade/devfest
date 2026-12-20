@@ -29,7 +29,7 @@ const EDITION_SLIDES = [
     year: "2026",
     label: "DEVFEST LOMÉ 2026",
     subtitle: "500+ participants · Blue Zone & Hôtel SARAKAWA",
-    image: "/images/gallery/devfest-2026-01.webp",
+    image: "/images/devfest-2026/devfest-2026-01.jpg",
     href: "/archives/2026",
     color: "#4285F4",
   },
@@ -60,14 +60,14 @@ const EDITION_SLIDES = [
 ];
 
 const HOME_MAZE_PHOTOS = [
-  { id: "m1", src: "/images/gallery/devfest-2026-01.webp", caption: "Photo de groupe DevFest Lomé 2026 (Blue Zone)" },
-  { id: "m2", src: "/images/gallery/devfest-2026-j2-01.webp", caption: "DevFest Lomé 2026 · Jour 2 Hôtel SARAKAWA" },
+  { id: "m1", src: "/images/devfest-2026/devfest-2026-01.jpg", caption: "Photo de groupe DevFest Lomé 2026 (Blue Zone)" },
+  { id: "m2", src: "/images/devfest-2026/devfest-2026-02.jpg", caption: "Les participants réunis · DevFest Lomé 2026" },
   { id: "m3", src: "/images/gallery/io-extended-2026-01.webp", caption: "Google I/O Extended Lomé 2026" },
   { id: "m4", src: "/images/gallery/devfest-2025-01.webp", caption: "Communauté DevFest Lomé 2025" },
-  { id: "m5", src: "/images/gallery/devfest-2026-j2-02.webp", caption: "Networking & panel Agritech DevFest 2026" },
+  { id: "m5", src: "/images/devfest-2026/devfest-2026-18.jpg", caption: "Networking & échanges · DevFest 2026" },
   { id: "m6", src: "/images/gallery/io-extended-2026-02.webp", caption: "Codelabs pratiques Google I/O Extended" },
   { id: "m7", src: "/images/gallery/devfest-2025-02.webp", caption: "Ateliers techniques DevFest Lomé 2025" },
-  { id: "m8", src: "/images/gallery/devfest-2026-05.webp", caption: "Public & salle comble DevFest Lomé 2026" },
+  { id: "m8", src: "/images/devfest-2026/devfest-2026-11.jpg", caption: "Public & salle comble DevFest Lomé 2026" },
 ];
 
 function useCountdown(targetMs: number) {
