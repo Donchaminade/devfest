@@ -299,3 +299,25 @@ CREATE TABLE IF NOT EXISTS sponsors (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_sponsors_active_order (active, display_order)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 17. Objets perdus & trouvés lors des événements
+-- Migration idempotente : Table Objets perdus & trouvés (GDG Lomé)
+CREATE TABLE IF NOT EXISTS lost_found_items (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  type ENUM('lost', 'found') NOT NULL DEFAULT 'lost',
+  event_slug VARCHAR(120) DEFAULT NULL,
+  event_title VARCHAR(255) NOT NULL,
+  person_name VARCHAR(180) DEFAULT NULL,
+  item_title VARCHAR(255) NOT NULL,
+  description TEXT DEFAULT NULL,
+  location_hint VARCHAR(255) DEFAULT NULL,
+  images_json LONGTEXT DEFAULT NULL,
+  status ENUM('open', 'resolved') NOT NULL DEFAULT 'open',
+  contact_note VARCHAR(255) DEFAULT NULL,
+  notified_count INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_lf_status (status),
+  INDEX idx_lf_type (type),
+  INDEX idx_lf_event (event_slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

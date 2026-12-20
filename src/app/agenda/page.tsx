@@ -12,6 +12,7 @@ import {
   History,
   List,
   MapPin,
+  PackageSearch,
 } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
 import { useSiteData } from "@/lib/store";
@@ -196,6 +197,13 @@ export default function AgendaPage() {
               <Download className="h-3.5 w-3.5" />
               Exporter .ics
             </a>
+            <Link
+              href="/objets-perdus"
+              className="gdg-btn-soft inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-xs font-bold"
+            >
+              <PackageSearch className="h-3.5 w-3.5 text-[#EA4335]" />
+              Objets perdus &amp; trouvés
+            </Link>
           </div>
         }
       />

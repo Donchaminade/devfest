@@ -2044,6 +2044,245 @@ try {
         }
     }
 
+    // 17. Objets perdus & trouvés (public + admin CRUD + alerte newsletter)
+    $ensureLostFoundTable = static function (PDO $pdo): void {
+        static $checked = false;
+        if ($checked) return;
+        $checked = true;
+        try {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS lost_found_items (
+                  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                  type ENUM('lost', 'found') NOT NULL DEFAULT 'lost',
+                  event_slug VARCHAR(120) DEFAULT NULL,
+                  event_title VARCHAR(255) NOT NULL,
+                  person_name VARCHAR(180) DEFAULT NULL,
+                  item_title VARCHAR(255) NOT NULL,
+                  description TEXT DEFAULT NULL,
+                  location_hint VARCHAR(255) DEFAULT NULL,
+                  images_json LONGTEXT DEFAULT NULL,
+                  status ENUM('open', 'resolved') NOT NULL DEFAULT 'open',
+                  contact_note VARCHAR(255) DEFAULT NULL,
+                  notified_count INT UNSIGNED NOT NULL DEFAULT 0,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  INDEX idx_lf_status (status),
+                  INDEX idx_lf_type (type),
+                  INDEX idx_lf_event (event_slug)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+        } catch (Throwable $e) {
+            // Table may already exist or user may lack CREATE privilege; queries below will handle it
+        }
+    };
+
+    $formatLostFoundRow = static function (array $row): array {
+        $imgs = [];
+        if (!empty($row['images_json'])) {
+            $decoded = json_decode((string)$row['images_json'], true);
+            if (is_array($decoded)) {
+                foreach ($decoded as $u) {
+                    $s = trim((string)$u);
+                    if ($s !== '') $imgs[] = $s;
+                }
+            }
+        }
+        return [
+            'id' => (int)$row['id'],
+            'type' => ((string)($row['type'] ?? 'lost')) === 'found' ? 'found' : 'lost',
+            'eventSlug' => $row['event_slug'] !== null ? (string)$row['event_slug'] : null,
+            'eventTitle' => (string)($row['event_title'] ?? ''),
+            'personName' => $row['person_name'] !== null ? (string)$row['person_name'] : null,
+            'itemTitle' => (string)($row['item_title'] ?? ''),
+            'description' => $row['description'] !== null ? (string)$row['description'] : null,
+            'locationHint' => $row['location_hint'] !== null ? (string)$row['location_hint'] : null,
+            'images' => $imgs,
+            'status' => ((string)($row['status'] ?? 'open')) === 'resolved' ? 'resolved' : 'open',
+            'contactNote' => $row['contact_note'] !== null ? (string)$row['contact_note'] : null,
+            'notifiedCount' => (int)($row['notified_count'] ?? 0),
+            'createdAt' => (string)($row['created_at'] ?? ''),
+            'updatedAt' => (string)($row['updated_at'] ?? ''),
+        ];
+    };
+
+    if ($method === 'GET' && $path === '/lost-found') {
+        $ensureLostFoundTable($pdo);
+        $stmt = $pdo->query("SELECT * FROM lost_found_items ORDER BY (status = 'open') DESC, created_at DESC, id DESC");
+        $rows = array_map($formatLostFoundRow, $stmt->fetchAll());
+        jsonSuccess($rows);
+    }
+
+    if ($method === 'GET' && $path === '/admin/lost-found') {
+        requirePermission($pdo, 'manage_events');
+        $ensureLostFoundTable($pdo);
+        $stmt = $pdo->query("SELECT * FROM lost_found_items ORDER BY (status = 'open') DESC, created_at DESC, id DESC");
+        $rows = array_map($formatLostFoundRow, $stmt->fetchAll());
+        jsonSuccess($rows);
+    }
+
+    if ($method === 'POST' && $path === '/admin/lost-found') {
+        requirePermission($pdo, 'manage_events');
+        $ensureLostFoundTable($pdo);
+        $b = readJsonBody();
+        $type = strtolower(trim((string)($b['type'] ?? 'lost'))) === 'found' ? 'found' : 'lost';
+        $eventSlug = trim((string)($b['eventSlug'] ?? $b['event_slug'] ?? ''));
+        $eventTitle = trim((string)($b['eventTitle'] ?? $b['event_title'] ?? ''));
+        $personName = trim((string)($b['personName'] ?? $b['person_name'] ?? ''));
+        $itemTitle = trim((string)($b['itemTitle'] ?? $b['item_title'] ?? ''));
+        $description = trim((string)($b['description'] ?? ''));
+        $locationHint = trim((string)($b['locationHint'] ?? $b['location_hint'] ?? ''));
+        $contactNote = trim((string)($b['contactNote'] ?? $b['contact_note'] ?? ''));
+        $status = strtolower(trim((string)($b['status'] ?? 'open'))) === 'resolved' ? 'resolved' : 'open';
+        $notifySubscribers = array_key_exists('notifySubscribers', $b) ? (bool)$b['notifySubscribers'] : true;
+
+        if ($eventTitle === '' || $itemTitle === '') {
+            jsonError("Le nom de l'événement et le nom de l'objet sont requis.", 422);
+        }
+
+        $rawImages = $b['images'] ?? [];
+        $images = [];
+        if (is_array($rawImages)) {
+            foreach ($rawImages as $img) {
+                $s = trim((string)$img);
+                if ($s !== '') $images[] = $s;
+            }
+        }
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO lost_found_items (type, event_slug, event_title, person_name, item_title, description, location_hint, images_json, status, contact_note)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $type,
+            $eventSlug !== '' ? $eventSlug : null,
+            $eventTitle,
+            $personName !== '' ? $personName : null,
+            $itemTitle,
+            $description !== '' ? $description : null,
+            $locationHint !== '' ? $locationHint : null,
+            json_encode($images, JSON_UNESCAPED_UNICODE),
+            $status,
+            $contactNote !== '' ? $contactNote : null,
+        ]);
+        $newId = (int)$pdo->lastInsertId();
+
+        $fetch = $pdo->prepare('SELECT * FROM lost_found_items WHERE id = ? LIMIT 1');
+        $fetch->execute([$newId]);
+        $item = $formatLostFoundRow($fetch->fetch());
+
+        $notifyResult = ['total' => 0, 'sent' => 0, 'failed' => 0];
+        if ($notifySubscribers) {
+            $notifyResult = sendLostFoundAlertToSubscribers($pdo, $item);
+            $fetch->execute([$newId]);
+            $refreshed = $fetch->fetch();
+            if ($refreshed) {
+                $item = $formatLostFoundRow($refreshed);
+            }
+        }
+
+        jsonSuccess(['item' => $item, 'notify' => $notifyResult], 201);
+    }
+
+    if ($method === 'PUT' && preg_match('#^/admin/lost-found/(\d+)$#', $path, $m)) {
+        requirePermission($pdo, 'manage_events');
+        $ensureLostFoundTable($pdo);
+        $id = (int)$m[1];
+        $existingStmt = $pdo->prepare('SELECT * FROM lost_found_items WHERE id = ? LIMIT 1');
+        $existingStmt->execute([$id]);
+        $existing = $existingStmt->fetch();
+        if (!$existing) {
+            jsonError('Fiche objet introuvable.', 404);
+        }
+
+        $b = readJsonBody();
+        $type = array_key_exists('type', $b)
+            ? (strtolower(trim((string)$b['type'])) === 'found' ? 'found' : 'lost')
+            : (string)$existing['type'];
+        $eventSlug = array_key_exists('eventSlug', $b) || array_key_exists('event_slug', $b)
+            ? trim((string)($b['eventSlug'] ?? $b['event_slug'] ?? ''))
+            : (string)($existing['event_slug'] ?? '');
+        $eventTitle = array_key_exists('eventTitle', $b) || array_key_exists('event_title', $b)
+            ? trim((string)($b['eventTitle'] ?? $b['event_title'] ?? ''))
+            : (string)$existing['event_title'];
+        $personName = array_key_exists('personName', $b) || array_key_exists('person_name', $b)
+            ? trim((string)($b['personName'] ?? $b['person_name'] ?? ''))
+            : (string)($existing['person_name'] ?? '');
+        $itemTitle = array_key_exists('itemTitle', $b) || array_key_exists('item_title', $b)
+            ? trim((string)($b['itemTitle'] ?? $b['item_title'] ?? ''))
+            : (string)$existing['item_title'];
+        $description = array_key_exists('description', $b)
+            ? trim((string)($b['description'] ?? ''))
+            : (string)($existing['description'] ?? '');
+        $locationHint = array_key_exists('locationHint', $b) || array_key_exists('location_hint', $b)
+            ? trim((string)($b['locationHint'] ?? $b['location_hint'] ?? ''))
+            : (string)($existing['location_hint'] ?? '');
+        $contactNote = array_key_exists('contactNote', $b) || array_key_exists('contact_note', $b)
+            ? trim((string)($b['contactNote'] ?? $b['contact_note'] ?? ''))
+            : (string)($existing['contact_note'] ?? '');
+        $status = array_key_exists('status', $b)
+            ? (strtolower(trim((string)$b['status'])) === 'resolved' ? 'resolved' : 'open')
+            : (string)$existing['status'];
+        $notifySubscribers = !empty($b['notifySubscribers']);
+
+        if ($eventTitle === '' || $itemTitle === '') {
+            jsonError("Le nom de l'événement et le nom de l'objet sont requis.", 422);
+        }
+
+        if (array_key_exists('images', $b) && is_array($b['images'])) {
+            $images = [];
+            foreach ($b['images'] as $img) {
+                $s = trim((string)$img);
+                if ($s !== '') $images[] = $s;
+            }
+            $imagesJson = json_encode($images, JSON_UNESCAPED_UNICODE);
+        } else {
+            $imagesJson = $existing['images_json'];
+        }
+
+        $upd = $pdo->prepare(
+            'UPDATE lost_found_items
+             SET type = ?, event_slug = ?, event_title = ?, person_name = ?, item_title = ?, description = ?, location_hint = ?, images_json = ?, status = ?, contact_note = ?
+             WHERE id = ?'
+        );
+        $upd->execute([
+            $type,
+            $eventSlug !== '' ? $eventSlug : null,
+            $eventTitle,
+            $personName !== '' ? $personName : null,
+            $itemTitle,
+            $description !== '' ? $description : null,
+            $locationHint !== '' ? $locationHint : null,
+            $imagesJson,
+            $status,
+            $contactNote !== '' ? $contactNote : null,
+            $id,
+        ]);
+
+        $existingStmt->execute([$id]);
+        $item = $formatLostFoundRow($existingStmt->fetch());
+
+        $notifyResult = null;
+        if ($notifySubscribers) {
+            $notifyResult = sendLostFoundAlertToSubscribers($pdo, $item);
+            $existingStmt->execute([$id]);
+            $refreshed = $existingStmt->fetch();
+            if ($refreshed) {
+                $item = $formatLostFoundRow($refreshed);
+            }
+        }
+
+        jsonSuccess(['item' => $item, 'updated' => true, 'notify' => $notifyResult]);
+    }
+
+    if ($method === 'DELETE' && preg_match('#^/admin/lost-found/(\d+)$#', $path, $m)) {
+        requirePermission($pdo, 'manage_events');
+        requirePermission($pdo, 'can_delete');
+        $ensureLostFoundTable($pdo);
+        $stmt = $pdo->prepare('DELETE FROM lost_found_items WHERE id = ?');
+        $stmt->execute([(int)$m[1]]);
+        jsonSuccess(['deleted' => true]);
+    }
+
     jsonError('Endpoint introuvable.', 404);
 } catch (Throwable $e) {
     error_log('[gdg-lome-api] ' . $e->getMessage());

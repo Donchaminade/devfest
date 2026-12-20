@@ -237,3 +237,23 @@ export interface GalleryPhotoItem {
   caption: string;
   edition: string;
 }
+
+export type LostFoundType = "lost" | "found";
+export type LostFoundStatus = "open" | "resolved";
+
+export interface LostFoundItem {
+  id: number;
+  type: LostFoundType;
+  eventSlug?: string | null;
+  eventTitle: string;
+  personName?: string | null;
+  itemTitle: string;
+  description?: string | null;
+  locationHint?: string | null;
+  images: string[];
+  status: LostFoundStatus;
+  contactNote?: string | null;
+  notifiedCount: number;
+  createdAt: string;
+  updatedAt?: string;
+}

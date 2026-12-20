@@ -19,6 +19,7 @@ import {
   Menu,
   Mic,
   MousePointerClick,
+  PackageSearch,
   ChevronRight,
   Play,
   Plus,
@@ -52,6 +53,7 @@ import {
 import { DataTableShell } from "@/components/DataTableShell";
 import { SpeakersManager } from "@/components/SpeakersManager";
 import { SponsorsManager } from "@/components/SponsorsManager";
+import { LostFoundManager } from "@/components/LostFoundManager";
 import { CallsManager } from "@/components/CallsManager";
 import { NewsletterChat } from "@/components/NewsletterChat";
 import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
@@ -80,6 +82,7 @@ type SectionTab =
   | "calls"
   | "newsletter"
   | "archives"
+  | "lost-found"
   | "automations"
   | "users";
 
@@ -104,6 +107,7 @@ const NAV_GROUPS: {
       { id: "volunteers", label: "Bénévoles", icon: Users },
       { id: "goodies", label: "Boutique Goodies", icon: ShoppingBag },
       { id: "archives", label: "Archives DevFest", icon: Archive },
+      { id: "lost-found", label: "Objets perdus", icon: PackageSearch },
     ],
   },
   {
@@ -134,6 +138,7 @@ const TAB_LABELS: Record<SectionTab, string> = {
   calls: "Calls & Candidatures",
   newsletter: "Newsletter (Hostinger natif + MailerLite)",
   archives: "Archives DevFest",
+  "lost-found": "Objets perdus & trouvés",
   automations: "Automatisations & J-",
   users: "Utilisateurs Admin & Rôles",
 };
@@ -287,6 +292,7 @@ export default function AdminDashboardPage() {
     if (id === "volunteers") return hasPermission(u, "manage_volunteers");
     if (id === "goodies") return hasPermission(u, "manage_goodies");
     if (id === "archives") return hasPermission(u, "manage_archives");
+    if (id === "lost-found") return hasPermission(u, "manage_events");
     if (id === "calls") return hasPermission(u, "manage_calls");
     if (id === "newsletter") return hasPermission(u, "manage_newsletter");
     return false;
@@ -2106,6 +2112,18 @@ export default function AdminDashboardPage() {
                 );
                 void deleteSponsorFromApi(id);
               }}
+            />
+          )}
+
+          {/* OBJETS PERDUS & TROUVÉS */}
+          {tab === "lost-found" && (
+            <LostFoundManager
+              apiUrl={API_URL}
+              events={data.events}
+              canDelete={hasPermission(currentUser, "can_delete")}
+              isReadOnly={isReadOnlyUser}
+              onUploadImage={handleUploadImage}
+              onNotify={notify}
             />
           )}
 
