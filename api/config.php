@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 /**
  * Minimal .env loader (no Composer required on Hostinger).
+ * Charge aussi la configuration SMTP (SMTP_HOST, SMTP_PORT, SMTP_ENCRYPTION,
+ * SMTP_USER, SMTP_PASS, SMTP_FROM_EMAIL, SMTP_FROM_NAME) utilisée par lib/notifier.php.
  */
 function loadEnvFile(string $path): void {
     if (!is_file($path) || !is_readable($path)) {
