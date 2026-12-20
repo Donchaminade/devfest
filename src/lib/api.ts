@@ -12,6 +12,7 @@ import type {
   ArchiveEdition,
   CallApplicationPayload,
   CallConfig,
+  EventCategory,
   EventItem,
   EventRegistrationPayload,
   GoodieItem,
@@ -40,6 +41,155 @@ async function fetchPublic<T>(path: string, fallback: T): Promise<T> {
   } catch {
     return fallback;
   }
+}
+
+type LooseRecord = Record<string, unknown>;
+
+function asString(value: unknown, fallback = ""): string {
+  if (value === null || value === undefined) return fallback;
+  return String(value);
+}
+
+function asBool(value: unknown, fallback: boolean): boolean {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  if (typeof value === "string") {
+    const v = value.trim().toLowerCase();
+    if (["1", "true", "yes", "on"].includes(v)) return true;
+    if (["0", "false", "no", "off", ""].includes(v)) return false;
+  }
+  return fallback;
+}
+
+function asStringList(value: unknown): string[] {
+  let list: unknown = value;
+  if (typeof list === "string") {
+    try {
+      list = JSON.parse(list);
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(list) ? list.map((x) => asString(x)).filter(Boolean) : [];
+}
+
+function asObjectList<T>(value: unknown): T[] {
+  let list: unknown = value;
+  if (typeof list === "string") {
+    try {
+      list = JSON.parse(list);
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(list) ? (list.filter((x) => x && typeof x === "object") as T[]) : [];
+}
+
+/**
+ * Normalise un événement venant de l'API PHP (camelCase ou snake_case)
+ * pour garantir que chaque champ attendu par EventItem est défini.
+ */
+export function normalizeEvent(input: unknown, idx = 0): EventItem {
+  const raw: LooseRecord = input && typeof input === "object" ? (input as LooseRecord) : {};
+  const id = asString(raw.id, `evt-${idx + 1}`);
+  const date = asString(raw.date ?? raw.event_date ?? raw.eventDate).slice(0, 10);
+  const endDateRaw = raw.endDate ?? raw.end_date;
+  const capacityRaw = raw.capacity;
+  const capacity =
+    capacityRaw === null || capacityRaw === undefined || capacityRaw === ""
+      ? undefined
+      : Number(capacityRaw);
+  const registered = Number(raw.registered ?? raw.registeredCount ?? raw.registered_count ?? 0);
+  const mode = asString(raw.registrationMode ?? raw.registration_mode);
+  const image = asString(raw.image ?? raw.coverImage ?? raw.cover_image);
+  const themes = asStringList(raw.themes ?? raw.themes_json ?? raw.highlights);
+  const program = asObjectList<NonNullable<EventItem["program"]>[number]>(
+    raw.program ?? raw.program_json ?? raw.agenda
+  );
+  const speakers = asObjectList<LooseRecord>(raw.speakers).map((sp) => ({
+    id: sp.id !== undefined ? asString(sp.id) : undefined,
+    eventId: asString(sp.eventId ?? sp.event_id, id),
+    name: asString(sp.name),
+    role: asString(sp.role),
+    company: asString(sp.company),
+    topic: asString(sp.topic),
+    timeSlot: asString(sp.timeSlot ?? sp.time_slot),
+    bio: asString(sp.bio),
+    photo: asString(sp.photo),
+  }));
+  const status = asString(raw.status, "upcoming") === "past" ? "past" : "upcoming";
+
+  const evt: EventItem = {
+    id,
+    slug: asString(raw.slug, id),
+    title: asString(raw.title, "Événement GDG Lomé"),
+    subtitle: asString(raw.subtitle) || undefined,
+    category: asString(raw.category, "Meetup") as EventCategory,
+    date,
+    startTime: asString(raw.startTime ?? raw.start_time, "09:00").slice(0, 5),
+    endTime: asString(raw.endTime ?? raw.end_time, "16:00").slice(0, 5),
+    venue: asString(raw.venue, "Lomé, Togo"),
+    address: asString(raw.address) || undefined,
+    format: asString(raw.format, "Présentiel"),
+    description: asString(raw.description),
+    themes,
+    capacity: capacity !== undefined && Number.isFinite(capacity) ? capacity : undefined,
+    registered: Number.isFinite(registered) ? registered : 0,
+    image,
+    featured: asBool(raw.featured, false),
+    status,
+    registrationMode: mode === "internal" ? "internal" : mode === "external" ? "external" : undefined,
+    registrationUrl: asString(raw.registrationUrl ?? raw.registration_url) || undefined,
+    registrationLabel: asString(raw.registrationLabel ?? raw.registration_label) || undefined,
+    registrationActive: asBool(raw.registrationActive ?? raw.registration_active, status === "upcoming"),
+    whatsappMessage: asString(raw.whatsappMessage ?? raw.whatsapp_message) || undefined,
+    priceLabel: asString(raw.priceLabel ?? raw.price_label) || undefined,
+    recapTags: Array.isArray(raw.recapTags) ? asStringList(raw.recapTags) : undefined,
+    program,
+    speakers,
+  };
+  if (endDateRaw) evt.endDate = asString(endDateRaw).slice(0, 10);
+  return evt;
+}
+
+function normalizeGoodie(input: unknown, idx: number): GoodieItem {
+  const raw: LooseRecord = input && typeof input === "object" ? (input as LooseRecord) : {};
+  const price = raw.price;
+  return {
+    ...(raw as unknown as GoodieItem),
+    id: asString(raw.id, `gd-${idx + 1}`),
+    name: asString(raw.name),
+    category: asString(raw.category, "Textile") as GoodieItem["category"],
+    description: asString(raw.description),
+    price: price === null || price === undefined || price === "" ? null : Number(price),
+    priceLabel: asString(raw.priceLabel ?? raw.price_label, "Sur demande"),
+    status: asString(raw.status, "Disponible") as GoodieItem["status"],
+    sizes: asStringList(raw.sizes ?? raw.sizes_json),
+    image: asString(raw.image),
+    edition: asString(raw.edition) || undefined,
+  };
+}
+
+function normalizeArchive(input: unknown): ArchiveEdition {
+  const raw: LooseRecord = input && typeof input === "object" ? (input as LooseRecord) : {};
+  return {
+    ...(raw as unknown as ArchiveEdition),
+    year: Number(raw.year ?? 0),
+    title: asString(raw.title),
+    theme: asString(raw.theme),
+    dates: asString(raw.dates),
+    venues: asStringList(raw.venues ?? raw.venues_json),
+    summary: asString(raw.summary),
+    attendees: asString(raw.attendees),
+    sessionsCount: Number(raw.sessionsCount ?? raw.sessions_count ?? 0) || 0,
+    speakersCount: Number(raw.speakersCount ?? raw.speakers_count ?? 0) || 0,
+    coverImage: asString(raw.coverImage ?? raw.cover_image),
+    highlights: asStringList(raw.highlights ?? raw.highlights_json),
+    days: asObjectList<ArchiveEdition["days"][number]>(raw.days ?? raw.days_json),
+    speakers: asObjectList<SpeakerItem>(raw.speakers ?? raw.speakers_json),
+    gallery: asObjectList<ArchiveEdition["gallery"][number]>(raw.gallery ?? raw.gallery_json),
+    sponsors: asObjectList<ArchiveEdition["sponsors"][number]>(raw.sponsors ?? raw.sponsors_json),
+  };
 }
 
 function normalizeCallConfig(raw: Record<string, unknown>, fallback?: CallConfig): CallConfig {
@@ -139,13 +289,13 @@ export async function loadPublicSiteData(): Promise<{
       source: "seed",
     };
   }
-  const [rawSettings, events, archives, goodies, volunteers, speakers, rawSponsors, rawCalls] = await Promise.all([
+  const [rawSettings, rawEvents, rawArchives, rawGoodies, volunteers, rawSpeakers, rawSponsors, rawCalls] = await Promise.all([
     fetchPublic<Partial<SiteSettings>>("/settings", DEFAULT_SITE_SETTINGS),
-    fetchPublic<EventItem[]>("/events", SEED_EVENTS),
-    fetchPublic<ArchiveEdition[]>("/archives", SEED_ARCHIVES),
-    fetchPublic<GoodieItem[]>("/goodies", SEED_GOODIES),
+    fetchPublic<unknown[]>("/events", SEED_EVENTS),
+    fetchPublic<unknown[]>("/archives", SEED_ARCHIVES),
+    fetchPublic<unknown[]>("/goodies", SEED_GOODIES),
     fetchPublic<VolunteerItem[]>("/volunteers", SEED_VOLUNTEERS),
-    fetchPublic<SpeakerItem[]>("/speakers", SEED_SPEAKERS),
+    fetchPublic<unknown[]>("/speakers", SEED_SPEAKERS),
     fetchPublic<Record<string, unknown>[]>("/sponsors", SEED_SPONSORS as unknown as Record<string, unknown>[]),
     fetchPublic<Record<string, unknown>[]>("/calls", DEFAULT_CALL_CONFIGS as unknown as Record<string, unknown>[]),
   ]);
@@ -164,6 +314,34 @@ export async function loadPublicSiteData(): Promise<{
     const match = byType.get(def.type);
     return match ? normalizeCallConfig(match, def) : def;
   });
+
+  const events: EventItem[] = Array.isArray(rawEvents) && rawEvents.length > 0
+    ? rawEvents.map((e, idx) => normalizeEvent(e, idx))
+    : SEED_EVENTS;
+  const archives: ArchiveEdition[] = Array.isArray(rawArchives) && rawArchives.length > 0
+    ? rawArchives.map((a) => normalizeArchive(a))
+    : SEED_ARCHIVES;
+  const goodies: GoodieItem[] = Array.isArray(rawGoodies) && rawGoodies.length > 0
+    ? rawGoodies.map((g, idx) => normalizeGoodie(g, idx))
+    : SEED_GOODIES;
+  const speakers: SpeakerItem[] = Array.isArray(rawSpeakers) && rawSpeakers.length > 0
+    ? rawSpeakers
+        .map((sp) => {
+          const r: LooseRecord = sp && typeof sp === "object" ? (sp as LooseRecord) : {};
+          return {
+            id: r.id !== undefined ? asString(r.id) : undefined,
+            eventId: asString(r.eventId ?? r.event_id),
+            name: asString(r.name),
+            role: asString(r.role),
+            company: asString(r.company),
+            topic: asString(r.topic),
+            timeSlot: asString(r.timeSlot ?? r.time_slot),
+            bio: asString(r.bio),
+            photo: asString(r.photo),
+          };
+        })
+        .filter((sp) => sp.name !== "")
+    : SEED_SPEAKERS;
 
   return {
     settings: normalizeSettings(rawSettings),

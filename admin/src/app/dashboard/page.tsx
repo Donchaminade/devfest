@@ -133,6 +133,52 @@ function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
+function normalizeAdminEvent(
+  raw: Record<string, unknown>,
+  idx: number,
+  local?: AdminEvent
+): AdminEvent {
+  const str = (v: unknown, fallback = "") =>
+    v === null || v === undefined || v === "" ? fallback : String(v);
+  const bool = (v: unknown, fallback: boolean) => {
+    if (typeof v === "boolean") return v;
+    if (typeof v === "number") return v !== 0;
+    if (typeof v === "string") return ["1", "true", "yes", "on"].includes(v.trim().toLowerCase());
+    return fallback;
+  };
+  const id = str(raw.id, local?.id ?? `evt-${idx + 1}`);
+  const status = str(raw.status, local?.status ?? "upcoming") === "past" ? "past" : "upcoming";
+  const modeRaw = str(raw.registrationMode ?? raw.registration_mode, local?.registrationMode ?? "");
+  const capacityRaw = raw.capacity ?? local?.capacity;
+  const capacity =
+    capacityRaw === null || capacityRaw === undefined || capacityRaw === ""
+      ? undefined
+      : Number(capacityRaw);
+  return {
+    ...(local ?? {}),
+    id,
+    slug: str(raw.slug, local?.slug ?? id),
+    title: str(raw.title, local?.title ?? "Événement GDG Lomé"),
+    subtitle: str(raw.subtitle, local?.subtitle ?? "") || undefined,
+    category: str(raw.category, local?.category ?? "Meetup"),
+    date: str(raw.date ?? raw.event_date, local?.date ?? "").slice(0, 10),
+    startTime: str(raw.startTime ?? raw.start_time, local?.startTime ?? "09:00").slice(0, 5),
+    endTime: str(raw.endTime ?? raw.end_time, local?.endTime ?? "16:00").slice(0, 5),
+    venue: str(raw.venue, local?.venue ?? "Lomé, Togo"),
+    address: str(raw.address, local?.address ?? "") || undefined,
+    capacity: capacity !== undefined && Number.isFinite(capacity) ? capacity : undefined,
+    format: str(raw.format, local?.format ?? "Présentiel"),
+    description: str(raw.description, local?.description ?? ""),
+    status,
+    registrationMode: modeRaw === "internal" ? "internal" : modeRaw === "external" ? "external" : local?.registrationMode ?? "external",
+    registrationUrl: str(raw.registrationUrl ?? raw.registration_url, local?.registrationUrl ?? ""),
+    registrationLabel: str(raw.registrationLabel ?? raw.registration_label, local?.registrationLabel ?? "S'inscrire"),
+    registrationActive: bool(raw.registrationActive ?? raw.registration_active, local?.registrationActive ?? status === "upcoming"),
+    image: str(raw.image ?? raw.coverImage ?? raw.cover_image, local?.image ?? ""),
+    featured: bool(raw.featured, local?.featured ?? false),
+  };
+}
+
 export default function AdminDashboardPage() {
   const router = useRouter();
   const [tab, setTab] = useState<SectionTab>("overview");
@@ -319,11 +365,12 @@ export default function AdminDashboardPage() {
           Accept: "application/json",
           Authorization: "Bearer " + token,
         };
-        const [settingsRes, callsRes, appsRes, sponsorsRes] = await Promise.all([
+        const [settingsRes, callsRes, appsRes, sponsorsRes, eventsRes] = await Promise.all([
           fetch(API_URL + "/settings", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/calls", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/admin/applications", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/sponsors", { headers, cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/events", { headers, cache: "no-store" }).catch(() => null),
         ]);
 
         if (cancelled) return;
@@ -337,6 +384,7 @@ export default function AdminDashboardPage() {
         const callsJson = callsRes && callsRes.ok ? await callsRes.json().catch(() => null) : null;
         const appsJson = appsRes && appsRes.ok ? await appsRes.json().catch(() => null) : null;
         const sponsorsJson = sponsorsRes && sponsorsRes.ok ? await sponsorsRes.json().catch(() => null) : null;
+        const eventsJson = eventsRes && eventsRes.ok ? await eventsRes.json().catch(() => null) : null;
 
         if (cancelled) return;
 
@@ -345,6 +393,7 @@ export default function AdminDashboardPage() {
           const remoteCalls = Array.isArray(callsJson?.data) ? callsJson.data : null;
           const remoteApps = Array.isArray(appsJson?.data) ? appsJson.data : null;
           const remoteSponsors = Array.isArray(sponsorsJson?.data) ? sponsorsJson.data : null;
+          const remoteEvents = Array.isArray(eventsJson?.data) ? eventsJson.data : null;
 
           const nextSettings = remoteSettings
             ? {
@@ -386,6 +435,13 @@ export default function AdminDashboardPage() {
             calls: nextCalls,
             applications: remoteApps ?? prev.applications,
             sponsors: remoteSponsors && remoteSponsors.length > 0 ? remoteSponsors : prev.sponsors,
+            events:
+              remoteEvents && remoteEvents.length > 0
+                ? remoteEvents.map((raw: Record<string, unknown>, idx: number) => {
+                    const local = prev.events.find((x) => x.id === raw.id || x.slug === raw.slug);
+                    return normalizeAdminEvent(raw, idx, local);
+                  })
+                : prev.events,
           };
           saveLocalAdminData(merged);
           return merged;
