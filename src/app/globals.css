@@ -806,3 +806,16 @@ html.dark .apf-mobile-link:hover {
     transform: none;
   }
 }
+
+
+/* Hero accueil : titre dimensionné aussi selon la hauteur d'écran pour garder le compte à rebours visible sans scroll */
+@media (min-width: 768px) {
+  .hero-title-home {
+    font-size: clamp(3.25rem, min(8.5vw, 12vh), 7.5rem);
+  }
+}
+
+/* Indicateur de scroll masqué sur écrans peu hauts pour ne pas chevaucher le compte à rebours */
+@media (min-width: 768px) and (max-height: 860px) {
+  .apf-scroll-hint { display: none; }
+}

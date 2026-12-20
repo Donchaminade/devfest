@@ -180,7 +180,7 @@ export default function HomePage() {
       {/* 1. HERO — identique au Hero Africa Power Platform, couleurs GDG */}
       <section
         id="hero"
-        className="relative flex min-h-[calc(100svh-4.5rem)] items-center overflow-hidden bg-[var(--bg)] pb-24 pt-8 md:pt-12 lg:min-h-[calc(100svh-5rem)]"
+        className="relative flex min-h-[calc(100svh-4.5rem)] items-center overflow-hidden bg-[var(--bg)] pb-24 pt-8 md:pb-12 md:pt-6 lg:min-h-[calc(100svh-5rem)] lg:pb-8 lg:pt-4"
       >
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
           <span className="apf-orb apf-orb-red" style={{ top: "-10%", left: "-8%" }} />
@@ -196,7 +196,7 @@ export default function HomePage() {
           <BrandBars three className="h-[78vh] max-h-[760px] w-auto opacity-90" animated />
         </div>
 
-        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-start px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-start px-4 py-16 sm:px-6 md:py-4 lg:px-8 lg:py-3">
           <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--ink)]/[0.04] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.28em] text-[var(--ink)]">
             <span className="flex items-end gap-[3px]" aria-hidden="true">
               <i className="block h-2.5 w-[3px] -skew-x-[18deg] rounded-[1px] bg-[#F9AB00]" />
@@ -206,23 +206,23 @@ export default function HomePage() {
             ÉDITION 2027 · LOMÉ, TOGO
           </div>
 
-          <h1 className="hero-title mt-7 max-w-5xl">
+          <h1 className="hero-title hero-title-home mt-7 max-w-6xl md:mt-4">
             DevFest &amp; GDG
             <br />
             Lomé <span className="text-[#4285F4]">2027</span>
           </h1>
 
-          <p className="mt-6 max-w-2xl font-apf text-lg font-semibold leading-snug text-[var(--title)] md:text-2xl">
+          <p className="mt-6 max-w-2xl font-apf text-lg font-semibold md:mt-3 leading-snug text-[var(--title)] md:text-2xl">
             Destination Lomé — Ensemble, construisons l&apos;avenir technologique du Togo.
           </p>
 
-          <p className="mt-4 max-w-2xl text-base leading-relaxed text-[var(--muted)] md:text-lg">
+          <p className="mt-4 max-w-2xl text-base leading-relaxed md:mt-2.5 text-[var(--muted)] md:text-lg">
             Rejoignez la communauté Google Developer Group Lomé tout au long de l&apos;année :
             Build with AI, Cloud Study Jams, meetups Flutter &amp; Firebase et la grande conférence
             annuelle DevFest Lomé.
           </p>
 
-          <div className="mt-9 flex flex-wrap items-center gap-3">
+          <div className="mt-9 flex flex-wrap items-center gap-3 md:mt-5">
             {heroPrimary && (
               <CtaLink
                 cta={heroPrimary}
@@ -259,8 +259,8 @@ export default function HomePage() {
             )}
           </div>
 
-          <div className="mt-12 w-full max-w-2xl">
-            <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] text-[var(--muted)]">
+          <div className="mt-12 w-full max-w-2xl md:mt-5">
+            <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] md:mb-2 text-[var(--muted)]">
               Le compte à rebours est lancé
             </p>
             <div className="grid grid-cols-4 gap-2 sm:gap-3" role="timer" aria-label="Compte à rebours DevFest Lomé 2027">
@@ -272,7 +272,7 @@ export default function HomePage() {
               ].map((item, i, arr) => (
                 <div
                   key={item.label}
-                  className="relative flex flex-col items-center rounded-2xl border border-[var(--border)] bg-white/75 px-2 py-4 sm:py-5"
+                  className="relative flex flex-col items-center rounded-2xl border border-[var(--border)] bg-white/75 px-2 py-4 sm:py-5 md:py-2.5"
                 >
                   <span className="font-apf text-3xl font-bold tabular-nums text-[var(--title)] sm:text-5xl">
                     {String(item.val).padStart(2, "0")}
