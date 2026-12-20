@@ -62,11 +62,23 @@ export function SiteDataProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    loadPublicSiteData().then((loaded) => {
-      if (active) setData(loaded);
-    });
+    const refresh = () => {
+      loadPublicSiteData().then((loaded) => {
+        if (active) setData(loaded);
+      });
+    };
+    refresh();
+    // Recharge les réglages (dont l'état des boutons CTA) dès que l'onglet
+    // redevient visible, pour refléter sans délai les changements faits dans l'Admin.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
 

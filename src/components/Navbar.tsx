@@ -75,7 +75,12 @@ export function Navbar() {
     return pathname === href || pathname.startsWith(href + "/");
   };
 
-  const registrationOn = Boolean(settings.registrationActive && settings.registrationUrl);
+  const heroPrimaryCta = settings.homeCtas?.find((c) => c.id === "hero_primary");
+  const heroPrimaryOn = !heroPrimaryCta || heroPrimaryCta.enabled !== false;
+  const registrationOn = Boolean(settings.registrationActive && settings.registrationUrl && heroPrimaryOn);
+  const registrationOffTitle = !settings.registrationActive
+    ? settings.registrationClosedLabel || "Inscriptions fermées"
+    : "Actuellement indisponible";
 
   return (
     <>
@@ -137,9 +142,15 @@ export function Navbar() {
                 {settings.registrationLabel || "S'inscrire"}
               </a>
             ) : (
-              <span className="hidden whitespace-nowrap rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-semibold text-[var(--muted)] sm:inline-flex">
-                {settings.registrationClosedLabel || "Inscriptions fermées"}
-              </span>
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                title={registrationOffTitle}
+                className="hidden whitespace-nowrap rounded-full bg-[#4285F4] px-4 py-2 text-xs font-bold tracking-wide text-white opacity-50 cursor-not-allowed select-none pointer-events-none sm:inline-flex"
+              >
+                {settings.registrationLabel || "S'inscrire"}
+              </button>
             )}
 
             <button
@@ -216,9 +227,15 @@ export function Navbar() {
                     {settings.registrationLabel || "S'inscrire maintenant"}
                   </a>
                 ) : (
-                  <span className="inline-flex w-full items-center justify-center rounded-full border border-[var(--border)] px-5 py-3.5 text-sm font-semibold text-[var(--muted)]">
-                    {settings.registrationClosedLabel || "Inscriptions fermées"}
-                  </span>
+                  <button
+                    type="button"
+                    disabled
+                    aria-disabled="true"
+                    title={registrationOffTitle}
+                    className="inline-flex w-full items-center justify-center rounded-full bg-[#4285F4] px-5 py-3.5 text-sm font-bold text-white opacity-50 cursor-not-allowed select-none pointer-events-none"
+                  >
+                    {settings.registrationLabel || "S'inscrire maintenant"}
+                  </button>
                 )}
                 <Link
                   href="/partenariat"
