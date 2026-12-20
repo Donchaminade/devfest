@@ -1171,7 +1171,7 @@ export default function AdminDashboardPage() {
     <div className="min-h-screen flex bg-[#F5F7FD] text-[#161519]">
       {/* Dark Sidebar (#111318) strictly in GDG palette */}
       {/* Dark Sidebar (#111318) strictly in GDG palette */}
-      <aside className="hidden lg:flex lg:sticky lg:top-0 lg:h-screen lg:max-h-screen lg:self-start lg:overflow-hidden w-[268px] shrink-0 flex-col bg-[#111318] text-white border-r border-white/10">
+      <aside className="hidden lg:flex fixed inset-y-0 left-0 z-30 h-screen max-h-screen overflow-hidden w-[268px] shrink-0 flex-col bg-[#111318] text-white border-r border-white/10">
         <div className="flex shrink-0 items-center gap-3.5 px-5 py-5 border-b border-white/10">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] border border-white/10">
             <img src="/images/logos/gdg-mark.png" alt="Logo GDG Lomé" className="h-6 w-auto object-contain" />
@@ -1301,7 +1301,7 @@ export default function AdminDashboardPage() {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 w-full min-h-screen lg:pl-[268px]">
         {/* Crisp White Top Bar */}
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-[#DFE4ED] bg-white px-4 sm:px-6">
           <div className="flex items-center gap-3">
