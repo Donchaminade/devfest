@@ -16,8 +16,12 @@ import {
   Upload,
   X,
   AlertCircle,
+  Bot,
+  Loader2,
+  RotateCcw,
 } from "lucide-react";
 import type { AutomationCategory, AutomationRule } from "@/lib/admin-store";
+import { AiSettingsManager } from "./AiSettingsManager";
 
 interface AutomationsManagerProps {
   automations: AutomationRule[];
@@ -258,6 +262,15 @@ export function AutomationsManager({
   const [saving, setSaving] = useState(false);
   const [uploadingPoster, setUploadingPoster] = useState(false);
 
+  // Sub-tab state (Catalogue & Éditeur vs Configuration IA Grok)
+  const [activeSubTab, setActiveSubTab] = useState<"catalog" | "ai-settings">("catalog");
+
+  // Grok email optimizer state
+  const [aiTone, setAiTone] = useState<"variante" | "chaleureux" | "dynamique" | "professionnel">("variante");
+  const [aiOptimizing, setAiOptimizing] = useState(false);
+  const [prevAiDraft, setPrevAiDraft] = useState<{ subject: string; body: string; ctaLabel: string } | null>(null);
+  const [aiNotice, setAiNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
   // Test email state
   const [testEmail, setTestEmail] = useState(currentUserEmail || "info@gdglome.org");
   const [sendingTest, setSendingTest] = useState(false);
@@ -316,6 +329,8 @@ export function AutomationsManager({
     setDraftRequirePoster(Boolean(rule.require_poster));
     setTestEmail(currentUserEmail || "info@gdglome.org");
     setTestStatus(null);
+    setPrevAiDraft(null);
+    setAiNotice(null);
     setPreviewMode("desktop");
     if (focusTest) {
       setTimeout(() => {
@@ -327,6 +342,74 @@ export function AutomationsManager({
   const closeEditor = () => {
     setEditingRule(null);
     setTestStatus(null);
+    setPrevAiDraft(null);
+    setAiNotice(null);
+  };
+
+  const handleOptimizeWithGrok = async () => {
+    if (!editingRule || isReadOnly || aiOptimizing) return;
+    setAiOptimizing(true);
+    setAiNotice(null);
+    const snapshot = {
+      subject: draftSubject,
+      body: draftBody,
+      ctaLabel: draftCtaLabel,
+    };
+    try {
+      const token =
+        typeof window !== "undefined" ? localStorage.getItem("gdg-admin-token") || "" : "";
+      const res = await fetch(`${apiUrl}/admin/ai/optimize-email`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+        },
+        body: JSON.stringify({
+          subject: draftSubject,
+          body: draftBody,
+          ctaLabel: draftCtaLabel,
+          tone: aiTone,
+          ruleTitle: editingRule.name,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json?.ok === false) {
+        setAiNotice({
+          kind: "err",
+          text: json?.error || "Optimisation indisponible pour le moment.",
+        });
+        return;
+      }
+      const d = json?.data ?? json;
+      setPrevAiDraft(snapshot);
+      if (typeof d.subject === "string" && d.subject.trim()) setDraftSubject(d.subject);
+      if (typeof d.body === "string" && d.body.trim()) setDraftBody(d.body);
+      if (typeof d.ctaLabel === "string") setDraftCtaLabel(d.ctaLabel);
+      setAiNotice({
+        kind: "ok",
+        text:
+          d.mode === "xai"
+            ? `Variante Grok (${d.model || "grok"}) appliquée · variables conservées.`
+            : "Variante locale appliquée (ajoutez votre clé xAI dans Configuration IA pour Grok).",
+      });
+    } catch {
+      setAiNotice({
+        kind: "err",
+        text: "Erreur réseau lors du rafraîchissement avec Grok.",
+      });
+    } finally {
+      setAiOptimizing(false);
+    }
+  };
+
+  const handleRevertAiDraft = () => {
+    if (!prevAiDraft) return;
+    setDraftSubject(prevAiDraft.subject);
+    setDraftBody(prevAiDraft.body);
+    setDraftCtaLabel(prevAiDraft.ctaLabel);
+    setPrevAiDraft(null);
+    setAiNotice(null);
   };
 
   const insertVariable = (token: string) => {
@@ -441,6 +524,44 @@ export function AutomationsManager({
 
   return (
     <div className="space-y-5">
+      {/* Sous-onglets Automatisations & Configuration IA (Grok) */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#DFE4ED] bg-white p-1.5">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab("catalog")}
+          className={
+            "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition " +
+            (activeSubTab === "catalog"
+              ? "bg-[#111827] text-white"
+              : "text-[#4B5563] hover:bg-[#F8FAFC] hover:text-[#111827]")
+          }
+        >
+          <Mail className="h-3.5 w-3.5" />
+          Catalogue &amp; Éditeur ({automations.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab("ai-settings")}
+          className={
+            "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition " +
+            (activeSubTab === "ai-settings"
+              ? "bg-[#111827] text-white"
+              : "text-[#4B5563] hover:bg-[#F8FAFC] hover:text-[#111827]")
+          }
+        >
+          <Bot className="h-3.5 w-3.5" />
+          Configuration IA (Grok)
+        </button>
+      </div>
+
+      {activeSubTab === "ai-settings" ? (
+        <AiSettingsManager
+          apiUrl={apiUrl}
+          isReadOnly={isReadOnly}
+          onNotify={onNotify}
+        />
+      ) : (
+      <>
       {/* Top summary & search bar */}
       <div className="rounded-2xl border border-[#DFE4ED] bg-white p-4 space-y-4">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -791,6 +912,71 @@ export function AutomationsManager({
                   </div>
                 </div>
 
+                {/* Optimiser / Rafraîchir avec Grok */}
+                <div className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#111827]">
+                      <Bot className="h-3.5 w-3.5 text-[#4285F4]" />
+                      Optimiser / Rafraîchir avec Grok
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        aria-label="Ton de réécriture Grok"
+                        value={aiTone}
+                        disabled={isReadOnly || aiOptimizing}
+                        onChange={(e) =>
+                          setAiTone(
+                            e.target.value as "variante" | "chaleureux" | "dynamique" | "professionnel"
+                          )
+                        }
+                        className="rounded-lg border border-[#DFE4ED] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#111827] focus:border-[#4285F4] focus:outline-none"
+                      >
+                        <option value="variante">Variante fraîche</option>
+                        <option value="chaleureux">Chaleureux</option>
+                        <option value="dynamique">Dynamique</option>
+                        <option value="professionnel">Professionnel</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={isReadOnly || aiOptimizing}
+                        onClick={() => void handleOptimizeWithGrok()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#4285F4] px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-[#1967D2] disabled:opacity-50"
+                      >
+                        {aiOptimizing ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Bot className="h-3.5 w-3.5" />
+                        )}
+                        Rafraîchir le texte (Grok)
+                      </button>
+                    </div>
+                  </div>
+                  {(aiNotice || prevAiDraft) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#E5E7EB]">
+                      {aiNotice && (
+                        <span
+                          className={
+                            "text-[11px] font-semibold " +
+                            (aiNotice.kind === "ok" ? "text-[#137333]" : "text-[#C5221F]")
+                          }
+                        >
+                          {aiNotice.text}
+                        </span>
+                      )}
+                      {prevAiDraft && (
+                        <button
+                          type="button"
+                          onClick={handleRevertAiDraft}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#DFE4ED] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#111827] hover:bg-[#F1F5F9]"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Annuler la variante
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 {/* Body Textarea */}
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-[#111827]">
@@ -1032,6 +1218,8 @@ export function AutomationsManager({
             </div>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

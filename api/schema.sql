@@ -364,3 +364,9 @@ CREATE TABLE IF NOT EXISTS goodies_orders (
   INDEX idx_orders_payment (payment_status, created_at),
   INDEX idx_orders_delivery (delivery_status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS settings (
+  key_name VARCHAR(100) PRIMARY KEY,
+  value_json LONGTEXT NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
