@@ -3,7 +3,11 @@
 import React, { useMemo, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
+  Clock,
   Download,
+  Eye,
+  History,
   Image as ImageIcon,
   Mail,
   Send,
@@ -33,6 +37,23 @@ interface NewsletterChatProps {
 
 const PAGE_SIZE = 6;
 
+const SCROLL_STYLE =
+  "[scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#CBD5E1]";
+
+function viaLabel(via: NewsletterBroadcast["via"]) {
+  if (via === "native+mailerlite") return "Hostinger + MailerLite";
+  if (via === "native") return "Hostinger natif";
+  if (via === "mailerlite") return "MailerLite";
+  return "Mode local";
+}
+
+function formatSentAt(value: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(value || "");
+  if (!m) return value;
+  const months = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+  return m[3] + " " + months[Number(m[2]) - 1] + " " + m[1] + " · " + m[4] + ":" + m[5];
+}
+
 export function NewsletterChat({
   subscribers,
   broadcasts,
@@ -51,12 +72,30 @@ export function NewsletterChat({
   const [subSearch, setSubSearch] = useState("");
   const [subPage, setSubPage] = useState(1);
 
-  // Chat composer state
+  // Composer state
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [posterUrl, setPosterUrl] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+
+  // History state
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const activeCount = subscribers.filter((s) => s.active).length;
+
+  // Historique : la diffusion la plus récente en premier (tri d'affichage uniquement)
+  const sortedBroadcasts = useMemo(() => {
+    return broadcasts
+      .map((bc, i) => ({ bc, i }))
+      .sort((a, b) => {
+        const ta = Date.parse((a.bc.sentAt || "").replace(" ", "T"));
+        const tb = Date.parse((b.bc.sentAt || "").replace(" ", "T"));
+        if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb) return tb - ta;
+        return a.i - b.i;
+      })
+      .map((x) => x.bc);
+  }, [broadcasts]);
 
   const filteredSubs = useMemo(() => {
     const q = subSearch.trim().toLowerCase();
@@ -102,6 +141,21 @@ export function NewsletterChat({
     URL.revokeObjectURL(url);
   };
 
+  const handlePosterFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setUploading(true);
+    try {
+      const url = await onUploadImage(f);
+      if (url) setPosterUrl(url);
+    } finally {
+      setUploading(false);
+      e.target.value = "";
+    }
+  };
+
+  const canSend = Boolean(subject.trim() && body.trim()) && !uploading;
+
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim() || !body.trim()) return;
@@ -113,18 +167,22 @@ export function NewsletterChat({
     setSubject("");
     setBody("");
     setPosterUrl("");
+    setShowPreview(false);
   };
+
+  const senderName = mailerLite.senderName || "GDG Lomé";
+  const senderEmail = mailerLite.senderEmail || "info@gdglome.org";
 
   return (
     <div className="space-y-5">
       {/* Top Broadcast Toolbar */}
       <div className="rounded-2xl border border-[#DFE4ED] bg-white p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#E8F0FE] text-[#4285F4]">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#E8F0FE] text-[#4285F4]">
             <Mail className="h-5 w-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-bold text-[#161519]">
                 Newsletter (Hostinger natif + MailerLite optionnel)
               </h2>
@@ -308,101 +366,262 @@ export function NewsletterChat({
         </DataTableShell>
       )}
 
-      {/* Chat-like Broadcast Feed + Bottom Compose Bar */}
-      <div className="rounded-2xl border border-[#DFE4ED] bg-white overflow-hidden flex flex-col">
-        <div className="border-b border-[#DFE4ED] bg-[#F8FAFC] px-4 py-3 flex items-center justify-between text-xs">
-          <span className="font-bold text-[#161519]">
-            Fil des diffusions envoyées ({broadcasts.length})
-          </span>
-          <span className="text-[#5F6368]">
-            Expéditeur : <strong>{mailerLite.senderName}</strong> ({mailerLite.senderEmail})
-          </span>
-        </div>
-
-        {/* Chronological Broadcast Messages */}
-        <div className="p-5 space-y-4 bg-[#F5F7FD]/70 max-h-[460px] overflow-y-auto">
-          {broadcasts.map((bc) => (
-            <div key={bc.id} className="flex justify-end">
-              <div className="w-full max-w-2xl rounded-2xl rounded-tr-sm border border-[#DFE4ED] bg-white p-4 shadow-sm space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#161519]">{bc.subject}</span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded-full bg-[#E6F4EA] px-2.5 py-0.5 text-[10px] font-bold text-[#137333]">
-                      {bc.via === "native+mailerlite" ? "Hostinger + MailerLite" : bc.via === "native" ? "Hostinger natif" : bc.via === "mailerlite" ? "MailerLite" : "Mode local"} · {bc.recipientCount} destinataires
-                    </span>
-                    <span className="text-[11px] text-[#5F6368]">{bc.sentAt}</span>
-                  </div>
-                </div>
-                <p className="text-xs leading-relaxed text-[#3C4043] whitespace-pre-line">
-                  {bc.body}
+      {/* Editorial 2-column layout: composer (left) + history (right) */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+        {/* LEFT — Nouvelle diffusion */}
+        <form
+          onSubmit={handleSend}
+          className="lg:col-span-7 flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-5 py-4 sm:px-6">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E8F0FE] text-[#4285F4]">
+                <Send className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-[#111827]">Nouvelle diffusion</h3>
+                <p className="truncate text-xs text-[#5F6368]">
+                  Expéditeur : <span className="font-semibold text-[#111827]">{senderName}</span> · {senderEmail}
                 </p>
-                {bc.posterUrl && (
-                  <div className="overflow-hidden rounded-xl border border-[#DFE4ED] max-w-xs">
-                    <img src={bc.posterUrl} alt="Affiche jointe" className="w-full h-36 object-cover" />
-                  </div>
-                )}
               </div>
             </div>
-          ))}
-        </div>
-
-        {/* Bottom Chat Composer */}
-        <form onSubmit={handleSend} className="border-t border-[#DFE4ED] bg-white p-4 space-y-3">
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="text"
-              required
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              placeholder="Objet de la newsletter (ex. Rappel Build with AI Lomé 2027)..."
-              className="flex-1 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#161519] outline-none focus:border-[#4285F4] focus:bg-white"
-            />
-            <label className="adm-btn-soft inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3.5 py-2 text-xs font-bold text-[#161519] ">
-              <ImageIcon className="h-3.5 w-3.5 text-[#F9AB00]" />
-              {posterUrl ? "Affiche jointe" : "Joindre affiche"}
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (f) {
-                    const url = await onUploadImage(f);
-                    setPosterUrl(url);
-                  }
-                }}
-              />
-            </label>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#CEEAD6] bg-[#E6F4EA] px-2.5 py-1 text-[11px] font-bold text-[#137333]">
+              <Users className="h-3 w-3" />
+              {activeCount} abonné{activeCount > 1 ? "s" : ""} actif{activeCount > 1 ? "s" : ""}
+            </span>
           </div>
 
-          {posterUrl && (
-            <div className="flex items-center gap-2 rounded-xl bg-[#F8FAFC] border border-[#DFE4ED] p-2">
-              <img src={posterUrl} alt="Aperçu affiche" className="h-10 w-16 rounded-lg object-cover" />
-              <span className="text-[11px] text-[#5F6368] flex-1 truncate">Affiche prête à être jointe à l&apos;email</span>
-              <button type="button" onClick={() => setPosterUrl("")} className="text-[#EA4335] p-1">
-                <X className="h-3.5 w-3.5" />
+          <div className="flex-1 space-y-5 px-5 py-5 sm:px-6">
+            <div>
+              <label htmlFor="nl-subject" className="mb-1.5 block text-xs font-bold text-[#111827]">
+                Objet
+              </label>
+              <input
+                id="nl-subject"
+                type="text"
+                required
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="Ex. Rappel Build with AI Lomé 2027"
+                className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-3 text-sm font-semibold text-[#111827] placeholder:font-normal placeholder:text-[#9AA0A6] outline-none transition-colors focus:border-[#4285F4] focus:bg-white"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label htmlFor="nl-body" className="block text-xs font-bold text-[#111827]">
+                  Message
+                </label>
+                <span className="text-[11px] text-[#5F6368]">{body.length} caractères</span>
+              </div>
+              <textarea
+                id="nl-body"
+                required
+                rows={8}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder="Rédigez votre message pour toute la communauté GDG Lomé..."
+                className={
+                  "w-full min-h-[190px] resize-y rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-3 text-sm leading-relaxed text-[#111827] placeholder:text-[#9AA0A6] outline-none transition-colors focus:border-[#4285F4] focus:bg-white " +
+                  SCROLL_STYLE
+                }
+              />
+            </div>
+
+            <div>
+              <p className="mb-1.5 text-xs font-bold text-[#111827]">
+                Affiche / Visuel <span className="font-normal text-[#5F6368]">(optionnel)</span>
+              </p>
+              {posterUrl ? (
+                <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                  <img
+                    src={posterUrl}
+                    alt="Aperçu de l'affiche"
+                    className="h-16 w-28 shrink-0 rounded-lg border border-slate-200 bg-white object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-[#111827]">Affiche jointe</p>
+                    <p className="text-[11px] text-[#5F6368]">Elle sera intégrée en haut de l&apos;email envoyé.</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <label className="adm-btn-soft inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#111827]">
+                      Changer
+                      <input type="file" accept="image/*" className="hidden" onChange={handlePosterFile} />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setPosterUrl("")}
+                      aria-label="Retirer l'affiche"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#FCE8E6] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#EA4335] hover:bg-[#FCE8E6]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Retirer
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] px-4 py-6 text-center transition-colors hover:border-[#4285F4] hover:bg-[#F3F7FE]">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#4285F4] border border-slate-200">
+                    <ImageIcon className="h-4 w-4" />
+                  </span>
+                  <span className="text-xs font-bold text-[#111827]">
+                    {uploading ? "Envoi de l'image en cours..." : "Ajouter une affiche"}
+                  </span>
+                  <span className="text-[11px] text-[#5F6368]">PNG ou JPG · affichée en haut de l&apos;email</span>
+                  <input type="file" accept="image/*" className="hidden" onChange={handlePosterFile} />
+                </label>
+              )}
+            </div>
+
+            {showPreview && (
+              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#5F6368]">Aperçu de l&apos;email</p>
+                  <button type="button" onClick={() => setShowPreview(false)} className="text-[#5F6368]" aria-label="Fermer l'aperçu">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                  <div className="border-b border-slate-200 px-4 py-3">
+                    <p className="text-[11px] text-[#5F6368]">
+                      De : <span className="font-semibold text-[#111827]">{senderName}</span> ({senderEmail})
+                    </p>
+                    <p className="mt-0.5 text-sm font-bold text-[#111827]">{subject.trim() || "(Objet de la newsletter)"}</p>
+                  </div>
+                  {posterUrl && <img src={posterUrl} alt="Affiche" onError={(e) => { e.currentTarget.style.display = "none"; }} className="max-h-64 w-full object-cover" />}
+                  <p className="whitespace-pre-line px-4 py-4 text-sm leading-relaxed text-[#3C4043]">
+                    {body.trim() || "(Votre message apparaîtra ici)"}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-3 border-t border-slate-200 bg-[#F8FAFC] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <p className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11px] text-[#5F6368]">
+              <Mail className="h-3.5 w-3.5" />
+              Envoi natif Hostinger · {activeCount} destinataire{activeCount > 1 ? "s" : ""}
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowPreview((v) => !v)}
+                className="adm-btn-soft inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-[#111827]"
+              >
+                <Eye className="h-3.5 w-3.5 text-[#4285F4]" />
+                {showPreview ? "Masquer l'aperçu" : "Aperçu"}
+              </button>
+              <button
+                type="submit"
+                disabled={!canSend}
+                className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#4285F4] px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#2b6ee0] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Send className="h-4 w-4" />
+                Envoyer à tous ({activeCount})
               </button>
             </div>
-          )}
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2.5">
-            <textarea
-              required
-              rows={3}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="Rédigez votre message pour toute la communauté GDG Lomé..."
-              className="flex-1 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#161519] outline-none focus:border-[#4285F4] focus:bg-white resize-none"
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#4285F4] px-5 py-3 text-xs font-bold text-white hover:bg-[#2b6ee0] shrink-0"
-            >
-              <Send className="h-4 w-4" />
-              Envoyer à tous ({activeCount})
-            </button>
           </div>
         </form>
+
+        {/* RIGHT — Historique des diffusions */}
+        <section className="lg:col-span-5 flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F1F3F6] text-[#5F6368]">
+                <History className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-[#111827]">Historique des diffusions</h3>
+                <p className="text-xs text-[#5F6368]">
+                  {broadcasts.length} diffusion{broadcasts.length > 1 ? "s" : ""} envoyée{broadcasts.length > 1 ? "s" : ""}
+                </p>
+              </div>
+            </div>
+            <span className="rounded-full bg-[#F1F3F6] px-2.5 py-1 text-[11px] font-bold text-[#111827]">
+              {broadcasts.length}
+            </span>
+          </div>
+
+          <div className={"max-h-[520px] space-y-3 overflow-y-auto bg-[#F8FAFC] p-4 lg:max-h-[640px] " + SCROLL_STYLE}>
+            {broadcasts.length === 0 && (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center">
+                <p className="text-xs font-bold text-[#111827]">Aucune diffusion pour le moment</p>
+                <p className="mt-1 text-[11px] text-[#5F6368]">Vos newsletters envoyées apparaîtront ici.</p>
+              </div>
+            )}
+
+            {sortedBroadcasts.map((bc) => {
+              const open = expandedId === bc.id;
+              return (
+                <article
+                  key={bc.id}
+                  className={
+                    "w-full overflow-hidden rounded-xl border bg-white transition-colors " +
+                    (open ? "border-[#4285F4]/40" : "border-slate-200 hover:border-slate-300")
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId(open ? null : bc.id)}
+                    aria-expanded={open}
+                    className="block w-full p-4 text-left"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] px-2 py-0.5 text-[10px] font-bold text-[#137333]">
+                        <CheckCircle2 className="h-3 w-3" />
+                        {viaLabel(bc.via)} · {bc.recipientCount} destinataire{bc.recipientCount > 1 ? "s" : ""}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#5F6368]">
+                        <Clock className="h-3 w-3" />
+                        {formatSentAt(bc.sentAt)}
+                      </span>
+                    </div>
+
+                    <div className="mt-2.5 flex gap-3">
+                      <div className="min-w-0 flex-1">
+                        <h4 className={"text-sm font-bold leading-snug text-[#111827] " + (open ? "" : "line-clamp-2")}>
+                          {bc.subject}
+                        </h4>
+                        {!open && (
+                          <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs leading-relaxed text-[#5F6368]">
+                            {bc.body}
+                          </p>
+                        )}
+                      </div>
+                      {!open && bc.posterUrl && (
+                        <img
+                          src={bc.posterUrl}
+                          alt="Affiche jointe"
+                          onError={(e) => { e.currentTarget.style.display = "none"; }}
+                          className="h-16 w-24 shrink-0 rounded-lg border border-slate-200 object-cover"
+                        />
+                      )}
+                    </div>
+
+                    <span className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#4285F4]">
+                      {open ? "Réduire" : "Voir le contenu complet"}
+                      <ChevronDown className={"h-3.5 w-3.5 transition-transform " + (open ? "rotate-180" : "")} />
+                    </span>
+                  </button>
+
+                  {open && (
+                    <div className="border-t border-slate-200 px-4 pb-4 pt-3">
+                      {bc.posterUrl && (
+                        <img
+                          src={bc.posterUrl}
+                          alt="Affiche jointe"
+                          onError={(e) => { e.currentTarget.style.display = "none"; }}
+                          className="mb-3 max-h-72 w-full rounded-lg border border-slate-200 object-cover"
+                        />
+                      )}
+                      <p className="whitespace-pre-line text-sm leading-relaxed text-[#3C4043]">{bc.body}</p>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
       </div>
     </div>
   );
