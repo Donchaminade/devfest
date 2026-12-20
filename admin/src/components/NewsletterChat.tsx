@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -78,6 +78,7 @@ export function NewsletterChat({
   const [posterUrl, setPosterUrl] = useState("");
   const [uploading, setUploading] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const posterUploadIdRef = useRef(0);
 
   // History state
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -142,15 +143,21 @@ export function NewsletterChat({
   };
 
   const handlePosterFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
+    const input = e.currentTarget;
+    const f = input.files?.[0];
+    input.value = "";
     if (!f) return;
+    const uploadId = ++posterUploadIdRef.current;
     setUploading(true);
     try {
       const url = await onUploadImage(f);
-      if (url) setPosterUrl(url);
+      if (posterUploadIdRef.current === uploadId && url) {
+        setPosterUrl(url);
+      }
     } finally {
-      setUploading(false);
-      e.target.value = "";
+      if (posterUploadIdRef.current === uploadId) {
+        setUploading(false);
+      }
     }
   };
 
@@ -158,7 +165,8 @@ export function NewsletterChat({
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!subject.trim() || !body.trim()) return;
+    if (!canSend) return;
+    posterUploadIdRef.current += 1;
     onSendBroadcast({
       subject: subject.trim(),
       body: body.trim(),
@@ -433,24 +441,39 @@ export function NewsletterChat({
                 Affiche / Visuel <span className="font-normal text-[#5F6368]">(optionnel)</span>
               </p>
               {posterUrl ? (
-                <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 sm:gap-4">
                   <img
                     src={posterUrl}
                     alt="Aperçu de l'affiche"
                     className="h-16 w-28 shrink-0 rounded-lg border border-slate-200 bg-white object-cover"
                   />
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-[min(140px,100%)] flex-1">
                     <p className="text-xs font-bold text-[#111827]">Affiche jointe</p>
                     <p className="text-[11px] text-[#5F6368]">Elle sera intégrée en haut de l&apos;email envoyé.</p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <label className="adm-btn-soft inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#111827]">
-                      Changer
-                      <input type="file" accept="image/*" className="hidden" onChange={handlePosterFile} />
+                  <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
+                    <label
+                      className={
+                        "adm-btn-soft inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#111827] " +
+                        (uploading ? "cursor-not-allowed opacity-50" : "cursor-pointer")
+                      }
+                    >
+                      {uploading ? "Envoi..." : "Changer"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploading}
+                        onChange={handlePosterFile}
+                      />
                     </label>
                     <button
                       type="button"
-                      onClick={() => setPosterUrl("")}
+                      onClick={() => {
+                        posterUploadIdRef.current += 1;
+                        setUploading(false);
+                        setPosterUrl("");
+                      }}
                       aria-label="Retirer l'affiche"
                       className="inline-flex items-center gap-1 rounded-lg border border-[#FCE8E6] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#EA4335] hover:bg-[#FCE8E6]"
                     >
@@ -460,7 +483,14 @@ export function NewsletterChat({
                   </div>
                 </div>
               ) : (
-                <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] px-4 py-6 text-center transition-colors hover:border-[#4285F4] hover:bg-[#F3F7FE]">
+                <label
+                  className={
+                    "flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] px-4 py-6 text-center transition-colors " +
+                    (uploading
+                      ? "cursor-not-allowed opacity-60"
+                      : "cursor-pointer hover:border-[#4285F4] hover:bg-[#F3F7FE]")
+                  }
+                >
                   <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#4285F4] border border-slate-200">
                     <ImageIcon className="h-4 w-4" />
                   </span>
@@ -468,7 +498,13 @@ export function NewsletterChat({
                     {uploading ? "Envoi de l'image en cours..." : "Ajouter une affiche"}
                   </span>
                   <span className="text-[11px] text-[#5F6368]">PNG ou JPG · affichée en haut de l&apos;email</span>
-                  <input type="file" accept="image/*" className="hidden" onChange={handlePosterFile} />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploading}
+                    onChange={handlePosterFile}
+                  />
                 </label>
               )}
             </div>
