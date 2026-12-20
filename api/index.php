@@ -2283,6 +2283,405 @@ try {
         jsonSuccess(['deleted' => true]);
     }
 
+
+    // 19. Codes promo Boutique Goodies (limite d'utilisations & date d'expiration)
+    $ensurePromoCodesTable = static function (PDO $pdo): void {
+        static $ready = false;
+        if ($ready) {
+            return;
+        }
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS promo_codes (
+                id VARCHAR(64) PRIMARY KEY,
+                code VARCHAR(64) NOT NULL UNIQUE,
+                description VARCHAR(255) NULL,
+                discount_type ENUM('percent', 'fixed') NOT NULL DEFAULT 'percent',
+                discount_value INT NOT NULL,
+                max_uses INT NULL,
+                used_count INT NOT NULL DEFAULT 0,
+                expires_at DATETIME NULL,
+                active TINYINT(1) NOT NULL DEFAULT 1,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_promo_code_active (active, expires_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        $ready = true;
+    };
+
+    $normalizePromoCode = static function (string $raw): string {
+        return strtoupper(trim($raw));
+    };
+
+    $parsePromoExpiresAt = static function ($raw) {
+        if ($raw === null) {
+            return null;
+        }
+        $s = trim((string)$raw);
+        if ($s === '') {
+            return null;
+        }
+        try {
+            $dt = new DateTimeImmutable($s);
+            return $dt->format('Y-m-d H:i:s');
+        } catch (Throwable $e) {
+            return false;
+        }
+    };
+
+    $formatPromoCodeRow = static function (array $r): array {
+        $active = !empty($r['active']);
+        $maxUses = $r['max_uses'] !== null ? (int)$r['max_uses'] : null;
+        $usedCount = (int)($r['used_count'] ?? 0);
+        $remainingUses = $maxUses !== null ? max(0, $maxUses - $usedCount) : null;
+        $expiresAt = !empty($r['expires_at']) ? (string)$r['expires_at'] : null;
+        $isExpired = $expiresAt !== null && strtotime($expiresAt) < time();
+        $isExhausted = $maxUses !== null && $usedCount >= $maxUses;
+
+        if (!$active) {
+            $status = 'inactive';
+        } elseif ($isExpired) {
+            $status = 'expired';
+        } elseif ($isExhausted) {
+            $status = 'exhausted';
+        } else {
+            $status = 'active';
+        }
+
+        return [
+            'id' => (string)$r['id'],
+            'code' => (string)$r['code'],
+            'description' => $r['description'] !== null ? (string)$r['description'] : '',
+            'discountType' => (string)$r['discount_type'],
+            'discountValue' => (int)$r['discount_value'],
+            'maxUses' => $maxUses,
+            'usedCount' => $usedCount,
+            'remainingUses' => $remainingUses,
+            'expiresAt' => $expiresAt,
+            'active' => $active,
+            'status' => $status,
+            'createdAt' => (string)($r['created_at'] ?? ''),
+            'updatedAt' => (string)($r['updated_at'] ?? ''),
+        ];
+    };
+
+    $evaluatePromoRow = static function (?array $row, int $subtotalFcfa): array {
+        if (!$row) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Code promo introuvable.'];
+        }
+        if (empty($row['active'])) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Ce code promo est désactivé.'];
+        }
+        $expiresAt = !empty($row['expires_at']) ? (string)$row['expires_at'] : null;
+        if ($expiresAt !== null && strtotime($expiresAt) < time()) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Ce code promo a expiré.'];
+        }
+        $maxUses = $row['max_uses'] !== null ? (int)$row['max_uses'] : null;
+        $usedCount = (int)($row['used_count'] ?? 0);
+        if ($maxUses !== null && $usedCount >= $maxUses) {
+            return ['ok' => false, 'status' => 422, 'error' => "Ce code promo a atteint sa limite d'utilisations."];
+        }
+
+        $subtotal = max(0, $subtotalFcfa);
+        $discountType = (string)$row['discount_type'];
+        $discountValue = (int)$row['discount_value'];
+        $discountFcfa = $discountType === 'percent'
+            ? (int)round($subtotal * $discountValue / 100)
+            : min($subtotal, $discountValue);
+        $finalFcfa = max(0, $subtotal - $discountFcfa);
+        $remainingUses = $maxUses !== null ? max(0, $maxUses - $usedCount) : null;
+
+        return [
+            'ok' => true,
+            'data' => [
+                'valid' => true,
+                'id' => (string)$row['id'],
+                'code' => (string)$row['code'],
+                'description' => $row['description'] !== null ? (string)$row['description'] : '',
+                'discountType' => $discountType,
+                'discountValue' => $discountValue,
+                'discountFcfa' => $discountFcfa,
+                'finalFcfa' => $finalFcfa,
+                'maxUses' => $maxUses,
+                'usedCount' => $usedCount,
+                'remainingUses' => $remainingUses,
+                'expiresAt' => $expiresAt,
+            ],
+        ];
+    };
+
+    if ($path === '/admin/promo-codes') {
+        if ($method === 'GET') {
+            requirePermission($pdo, 'manage_goodies');
+            $ensurePromoCodesTable($pdo);
+            $rows = $pdo->query('SELECT * FROM promo_codes ORDER BY created_at DESC')->fetchAll();
+            jsonSuccess(array_map($formatPromoCodeRow, $rows));
+        }
+
+        if ($method === 'POST') {
+            requirePermission($pdo, 'manage_goodies');
+            $ensurePromoCodesTable($pdo);
+            $b = readJsonBody();
+
+            $code = $normalizePromoCode((string)($b['code'] ?? ''));
+            if ($code === '' || !preg_match('/^[A-Z0-9][A-Z0-9_-]{1,62}$/', $code)) {
+                jsonError('Le code promo doit contenir entre 2 et 63 caractères (lettres, chiffres, - ou _).', 422);
+            }
+
+            $discountType = strtolower(trim((string)($b['discountType'] ?? $b['discount_type'] ?? 'percent')));
+            if (!in_array($discountType, ['percent', 'fixed'], true)) {
+                jsonError("Type de réduction invalide ('percent' ou 'fixed').", 422);
+            }
+
+            $discountValue = (int)($b['discountValue'] ?? $b['discount_value'] ?? 0);
+            if ($discountValue <= 0) {
+                jsonError('La valeur de réduction doit être supérieure à 0.', 422);
+            }
+            if ($discountType === 'percent' && $discountValue > 100) {
+                jsonError('Une réduction en pourcentage doit être comprise entre 1 et 100.', 422);
+            }
+
+            $rawMaxUses = $b['maxUses'] ?? ($b['max_uses'] ?? null);
+            $maxUses = null;
+            if ($rawMaxUses !== null && $rawMaxUses !== '') {
+                $maxUses = (int)$rawMaxUses;
+                if ($maxUses < 1) {
+                    jsonError("La limite d'utilisations doit être au moins égale à 1 (ou vide pour illimité).", 422);
+                }
+            }
+
+            $rawExpires = $b['expiresAt'] ?? ($b['expires_at'] ?? null);
+            $expiresAt = $parsePromoExpiresAt($rawExpires);
+            if ($expiresAt === false) {
+                jsonError("Date d'expiration invalide.", 422);
+            }
+
+            $description = trim((string)($b['description'] ?? ''));
+            $active = array_key_exists('active', $b) ? (!empty($b['active']) ? 1 : 0) : 1;
+
+            $dup = $pdo->prepare('SELECT id FROM promo_codes WHERE code = ? LIMIT 1');
+            $dup->execute([$code]);
+            if ($dup->fetch()) {
+                jsonError('Ce code promo existe déjà.', 422);
+            }
+
+            $id = 'prm-' . bin2hex(random_bytes(4));
+            $stmt = $pdo->prepare(
+                'INSERT INTO promo_codes (id, code, description, discount_type, discount_value, max_uses, used_count, expires_at, active)
+                 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)'
+            );
+            $stmt->execute([
+                $id,
+                $code,
+                $description !== '' ? $description : null,
+                $discountType,
+                $discountValue,
+                $maxUses,
+                $expiresAt,
+                $active,
+            ]);
+
+            $get = $pdo->prepare('SELECT * FROM promo_codes WHERE id = ?');
+            $get->execute([$id]);
+            jsonSuccess($formatPromoCodeRow($get->fetch()), 201);
+        }
+    }
+
+    if (preg_match('#^/admin/promo-codes/([^/]+)$#', $path, $m)) {
+        $id = urldecode($m[1]);
+
+        if ($method === 'PUT') {
+            requirePermission($pdo, 'manage_goodies');
+            $ensurePromoCodesTable($pdo);
+
+            $existingStmt = $pdo->prepare('SELECT * FROM promo_codes WHERE id = ?');
+            $existingStmt->execute([$id]);
+            $existing = $existingStmt->fetch();
+            if (!$existing) {
+                jsonError('Code promo introuvable.', 404);
+            }
+
+            $b = readJsonBody();
+
+            $code = array_key_exists('code', $b)
+                ? $normalizePromoCode((string)$b['code'])
+                : (string)$existing['code'];
+            if ($code === '' || !preg_match('/^[A-Z0-9][A-Z0-9_-]{1,62}$/', $code)) {
+                jsonError('Le code promo doit contenir entre 2 et 63 caractères (lettres, chiffres, - ou _).', 422);
+            }
+            if ($code !== (string)$existing['code']) {
+                $dup = $pdo->prepare('SELECT id FROM promo_codes WHERE code = ? AND id <> ? LIMIT 1');
+                $dup->execute([$code, $id]);
+                if ($dup->fetch()) {
+                    jsonError('Ce code promo existe déjà.', 422);
+                }
+            }
+
+            $discountType = array_key_exists('discountType', $b) || array_key_exists('discount_type', $b)
+                ? strtolower(trim((string)($b['discountType'] ?? $b['discount_type'] ?? '')))
+                : (string)$existing['discount_type'];
+            if (!in_array($discountType, ['percent', 'fixed'], true)) {
+                jsonError("Type de réduction invalide ('percent' ou 'fixed').", 422);
+            }
+
+            $discountValue = array_key_exists('discountValue', $b) || array_key_exists('discount_value', $b)
+                ? (int)($b['discountValue'] ?? $b['discount_value'] ?? 0)
+                : (int)$existing['discount_value'];
+            if ($discountValue <= 0) {
+                jsonError('La valeur de réduction doit être supérieure à 0.', 422);
+            }
+            if ($discountType === 'percent' && $discountValue > 100) {
+                jsonError('Une réduction en pourcentage doit être comprise entre 1 et 100.', 422);
+            }
+
+            if (array_key_exists('maxUses', $b) || array_key_exists('max_uses', $b)) {
+                $rawMaxUses = $b['maxUses'] ?? ($b['max_uses'] ?? null);
+                if ($rawMaxUses === null || $rawMaxUses === '') {
+                    $maxUses = null;
+                } else {
+                    $maxUses = (int)$rawMaxUses;
+                    if ($maxUses < 1) {
+                        jsonError("La limite d'utilisations doit être au moins égale à 1 (ou vide pour illimité).", 422);
+                    }
+                }
+            } else {
+                $maxUses = $existing['max_uses'] !== null ? (int)$existing['max_uses'] : null;
+            }
+
+            if (array_key_exists('expiresAt', $b) || array_key_exists('expires_at', $b)) {
+                $rawExpires = $b['expiresAt'] ?? ($b['expires_at'] ?? null);
+                $expiresAt = $parsePromoExpiresAt($rawExpires);
+                if ($expiresAt === false) {
+                    jsonError("Date d'expiration invalide.", 422);
+                }
+            } else {
+                $expiresAt = $existing['expires_at'] !== null ? (string)$existing['expires_at'] : null;
+            }
+
+            $description = array_key_exists('description', $b)
+                ? trim((string)($b['description'] ?? ''))
+                : (string)($existing['description'] ?? '');
+
+            $active = array_key_exists('active', $b)
+                ? (!empty($b['active']) ? 1 : 0)
+                : (int)$existing['active'];
+
+            $usedCount = array_key_exists('usedCount', $b) || array_key_exists('used_count', $b)
+                ? max(0, (int)($b['usedCount'] ?? $b['used_count'] ?? 0))
+                : (int)$existing['used_count'];
+
+            $upd = $pdo->prepare(
+                'UPDATE promo_codes
+                 SET code = ?, description = ?, discount_type = ?, discount_value = ?, max_uses = ?, used_count = ?, expires_at = ?, active = ?
+                 WHERE id = ?'
+            );
+            $upd->execute([
+                $code,
+                $description !== '' ? $description : null,
+                $discountType,
+                $discountValue,
+                $maxUses,
+                $usedCount,
+                $expiresAt,
+                $active,
+                $id,
+            ]);
+
+            $existingStmt->execute([$id]);
+            jsonSuccess($formatPromoCodeRow($existingStmt->fetch()));
+        }
+
+        if ($method === 'DELETE') {
+            requirePermission($pdo, 'manage_goodies');
+            requirePermission($pdo, 'can_delete');
+            $ensurePromoCodesTable($pdo);
+            $stmt = $pdo->prepare('DELETE FROM promo_codes WHERE id = ?');
+            $stmt->execute([$id]);
+            jsonSuccess(['deleted' => true]);
+        }
+    }
+
+    if ($method === 'POST' && $path === '/promo-codes/validate') {
+        $ensurePromoCodesTable($pdo);
+        $b = readJsonBody();
+        $code = $normalizePromoCode((string)($b['code'] ?? ''));
+        if ($code === '') {
+            jsonError('Veuillez saisir un code promo.', 422);
+        }
+        $subtotalFcfa = max(0, (int)round((float)($b['subtotalFcfa'] ?? $b['subtotal_fcfa'] ?? 0)));
+
+        $stmt = $pdo->prepare('SELECT * FROM promo_codes WHERE code = ? LIMIT 1');
+        $stmt->execute([$code]);
+        $row = $stmt->fetch() ?: null;
+
+        $eval = $evaluatePromoRow($row, $subtotalFcfa);
+        if (!$eval['ok']) {
+            jsonError($eval['error'], $eval['status']);
+        }
+        jsonSuccess($eval['data']);
+    }
+
+    if ($method === 'POST' && $path === '/promo-codes/redeem') {
+        $ensurePromoCodesTable($pdo);
+        $b = readJsonBody();
+        $code = $normalizePromoCode((string)($b['code'] ?? ''));
+        if ($code === '') {
+            jsonError('Veuillez saisir un code promo.', 422);
+        }
+        $subtotalFcfa = max(0, (int)round((float)($b['subtotalFcfa'] ?? $b['subtotal_fcfa'] ?? 0)));
+        $nowSql = date('Y-m-d H:i:s');
+
+        $upd = $pdo->prepare(
+            'UPDATE promo_codes
+             SET used_count = used_count + 1
+             WHERE code = ?
+               AND active = 1
+               AND (max_uses IS NULL OR used_count < max_uses)
+               AND (expires_at IS NULL OR expires_at >= ?)'
+        );
+        $upd->execute([$code, $nowSql]);
+
+        $stmt = $pdo->prepare('SELECT * FROM promo_codes WHERE code = ? LIMIT 1');
+        $stmt->execute([$code]);
+        $row = $stmt->fetch() ?: null;
+
+        if ($upd->rowCount() === 0) {
+            $eval = $evaluatePromoRow($row, $subtotalFcfa);
+            if (!$eval['ok']) {
+                jsonError($eval['error'], $eval['status']);
+            }
+            jsonError("Ce code promo n'est plus utilisable.", 422);
+        }
+
+        // Row was atomically incremented; compute discount using updated row
+        $subtotal = max(0, $subtotalFcfa);
+        $discountType = (string)$row['discount_type'];
+        $discountValue = (int)$row['discount_value'];
+        $discountFcfa = $discountType === 'percent'
+            ? (int)round($subtotal * $discountValue / 100)
+            : min($subtotal, $discountValue);
+        $finalFcfa = max(0, $subtotal - $discountFcfa);
+        $maxUses = $row['max_uses'] !== null ? (int)$row['max_uses'] : null;
+        $usedCount = (int)$row['used_count'];
+        $remainingUses = $maxUses !== null ? max(0, $maxUses - $usedCount) : null;
+
+        jsonSuccess([
+            'valid' => true,
+            'redeemed' => true,
+            'id' => (string)$row['id'],
+            'code' => (string)$row['code'],
+            'description' => $row['description'] !== null ? (string)$row['description'] : '',
+            'discountType' => $discountType,
+            'discountValue' => $discountValue,
+            'discountFcfa' => $discountFcfa,
+            'finalFcfa' => $finalFcfa,
+            'maxUses' => $maxUses,
+            'usedCount' => $usedCount,
+            'remainingUses' => $remainingUses,
+            'expiresAt' => !empty($row['expires_at']) ? (string)$row['expires_at'] : null,
+        ]);
+    }
+
     jsonError('Endpoint introuvable.', 404);
 } catch (Throwable $e) {
     error_log('[gdg-lome-api] ' . $e->getMessage());

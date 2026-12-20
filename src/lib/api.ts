@@ -17,6 +17,7 @@ import type {
   EventRegistrationPayload,
   GoodieItem,
   LostFoundItem,
+  PromoCodeValidationData,
   SiteSettings,
   SpeakerItem,
   SponsorCategoryTier,
@@ -546,5 +547,61 @@ export async function fetchLostFoundItems(): Promise<LostFoundItem[]> {
     });
   } catch {
     return [];
+  }
+}
+
+export async function validatePromoCode(
+  code: string,
+  subtotalFcfa: number
+): Promise<{ ok: true; data: PromoCodeValidationData } | { ok: false; error: string }> {
+  const cleanCode = code.trim().toUpperCase();
+  if (!cleanCode) {
+    return { ok: false, error: "Veuillez saisir un code promo." };
+  }
+  if (!API_BASE) {
+    return { ok: false, error: "Code promo introuvable." };
+  }
+  try {
+    const res = await fetch(`${API_BASE}/promo-codes/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ code: cleanCode, subtotalFcfa }),
+      cache: "no-store",
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.data) {
+      return { ok: false, error: json?.error || "Code promo invalide." };
+    }
+    return { ok: true, data: json.data as PromoCodeValidationData };
+  } catch {
+    return { ok: false, error: "Impossible de vérifier le code promo pour le moment." };
+  }
+}
+
+export async function redeemPromoCode(
+  code: string,
+  subtotalFcfa: number
+): Promise<{ ok: true; data: PromoCodeValidationData } | { ok: false; error: string }> {
+  const cleanCode = code.trim().toUpperCase();
+  if (!cleanCode) {
+    return { ok: false, error: "Veuillez saisir un code promo." };
+  }
+  if (!API_BASE) {
+    return { ok: false, error: "Code promo introuvable." };
+  }
+  try {
+    const res = await fetch(`${API_BASE}/promo-codes/redeem`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ code: cleanCode, subtotalFcfa }),
+      cache: "no-store",
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.data) {
+      return { ok: false, error: json?.error || "Ce code promo n'est plus utilisable." };
+    }
+    return { ok: true, data: json.data as PromoCodeValidationData };
+  } catch {
+    return { ok: false, error: "Impossible de valider l'utilisation du code promo." };
   }
 }

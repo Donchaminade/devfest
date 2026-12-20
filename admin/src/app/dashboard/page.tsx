@@ -54,6 +54,7 @@ import { DataTableShell } from "@/components/DataTableShell";
 import { SpeakersManager } from "@/components/SpeakersManager";
 import { SponsorsManager } from "@/components/SponsorsManager";
 import { LostFoundManager } from "@/components/LostFoundManager";
+import { PromoCodesManager } from "@/components/PromoCodesManager";
 import { CallsManager } from "@/components/CallsManager";
 import { NewsletterChat } from "@/components/NewsletterChat";
 import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
@@ -256,6 +257,8 @@ export default function AdminDashboardPage() {
   const [volSearch, setVolSearch] = useState("");
   const [volCelluleFilter, setVolCelluleFilter] = useState("all");
   const [volPage, setVolPage] = useState(1);
+
+  const [goodiesSubTab, setGoodiesSubTab] = useState<"catalog" | "promos">("catalog");
 
   // Goodies form & table state
   const [newGoodie, setNewGoodie] = useState({
@@ -2836,9 +2839,43 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* GOODIES TABLE */}
+          {/* GOODIES TABLE & PROMO CODES */}
           {tab === "goodies" && (
             <div className="space-y-6">
+              <div className="inline-flex items-center rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-1">
+                <button
+                  type="button"
+                  onClick={() => setGoodiesSubTab("catalog")}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    goodiesSubTab === "catalog"
+                      ? "bg-white text-[#161519] shadow-xs"
+                      : "text-[#5F6368] hover:text-[#161519]"
+                  }`}
+                >
+                  Catalogue Goodies
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGoodiesSubTab("promos")}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    goodiesSubTab === "promos"
+                      ? "bg-white text-[#161519] shadow-xs"
+                      : "text-[#5F6368] hover:text-[#161519]"
+                  }`}
+                >
+                  Codes promo
+                </button>
+              </div>
+
+              {goodiesSubTab === "promos" ? (
+                <PromoCodesManager
+                  apiUrl={API_URL}
+                  canDelete={hasPermission(currentUser, "can_delete")}
+                  isReadOnly={isReadOnlyUser}
+                  onNotify={notify}
+                />
+              ) : (
+                <>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -3005,6 +3042,8 @@ export default function AdminDashboardPage() {
                   </tbody>
                 </table>
               </DataTableShell>
+                </>
+              )}
             </div>
           )}
 
