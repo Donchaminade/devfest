@@ -342,3 +342,25 @@ CREATE TABLE IF NOT EXISTS promo_codes (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_promo_code_active (active, expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS goodies_orders (
+  id VARCHAR(64) PRIMARY KEY,
+  order_number VARCHAR(32) NOT NULL UNIQUE,
+  customer_name VARCHAR(160) NOT NULL,
+  customer_email VARCHAR(190) NOT NULL,
+  customer_phone VARCHAR(60) NOT NULL,
+  customer_note TEXT NULL,
+  items_json LONGTEXT NOT NULL,
+  subtotal_fcfa INT NOT NULL DEFAULT 0,
+  promo_code VARCHAR(64) NULL,
+  discount_fcfa INT NOT NULL DEFAULT 0,
+  total_fcfa INT NOT NULL DEFAULT 0,
+  payment_status ENUM('pending','paid','cancelled') NOT NULL DEFAULT 'pending',
+  paid_at DATETIME NULL,
+  delivery_status ENUM('pending','delivered') NOT NULL DEFAULT 'pending',
+  delivered_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_orders_payment (payment_status, created_at),
+  INDEX idx_orders_delivery (delivery_status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

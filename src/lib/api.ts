@@ -605,3 +605,66 @@ export async function redeemPromoCode(
     return { ok: false, error: "Impossible de valider l'utilisation du code promo." };
   }
 }
+
+export interface CreateGoodieOrderPayload {
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  customerNote?: string;
+  promoCode?: string;
+  items: {
+    goodieId?: string;
+    name: string;
+    variant?: string;
+    qty: number;
+    unitPriceFcfa: number;
+  }[];
+}
+
+export interface CreatedGoodieOrder {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  customerNote?: string | null;
+  subtotalFcfa: number;
+  promoCode?: string | null;
+  discountFcfa: number;
+  totalFcfa: number;
+  paymentStatus: "pending" | "paid" | "cancelled";
+  deliveryStatus: "pending" | "delivered";
+  createdAt: string;
+}
+
+export async function createGoodieOrder(
+  payload: CreateGoodieOrderPayload
+): Promise<
+  | { ok: true; data: { order: CreatedGoodieOrder; emailSent: boolean } }
+  | { ok: false; error: string }
+> {
+  if (!API_BASE) {
+    return { ok: false, error: "API de commande non configurée." };
+  }
+  try {
+    const res = await fetch(API_BASE + "/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(payload),
+      cache: "no-store",
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.data?.order) {
+      return { ok: false, error: json?.error || "Impossible d'enregistrer la commande." };
+    }
+    return {
+      ok: true,
+      data: {
+        order: json.data.order as CreatedGoodieOrder,
+        emailSent: Boolean(json.data.emailSent),
+      },
+    };
+  } catch {
+    return { ok: false, error: "Connexion au serveur impossible pour le moment." };
+  }
+}

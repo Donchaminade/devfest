@@ -55,6 +55,7 @@ import { SpeakersManager } from "@/components/SpeakersManager";
 import { SponsorsManager } from "@/components/SponsorsManager";
 import { LostFoundManager } from "@/components/LostFoundManager";
 import { PromoCodesManager } from "@/components/PromoCodesManager";
+import OrdersManager from "@/components/OrdersManager";
 import { AutomationsManager } from "@/components/AutomationsManager";
 import { CallsManager } from "@/components/CallsManager";
 import { NewsletterChat } from "@/components/NewsletterChat";
@@ -259,7 +260,7 @@ export default function AdminDashboardPage() {
   const [volCelluleFilter, setVolCelluleFilter] = useState("all");
   const [volPage, setVolPage] = useState(1);
 
-  const [goodiesSubTab, setGoodiesSubTab] = useState<"catalog" | "promos">("catalog");
+  const [goodiesSubTab, setGoodiesSubTab] = useState<"catalog" | "promos" | "orders">("catalog");
 
   // Goodies form & table state
   const [newGoodie, setNewGoodie] = useState({
@@ -2849,7 +2850,7 @@ export default function AdminDashboardPage() {
           {/* GOODIES TABLE & PROMO CODES */}
           {tab === "goodies" && (
             <div className="space-y-6">
-              <div className="inline-flex items-center rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-1">
+              <div className="inline-flex items-center rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-1 print:hidden">
                 <button
                   type="button"
                   onClick={() => setGoodiesSubTab("catalog")}
@@ -2872,10 +2873,28 @@ export default function AdminDashboardPage() {
                 >
                   Codes promo
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setGoodiesSubTab("orders")}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    goodiesSubTab === "orders"
+                      ? "bg-white text-[#161519] shadow-xs"
+                      : "text-[#5F6368] hover:text-[#161519]"
+                  }`}
+                >
+                  Commandes &amp; CA
+                </button>
               </div>
 
               {goodiesSubTab === "promos" ? (
                 <PromoCodesManager
+                  apiUrl={API_URL}
+                  canDelete={hasPermission(currentUser, "can_delete")}
+                  isReadOnly={isReadOnlyUser}
+                  onNotify={notify}
+                />
+              ) : goodiesSubTab === "orders" ? (
+                <OrdersManager
                   apiUrl={API_URL}
                   canDelete={hasPermission(currentUser, "can_delete")}
                   isReadOnly={isReadOnlyUser}
