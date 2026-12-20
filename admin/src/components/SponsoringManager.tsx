@@ -220,8 +220,8 @@ export function SponsoringManager({ value, onSave }: SponsoringManagerProps) {
           </span>
         </div>
         {deckUrl.trim() === DEFAULT_SPONSOR_DECK_URL && (
-          <p className="text-[11px] text-[#B06000]">
-            Lien d&apos;exemple : remplacez-le par le lien Google Drive public de votre dossier officiel.
+          <p className="text-[11px] text-[#137333]">
+            Dossier officiel GDG DevFest Lomé 2026 actif (PDF hébergé directement sur le site).
           </p>
         )}
       </div>

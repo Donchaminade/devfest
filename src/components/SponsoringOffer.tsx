@@ -27,6 +27,7 @@ export function SponsorDeckBanner({ settings }: { settings: SiteSettings }) {
   const url = (settings.sponsorDeckUrl ?? DEFAULT_SPONSOR_DECK_URL).trim();
   if (!enabled || !url) return null;
   const { viewUrl, downloadUrl } = getSponsorDeckLinks(url);
+  const isLocalPdf = url.startsWith("/") || url.toLowerCase().endsWith(".pdf");
 
   return (
     <div className="apf-surface-card relative overflow-hidden p-5 md:p-7">
@@ -63,8 +64,9 @@ export function SponsorDeckBanner({ settings }: { settings: SiteSettings }) {
           </a>
           <a
             href={downloadUrl}
-            target="_blank"
-            rel="noopener noreferrer"
+            download={isLocalPdf ? "Dossier-Partenariat-GDG-DevFest-Lome-2026.pdf" : undefined}
+            target={isLocalPdf ? undefined : "_blank"}
+            rel={isLocalPdf ? undefined : "noopener noreferrer"}
             className="gdg-btn-outline inline-flex items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-sm font-bold"
           >
             <Download className="h-4 w-4" />
@@ -169,7 +171,7 @@ export function SponsorPricingGrid({
         })}
       </div>
       <p className="text-xs" style={{ color: "var(--muted)" }}>
-        Tarifs indicatifs en FCFA, ajustables selon la durée et le format de votre accompagnement.
+        Tarifs officiels GDG DevFest Lomé en FCFA — accompagnement sur mesure disponible sur demande.
       </p>
     </div>
   );

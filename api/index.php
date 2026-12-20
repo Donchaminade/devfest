@@ -118,10 +118,63 @@ function ensureSponsoringColumns(PDO $pdo): void {
 
 function defaultSponsorTiers(): array {
     return [
-        ['id' => 'tier-bronze', 'name' => 'Bronze / Communauté', 'price' => '250 000 FCFA', 'subtitle' => 'Startups, écoles et partenaires de proximité', 'accent' => 'red', 'perks' => ['Logo sur le site officiel et les supports digitaux', 'Mention dans les publications réseaux sociaux', '2 pass participants', 'Flyers ou goodies dans le kit participant']],
-        ['id' => 'tier-silver', 'name' => 'Silver', 'price' => '500 000 FCFA', 'subtitle' => 'Visibilité renforcée pendant toute la saison', 'accent' => 'blue', 'perks' => ['Tout le pack Bronze / Communauté', "Logo sur les affiches et kakémonos de l'événement", "Stand partagé dans l'espace partenaires", '4 pass participants']],
-        ['id' => 'tier-gold', 'name' => 'Gold', 'price' => '1 000 000 FCFA', 'subtitle' => 'Présence forte sur scène et auprès des talents', 'badge' => 'Recommandé', 'accent' => 'yellow', 'highlighted' => true, 'perks' => ['Tout le pack Silver', "Stand dédié dans l'espace partenaires", 'Prise de parole courte en plénière (5 min)', 'Accès aux CV des participants (recrutement)', '8 pass participants dont 2 VIP']],
-        ['id' => 'tier-platinum', 'name' => 'Platinum · Partenaire Principal', 'price' => '2 000 000 FCFA', 'subtitle' => 'Association premium de votre marque à GDG Lomé', 'accent' => 'green', 'perks' => ['Tout le pack Gold', 'Logo principal « Partenaire Principal » sur tous les supports', 'Keynote ou atelier sponsorisé dans le programme', "Stand premium à l'entrée de l'événement", '15 pass participants dont 5 VIP']],
+        [
+            'id' => 'tier-startup',
+            'name' => 'Startup',
+            'price' => '100 000 FCFA',
+            'subtitle' => 'Niveau 1 · Startups & acteurs de proximité',
+            'accent' => 'red',
+            'perks' => [
+                "Placement du logo sur le site officiel de l'événement",
+                'Placement du logo sur les bannières sur place',
+                "Présence de la marque dans les campagnes d'e-mails",
+                'Logo inclus dans nos supports de flyers numériques',
+                '2 Pass VIP DevFest 2 jours',
+            ],
+        ],
+        [
+            'id' => 'tier-argent',
+            'name' => 'Argent',
+            'price' => '300 000 FCFA',
+            'subtitle' => 'Niveau 2 · Visibilité renforcée & activation',
+            'accent' => 'blue',
+            'perks' => [
+                'Inclut tous les avantages du pack Startup',
+                'Un kakemono et des emblèmes dans la salle',
+                'Publication dédiée sur les réseaux sociaux',
+                "Distribution d'objets promotionnels de votre entreprise",
+                '4 Pass VIP DevFest 2 jours',
+            ],
+        ],
+        [
+            'id' => 'tier-or',
+            'name' => 'Or',
+            'price' => '1 000 000 FCFA',
+            'subtitle' => 'Niveau 3 · Leadership & prise de parole',
+            'badge' => 'Recommandé',
+            'accent' => 'yellow',
+            'highlighted' => true,
+            'perks' => [
+                'Inclut tous les avantages du pack Argent',
+                "Votre logo sur les cartes d'invitation",
+                'Speech de 5 à 10 min pour présenter votre entreprise',
+                'Votre logo dans les carnets goodies',
+                '6 Pass VIP DevFest 2 jours',
+            ],
+        ],
+        [
+            'id' => 'tier-platine',
+            'name' => 'Platine',
+            'price' => '2 500 000 FCFA',
+            'subtitle' => 'Sponsor Principal · Partenaire majeur',
+            'accent' => 'green',
+            'perks' => [
+                'Inclut tous les avantages du pack Or',
+                "Diffusion d'un spot vidéo de 2 min max",
+                "Remise du fichier des participants à l'événement",
+                '10 Pass VIP DevFest 2 jours',
+            ],
+        ],
     ];
 }
 
@@ -156,7 +209,7 @@ function sponsoringFromRow($row): array {
     $tiers = is_array($row) && !empty($row['sponsor_tiers_json']) ? sanitizeSponsorTiers($row['sponsor_tiers_json']) : [];
     if (!$tiers) $tiers = defaultSponsorTiers();
     $url = is_array($row) ? trim((string)($row['sponsor_deck_url'] ?? '')) : '';
-    if ($url === '') $url = 'https://drive.google.com/file/d/1GDGLomeDossierSponsoring2027/view';
+    if ($url === '') $url = '/docs/dossier-partenariat-gdg-devfest-lome-2026.pdf';
     return [
         'sponsorDeckUrl' => $url,
         'sponsorDeckEnabled' => is_array($row) && array_key_exists('sponsor_deck_enabled', $row) && $row['sponsor_deck_enabled'] !== null ? (bool)$row['sponsor_deck_enabled'] : true,

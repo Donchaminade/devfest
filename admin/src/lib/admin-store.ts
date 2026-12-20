@@ -258,69 +258,70 @@ export const DEFAULT_VOLUNTEER_CELLULES = [
   "Contenu & Speakers",
 ];
 
-// Packs indicatifs : montants et avantages a remplacer par le dossier officiel.
+// Packs officiels du Dossier de partenariat GDG DevFest Lomé 2026.
 export const DEFAULT_SPONSOR_TIERS: AdminSponsorTier[] = [
   {
-    id: "tier-bronze",
-    name: "Bronze / Communauté",
-    price: "250 000 FCFA",
-    subtitle: "Startups, écoles et partenaires de proximité",
+    id: "tier-startup",
+    name: "Startup",
+    price: "100 000 FCFA",
+    subtitle: "Niveau 1 · Startups & acteurs de proximité",
     accent: "red",
     perks: [
-      "Logo sur le site officiel et les supports digitaux",
-      "Mention dans les publications réseaux sociaux",
-      "2 pass participants",
-      "Flyers ou goodies dans le kit participant",
+      "Placement du logo sur le site officiel de l'événement",
+      "Placement du logo sur les bannières sur place",
+      "Présence de la marque dans les campagnes d'e-mails",
+      "Logo inclus dans nos supports de flyers numériques",
+      "2 Pass VIP DevFest 2 jours",
     ],
   },
   {
-    id: "tier-silver",
-    name: "Silver",
-    price: "500 000 FCFA",
-    subtitle: "Visibilité renforcée pendant toute la saison",
+    id: "tier-argent",
+    name: "Argent",
+    price: "300 000 FCFA",
+    subtitle: "Niveau 2 · Visibilité renforcée & activation",
     accent: "blue",
     perks: [
-      "Tout le pack Bronze / Communauté",
-      "Logo sur les affiches et kakémonos de l'événement",
-      "Stand partagé dans l'espace partenaires",
-      "4 pass participants",
+      "Inclut tous les avantages du pack Startup",
+      "Un kakemono et des emblèmes dans la salle",
+      "Publication dédiée sur les réseaux sociaux",
+      "Distribution d'objets promotionnels de votre entreprise",
+      "4 Pass VIP DevFest 2 jours",
     ],
   },
   {
-    id: "tier-gold",
-    name: "Gold",
+    id: "tier-or",
+    name: "Or",
     price: "1 000 000 FCFA",
-    subtitle: "Présence forte sur scène et auprès des talents",
+    subtitle: "Niveau 3 · Leadership & prise de parole",
     badge: "Recommandé",
     accent: "yellow",
     highlighted: true,
     perks: [
-      "Tout le pack Silver",
-      "Stand dédié dans l'espace partenaires",
-      "Prise de parole courte en plénière (5 min)",
-      "Accès aux CV des participants (recrutement)",
-      "8 pass participants dont 2 VIP",
+      "Inclut tous les avantages du pack Argent",
+      "Votre logo sur les cartes d'invitation",
+      "Speech de 5 à 10 min pour présenter votre entreprise",
+      "Votre logo dans les carnets goodies",
+      "6 Pass VIP DevFest 2 jours",
     ],
   },
   {
-    id: "tier-platinum",
-    name: "Platinum · Partenaire Principal",
-    price: "2 000 000 FCFA",
-    subtitle: "Association premium de votre marque à GDG Lomé",
+    id: "tier-platine",
+    name: "Platine",
+    price: "2 500 000 FCFA",
+    subtitle: "Sponsor Principal · Partenaire majeur",
     accent: "green",
     perks: [
-      "Tout le pack Gold",
-      "Logo principal « Partenaire Principal » sur tous les supports",
-      "Keynote ou atelier sponsorisé dans le programme",
-      "Stand premium à l'entrée de l'événement",
-      "15 pass participants dont 5 VIP",
+      "Inclut tous les avantages du pack Or",
+      "Diffusion d'un spot vidéo de 2 min max",
+      "Remise du fichier des participants à l'événement",
+      "10 Pass VIP DevFest 2 jours",
     ],
   },
 ];
 
-// Lien d'exemple a remplacer par le lien Google Drive public du dossier officiel.
+// Dossier de partenariat officiel GDG DevFest Lomé 2026 (PDF hébergé dans /public/docs/).
 export const DEFAULT_SPONSOR_DECK_URL =
-  "https://drive.google.com/file/d/1GDGLomeDossierSponsoring2027/view";
+  "/docs/dossier-partenariat-gdg-devfest-lome-2026.pdf";
 
 export function getSponsorDeckLinks(url: string): { viewUrl: string; downloadUrl: string } {
   const clean = (url || "").trim();
