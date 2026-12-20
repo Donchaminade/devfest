@@ -212,11 +212,7 @@ export default function HomePage() {
             Lomé <span className="text-[#4285F4]">2027</span>
           </h1>
 
-          <p className="mt-6 max-w-2xl font-apf text-lg font-semibold md:mt-3 leading-snug text-[var(--title)] md:text-2xl">
-            Destination Lomé — Ensemble, construisons l&apos;avenir technologique du Togo.
-          </p>
-
-          <p className="mt-4 max-w-2xl text-base leading-relaxed md:mt-2.5 text-[var(--muted)] md:text-lg">
+          <p className="mt-6 max-w-2xl text-base leading-relaxed md:mt-4 text-[var(--muted)] md:text-lg">
             Rejoignez la communauté Google Developer Group Lomé tout au long de l&apos;année :
             Build with AI, Cloud Study Jams, meetups Flutter &amp; Firebase et la grande conférence
             annuelle DevFest Lomé.

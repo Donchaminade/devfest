@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Bot, RotateCcw, Send, X } from "lucide-react";
-import { SEED_EVENTS, SEED_GOODIES } from "@/lib/seed-data";
+import { MessageCircle, RotateCcw, Send, X } from "lucide-react";
+import { SEED_EVENTS, SEED_GOODIES, buildWhatsAppUrl } from "@/lib/seed-data";
 
 interface ChatMessage {
   id: string;
@@ -57,6 +57,67 @@ function buildLocalFallbackReply(question: string): string {
   }
 
   return "Je peux vous aider sur les prochains événements (/agenda), la réservation de goodies (/boutique), les appels à speakers et bénévoles (/call-for-speakers, /call-for-benevoles) et les objets perdus (/objets-perdus). Vous pouvez aussi écrire à info@gdglome.org.";
+}
+
+function AnimatedBotFace() {
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      aria-hidden="true"
+      className="h-11 w-11 overflow-visible"
+    >
+      {/* Bras qui salue */}
+      <g className="bot-hand-wave">
+        <path
+          d="M47 40c4-1 6.5-4 7-8"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+        />
+        <circle cx="54.4" cy="29.6" r="3.1" fill="#F9AB00" />
+      </g>
+      {/* Bras gauche au repos */}
+      <path
+        d="M17 40c-3.5-0.8-5.5-3-6-6"
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      <circle cx="10.6" cy="32.2" r="2.6" fill="#FFFFFF" />
+
+      <g className="bot-head-bob">
+        {/* Antenne */}
+        <g className="bot-antenna-sway">
+          <path d="M32 15V9" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" />
+          <circle cx="32" cy="6.6" r="2.8" fill="#4285F4" />
+        </g>
+        {/* Oreilles */}
+        <rect x="9.5" y="27" width="4.5" height="10" rx="2.25" fill="#34A853" />
+        <rect x="50" y="27" width="4.5" height="10" rx="2.25" fill="#EA4335" />
+        {/* Tête */}
+        <rect x="13" y="15" width="38" height="33" rx="12" fill="#FFFFFF" />
+        {/* Visière */}
+        <rect x="17.5" y="21" width="29" height="17" rx="8.5" fill="#1F2937" />
+        {/* Yeux */}
+        <g className="bot-eye-blink">
+          <circle cx="26.5" cy="29.5" r="3" fill="#8AB4F8" />
+          <circle cx="37.5" cy="29.5" r="3" fill="#81C995" />
+          <circle cx="27.4" cy="28.6" r="1" fill="#FFFFFF" />
+          <circle cx="38.4" cy="28.6" r="1" fill="#FFFFFF" />
+        </g>
+        {/* Sourire */}
+        <path
+          d="M27 41.5c1.6 1.8 3.4 2.6 5 2.6s3.4-0.8 5-2.6"
+          fill="none"
+          stroke="#111827"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      </g>
+    </svg>
+  );
 }
 
 export function GdgChatWidget() {
@@ -159,28 +220,33 @@ export function GdgChatWidget() {
 
   return (
     <>
-      {/* Bouton flottant au-dessus du bouton WhatsApp (z-40) */}
-      {!open && (
+      {/* Bot animé « Hello » : unique lanceur flottant en bas à droite */}
+      <div className="fixed bottom-5 right-5 z-40 flex flex-col items-center">
+        {!open && (
+          <span aria-hidden="true" className="bot-hello-float relative mb-1.5">
+            <span className="block rounded-full border border-neutral-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold tracking-tight text-[#111827] shadow-sm">
+              Hello
+            </span>
+            <span className="absolute left-1/2 top-full -mt-[4px] h-2 w-2 -translate-x-1/2 rotate-45 border-b border-r border-neutral-200 bg-white" />
+          </span>
+        )}
         <button
           type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Ouvrir l'assistant GDG Lomé"
-          className="fixed bottom-[88px] right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full border border-[#E5E7EB] bg-[#111827] text-white shadow-[0_10px_24px_rgba(17,24,39,0.22)] transition-transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-[#4285F4] focus:ring-offset-2"
+          onClick={() => setOpen((v) => !v)}
+          aria-label={open ? "Fermer l'assistant GDG Lomé" : "Ouvrir l'assistant GDG Lomé"}
+          aria-expanded={open}
+          className="flex h-14 w-14 items-center justify-center rounded-full border border-[#1F2937] bg-[#111827] text-white shadow-[0_8px_20px_rgba(17,24,39,0.18)] transition-transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-[#4285F4] focus:ring-offset-2"
         >
-          <Bot className="h-6 w-6" />
-          <span
-            aria-hidden="true"
-            className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border-2 border-[#111827] bg-[#4285F4]"
-          />
+          {open ? <X className="h-6 w-6" /> : <AnimatedBotFace />}
         </button>
-      )}
+      </div>
 
       {/* Fenêtre du chatbot */}
       {open && (
         <section
           role="dialog"
           aria-label="Assistant GDG Lomé"
-          className="fixed bottom-[88px] right-4 sm:right-5 z-50 flex w-[min(368px,calc(100vw-2rem))] max-h-[min(560px,calc(100vh-7.5rem))] flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-[0_20px_50px_rgba(17,24,39,0.16)]"
+          className="fixed bottom-24 right-4 sm:right-6 z-50 flex w-[min(368px,calc(100vw-2rem))] max-h-[min(560px,calc(100vh-7.5rem))] flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-[0_20px_50px_rgba(17,24,39,0.16)]"
         >
           {/* Barre d'accent Google 4 couleurs (2px, sans dégradé) */}
           <div className="grid h-[3px] w-full grid-cols-4 shrink-0">
@@ -193,8 +259,8 @@ export function GdgChatWidget() {
           {/* En-tête */}
           <header className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] bg-white px-4 py-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111827] text-white">
-                <Bot className="h-5 w-5" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#111827] text-white [&>svg]:h-8 [&>svg]:w-8">
+                <AnimatedBotFace />
               </div>
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold leading-tight text-[#111827]">
@@ -325,6 +391,19 @@ export function GdgChatWidget() {
               <Send className="h-4 w-4" />
             </button>
           </form>
+
+          {/* Lien WhatsApp discret pour parler à un humain */}
+          <div className="flex items-center justify-center border-t border-[#F1F3F4] bg-white px-3 py-2">
+            <a
+              href={buildWhatsAppUrl("Bonjour GDG Lomé, je souhaite rejoindre la communauté.")}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#5F6368] transition-colors hover:text-[#137333]"
+            >
+              <MessageCircle className="h-3.5 w-3.5 text-[#34A853]" aria-hidden="true" />
+              Besoin d&apos;un humain ? WhatsApp →
+            </a>
+          </div>
         </section>
       )}
     </>

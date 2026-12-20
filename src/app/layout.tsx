@@ -4,7 +4,6 @@ import "./globals.css";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { SiteDataProvider } from "@/lib/store";
-import { WhatsAppFloat } from "@/components/WhatsAppFloat";
 import { GdgChatWidget } from "@/components/GdgChatWidget";
 
 const spaceGrotesk = Space_Grotesk({
@@ -61,7 +60,6 @@ export default function RootLayout({
           <main className="flex-1">{children}</main>
           <Footer />
           <GdgChatWidget />
-          <WhatsAppFloat />
         </SiteDataProvider>
       </body>
     </html>
