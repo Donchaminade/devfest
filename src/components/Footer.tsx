@@ -1,0 +1,164 @@
+import React from "react";
+import Link from "next/link";
+import { Mail, MessageCircle, Calendar, ExternalLink } from "lucide-react";
+import { buildWhatsAppUrl, CONTACT_EMAIL } from "@/lib/seed-data";
+
+export function Footer() {
+  return (
+    <footer className="mt-20 bg-[#111827] text-slate-300 pb-20 md:pb-0">
+      <div className="cadre py-14 grid grid-cols-1 gap-10 md:grid-cols-12">
+        <div className="md:col-span-5 space-y-4">
+          <div className="flex items-center gap-3">
+            <img
+              src="/images/logos/gdg-mark.png"
+              alt="GDG Lomé"
+              className="h-8 w-auto"
+            />
+            <div>
+              <p className="text-lg font-bold text-white leading-tight">
+                GDG Lomé
+              </p>
+              <p className="text-xs text-slate-400">
+                Google Developer Group · Togo
+              </p>
+            </div>
+          </div>
+          <p className="text-sm leading-relaxed text-slate-400 max-w-sm">
+            Communauté ouverte de développeurs, designers et passionnés des
+            technologies Google à Lomé depuis 2011. Conférences DevFest,
+            ateliers pratiques, Build with AI et Study Jams tout au long de
+            l&apos;année.
+          </p>
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <a
+              href={buildWhatsAppUrl(
+                "Bonjour GDG Lomé, je souhaite entrer en contact avec la communauté."
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-800/70 px-3.5 py-2 text-xs font-semibold text-white hover:border-[#34A853] hover:text-[#34A853] transition-colors"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              WhatsApp · +228 99 18 16 26
+            </a>
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-800/70 px-3.5 py-2 text-xs font-semibold text-white hover:border-[#4285F4] hover:text-[#4285F4] transition-colors"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              {CONTACT_EMAIL}
+            </a>
+          </div>
+        </div>
+
+        <div className="md:col-span-3 space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-white">
+            Navigation
+          </h3>
+          <ul className="space-y-2.5 text-sm">
+            <li>
+              <Link href="/" className="hover:text-white transition-colors">
+                Accueil
+              </Link>
+            </li>
+            <li>
+              <Link href="/agenda" className="hover:text-white transition-colors">
+                Agenda des événements
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/archives"
+                className="hover:text-white transition-colors"
+              >
+                Archives DevFest
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/boutique"
+                className="hover:text-white transition-colors"
+              >
+                Boutique Goodies
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/benevoles"
+                className="hover:text-white transition-colors"
+              >
+                Communauté &amp; Bénévoles
+              </Link>
+            </li>
+          </ul>
+        </div>
+
+        <div className="md:col-span-4 space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-white">
+            Ressources &amp; Réseaux
+          </h3>
+          <ul className="space-y-2.5 text-sm">
+            <li>
+              <a
+                href="/api/agenda.ics"
+                className="inline-flex items-center gap-2 hover:text-white transition-colors"
+              >
+                <Calendar className="h-4 w-4 text-[#F9AB00]" />
+                S&apos;abonner à l&apos;agenda (iCal)
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://gdg.community.dev/gdg-lome/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 hover:text-white transition-colors"
+              >
+                GDG Community Dev · Chapitre Lomé
+                <ExternalLink className="h-3.5 w-3.5 opacity-70" />
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://tg.linkedin.com/company/gdg-lome"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 hover:text-white transition-colors"
+              >
+                LinkedIn GDG Lomé
+                <ExternalLink className="h-3.5 w-3.5 opacity-70" />
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://x.com/GDGLome"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 hover:text-white transition-colors"
+              >
+                X (Twitter) @GDGLome
+                <ExternalLink className="h-3.5 w-3.5 opacity-70" />
+              </a>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      {/* Crisp 4-color Google bar */}
+      <div className="grid grid-cols-4 h-1 w-full" aria-hidden="true">
+        <div className="bg-[#4285F4]" />
+        <div className="bg-[#EA4335]" />
+        <div className="bg-[#F9AB00]" />
+        <div className="bg-[#34A853]" />
+      </div>
+
+      <div className="cadre py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
+        <p>© {new Date().getFullYear()} GDG Lomé · Google Developer Group Lomé, Togo.</p>
+        <p>
+          Communauté indépendante · Soutenue par{" "}
+          <span className="text-slate-200 font-medium">Google for Developers</span>
+        </p>
+      </div>
+    </footer>
+  );
+}
