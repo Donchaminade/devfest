@@ -147,6 +147,221 @@ function buildGdgEmailHtml(array $opts): string {
         . "</body></html>";
 }
 
+/**
+ * Client SMTP natif (zéro dépendance) — SSL implicite (465) ou STARTTLS (587).
+ * Retourne [code, texte] de la dernière réponse lue.
+ */
+function smtpReadResponse($fp): array {
+    $code = 0;
+    $text = '';
+    while (!feof($fp)) {
+        $line = fgets($fp, 2048);
+        if ($line === false) {
+            break;
+        }
+        $text .= $line;
+        if (preg_match('/^(\d{3})( |-|$)/', $line, $m)) {
+            $code = (int)$m[1];
+            if ($m[2] !== '-') {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    return [$code, trim($text)];
+}
+
+function smtpCommand($fp, ?string $command, array $expectedCodes): array {
+    if ($command !== null) {
+        if (@fwrite($fp, $command . "\r\n") === false) {
+            return [0, 'write failed', false];
+        }
+    }
+    [$code, $text] = smtpReadResponse($fp);
+    return [$code, $text, in_array($code, $expectedCodes, true)];
+}
+
+function smtpConfigured(): bool {
+    return trim(envVal('SMTP_HOST')) !== '' && trim(envVal('SMTP_USER')) !== '' && envVal('SMTP_PASS') !== '';
+}
+
+function smtpFromEmail(): string {
+    $from = trim(envVal('SMTP_FROM_EMAIL'));
+    if ($from === '' || !filter_var($from, FILTER_VALIDATE_EMAIL)) {
+        $from = trim(envVal('SMTP_USER'));
+    }
+    if ($from === '' || !filter_var($from, FILTER_VALIDATE_EMAIL)) {
+        $from = trim(envVal('ALERT_FROM_EMAIL', 'no-reply@gdglome.org'));
+    }
+    return $from;
+}
+
+function smtpEncodeHeader(string $value): string {
+    $value = trim(preg_replace('/[\r\n]+/', ' ', $value) ?? $value);
+    if (preg_match('/^[\x20-\x7E]*$/', $value)) {
+        return $value;
+    }
+    return '=?UTF-8?B?' . base64_encode($value) . '?';
+}
+
+function smtpLogFailure(string $stage, int $code, string $text): void {
+    // Never log credentials; server replies do not contain them.
+    $safe = substr(preg_replace('/\s+/', ' ', $text) ?? '', 0, 200);
+    error_log("[GDG SMTP] échec à l'étape {$stage} (code {$code}) : {$safe}");
+}
+
+function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null): bool {
+    $to = trim($to);
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $to)) {
+        return false;
+    }
+    $host = trim(envVal('SMTP_HOST'));
+    $port = (int)envVal('SMTP_PORT', '465');
+    $encryption = strtolower(trim(envVal('SMTP_ENCRYPTION', $port === 587 ? 'tls' : 'ssl')));
+    $user = trim(envVal('SMTP_USER'));
+    $pass = envVal('SMTP_PASS');
+    $fromEmail = smtpFromEmail();
+    $fromName = trim(envVal('SMTP_FROM_NAME', 'GDG Lomé')) ?: 'GDG Lomé';
+    $timeout = max(5, (int)envVal('SMTP_TIMEOUT', '20'));
+
+    $implicitSsl = ($encryption === 'ssl' || $encryption === 'smtps');
+    $remote = ($implicitSsl ? 'ssl://' : 'tcp://') . $host . ':' . $port;
+    $context = stream_context_create([
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'peer_name' => $host,
+            'SNI_enabled' => true,
+        ],
+    ]);
+    $errno = 0;
+    $errstr = '';
+    $fp = @stream_socket_client($remote, $errno, $errstr, $timeout, STREAM_CLIENT_CONNECT, $context);
+    if ($fp === false) {
+        smtpLogFailure('connexion', $errno, $errstr);
+        return false;
+    }
+    stream_set_timeout($fp, $timeout);
+
+    $ok = false;
+    $stage = 'bannière';
+    try {
+        [, $text, $good] = smtpCommand($fp, null, [220]);
+        if (!$good) {
+            throw new RuntimeException($text);
+        }
+
+        $ehloName = 'gdglome.org';
+        $stage = 'EHLO';
+        [, $text, $good] = smtpCommand($fp, "EHLO {$ehloName}", [250]);
+        if (!$good) {
+            throw new RuntimeException($text);
+        }
+
+        if (!$implicitSsl && $encryption !== 'none') {
+            $stage = 'STARTTLS';
+            [, $text, $good] = smtpCommand($fp, 'STARTTLS', [220]);
+            if (!$good) {
+                throw new RuntimeException($text);
+            }
+            $crypto = STREAM_CRYPTO_METHOD_TLS_CLIENT;
+            if (defined('STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT')) {
+                $crypto |= STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT;
+            }
+            if (defined('STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT')) {
+                $crypto |= STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT;
+            }
+            if (@stream_socket_enable_crypto($fp, true, $crypto) !== true) {
+                throw new RuntimeException('négociation TLS échouée');
+            }
+            $stage = 'EHLO (après STARTTLS)';
+            [, $text, $good] = smtpCommand($fp, "EHLO {$ehloName}", [250]);
+            if (!$good) {
+                throw new RuntimeException($text);
+            }
+        }
+
+        $stage = 'AUTH LOGIN';
+        [, $text, $good] = smtpCommand($fp, 'AUTH LOGIN', [334]);
+        if (!$good) {
+            throw new RuntimeException($text);
+        }
+        $stage = 'AUTH utilisateur';
+        [, $text, $good] = smtpCommand($fp, base64_encode($user), [334]);
+        if (!$good) {
+            throw new RuntimeException($text);
+        }
+        $stage = 'AUTH mot de passe';
+        [$code, , $good] = smtpCommand($fp, base64_encode($pass), [235]);
+        if (!$good) {
+            throw new RuntimeException('authentification refusée (code ' . $code . ')');
+        }
+
+        $stage = 'MAIL FROM';
+        [, $text, $good] = smtpCommand($fp, "MAIL FROM:<{$fromEmail}>", [250]);
+        if (!$good) {
+            throw new RuntimeException($text);
+        }
+        $stage = 'RCPT TO';
+        [, $text, $good] = smtpCommand($fp, "RCPT TO:<{$to}>", [250, 251]);
+        if (!$good) {
+            throw new RuntimeException($text);
+        }
+        $stage = 'DATA';
+        [, $text, $good] = smtpCommand($fp, 'DATA', [354]);
+        if (!$good) {
+            throw new RuntimeException($text);
+        }
+
+        $domain = substr(strrchr($fromEmail, '@') ?: '@gdglome.org', 1);
+        $headers = [
+            'Date: ' . date('r'),
+            'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $domain . '>',
+            'From: ' . smtpEncodeHeader($fromName) . " <{$fromEmail}>",
+            'Reply-To: <' . $fromEmail . '>',
+            "To: <{$to}>",
+            'Subject: ' . smtpEncodeHeader($subject),
+            'MIME-Version: 1.0',
+            'Content-Type: text/html; charset=UTF-8',
+            'Content-Transfer-Encoding: base64',
+            'X-Mailer: GDG Lome Notifier',
+        ];
+        if ($unsubscribeUrl !== null && trim($unsubscribeUrl) !== '') {
+            $unsub = trim(preg_replace('/[\r\n<>]+/', '', $unsubscribeUrl) ?? '');
+            if ($unsub !== '') {
+                $headers[] = "List-Unsubscribe: <{$unsub}>";
+            }
+        }
+
+        $body = chunk_split(base64_encode($html), 76, "\r\n");
+        $message = implode("\r\n", $headers) . "\r\n\r\n" . $body;
+        $message = preg_replace('/\r\n|\r|\n/', "\r\n", $message) ?? $message;
+        // Dot-stuffing : une ligne commençant par « . » est doublée.
+        $message = preg_replace('/^\./m', '..', $message) ?? $message;
+        $message = rtrim($message, "\r\n") . "\r\n.\r\n";
+
+        $stage = 'envoi du message';
+        if (@fwrite($fp, $message) === false) {
+            throw new RuntimeException('écriture impossible');
+        }
+        [$code, $text] = smtpReadResponse($fp);
+        if ($code !== 250) {
+            throw new RuntimeException($text !== '' ? $text : 'réponse ' . $code);
+        }
+        $ok = true;
+
+        @fwrite($fp, "QUIT\r\n");
+        smtpReadResponse($fp);
+    } catch (Throwable $e) {
+        smtpLogFailure($stage, 0, $e->getMessage());
+        @fwrite($fp, "QUIT\r\n");
+    } finally {
+        @fclose($fp);
+    }
+    return $ok;
+}
+
 function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null): bool {
     $to = trim($to);
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
@@ -175,6 +390,10 @@ function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsub
         ], JSON_UNESCAPED_UNICODE) . PHP_EOL;
         @file_put_contents($captureFile, $entry, FILE_APPEND);
         return true;
+    }
+
+    if (smtpConfigured()) {
+        return sendSmtpHtmlEmail($to, $subject, $html, $unsubscribeUrl);
     }
 
     return @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $html, implode("\r\n", $headers));
