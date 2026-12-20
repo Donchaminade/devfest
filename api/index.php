@@ -2258,9 +2258,98 @@ try {
         jsonSuccess($mapped);
     }
 
+    // Envoi de test ciblé : uniquement les adresses fournies, jamais newsletter_subscribers, jamais l'historique.
+    $handleNewsletterTestSend = static function (array $b): void {
+        $subject = trim((string)($b['subject'] ?? ''));
+        $body = trim((string)($b['message'] ?? $b['body'] ?? ''));
+        $posterUrl = trim((string)($b['posterUrl'] ?? $b['poster_url'] ?? ''));
+        if ($subject === '' || $body === '') {
+            jsonError('Objet et message requis.', 422);
+        }
+        $raw = $b['testEmails'] ?? $b['test_emails'] ?? [];
+        if (is_string($raw)) {
+            $raw = preg_split('/[\s,;]+/', $raw) ?: [];
+        }
+        if (!is_array($raw)) {
+            $raw = [];
+        }
+        $recipients = [];
+        $seen = [];
+        $invalid = [];
+        foreach ($raw as $item) {
+            if (!is_string($item) && !is_numeric($item)) continue;
+            $email = strtolower(trim((string)$item));
+            if ($email === '') continue;
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $invalid[] = (string)$item;
+                continue;
+            }
+            if (isset($seen[$email])) continue;
+            $seen[$email] = true;
+            $recipients[] = $email;
+        }
+        if ($invalid !== []) {
+            jsonError('Adresse(s) de test invalide(s) : ' . implode(', ', array_slice($invalid, 0, 5)), 400);
+        }
+        if (count($recipients) < 1) {
+            jsonError('Indiquez au moins une adresse email de test valide.', 400);
+        }
+        if (count($recipients) > 5) {
+            jsonError('Maximum 5 adresses de test par envoi.', 400);
+        }
+        $testSubject = preg_match('/^\[TEST\]/i', $subject) ? $subject : '[TEST] ' . $subject;
+
+        $transport = 'native_mail';
+        if (trim(envVal('MAIL_CAPTURE_FILE', '')) !== '') {
+            $transport = 'capture';
+        } elseif (smtpConfigured()) {
+            $transport = 'smtp';
+        }
+
+        $sent = 0;
+        $failed = 0;
+        $results = [];
+        foreach ($recipients as $email) {
+            $ok = sendNotificationEmail($email, $testSubject, $body, $posterUrl !== '' ? $posterUrl : null, [
+                'title' => $subject,
+                'badge' => 'Test · Newsletter GDG Lomé',
+                'badgeColor' => '#4285F4',
+                'ctaLabel' => 'Visiter GDG Lomé',
+                'ctaUrl' => publicSiteBaseUrl(),
+                'ctaColor' => '#4285F4',
+            ]);
+            if ($ok) {
+                $sent++;
+            } else {
+                $failed++;
+            }
+            $results[] = ['email' => $email, 'sent' => (bool)$ok];
+        }
+        jsonSuccess([
+            'test' => true,
+            'subject' => $testSubject,
+            'sent' => $sent,
+            'failed' => $failed,
+            'recipients' => $recipients,
+            'results' => $results,
+            'transport' => $transport,
+            'subscribersContacted' => 0,
+            'recordedInHistory' => false,
+        ]);
+    };
+
+    if ($method === 'POST' && $path === '/admin/newsletter/test') {
+        requirePermission($pdo, 'manage_newsletter');
+        $handleNewsletterTestSend(readJsonBody());
+    }
+
     if ($method === 'POST' && $path === '/admin/newsletter/broadcast') {
         requirePermission($pdo, 'manage_newsletter');
         $b = readJsonBody();
+        if (array_key_exists('testEmails', $b) || array_key_exists('test_emails', $b)) {
+            // Sécurité : dès que des adresses de test sont fournies, aucun abonné n'est contacté et rien n'est historisé.
+            $handleNewsletterTestSend($b);
+        }
         $subject = trim((string)($b['subject'] ?? ''));
         $body = trim((string)($b['body'] ?? ''));
         $posterUrl = trim((string)($b['posterUrl'] ?? $b['poster_url'] ?? ''));
