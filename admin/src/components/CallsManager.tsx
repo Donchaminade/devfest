@@ -273,11 +273,11 @@ export function CallsManager({
               <label className="block text-[10px] font-bold uppercase text-[#5F6368] mb-1">
                 Message si fermé
               </label>
-              <input
-                type="text"
+              <textarea
+                rows={2}
                 value={c.closedNotice}
                 onChange={(e) => onUpdateCall({ ...c, closedNotice: e.target.value })}
-                className="w-full rounded-lg border border-[#DFE4ED] bg-[#F8FAFC] px-2.5 py-1.5 text-[11px]"
+                className="w-full resize-none rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-medium leading-relaxed text-[#991B1B] disabled:opacity-100 focus:border-[#EA4335] focus:outline-none"
               />
             </div>
           </div>
