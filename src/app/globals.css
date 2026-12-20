@@ -22,6 +22,7 @@
   --banner-bg: #1D1D1B;
   --shadow-card: 0 1px 2px rgba(29, 29, 27, 0.04), 0 8px 24px rgba(29, 29, 27, 0.05);
   --grid-line: rgba(29, 29, 27, 0.06);
+  --grid-size: 84px;
 }
 
 html.dark {
@@ -34,7 +35,7 @@ html.dark {
   --border: #2D333B;
   --banner-bg: #141413;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.3);
-  --grid-line: rgba(255, 255, 255, 0.065);
+  --grid-line: rgba(255, 255, 255, 0.055);
 }
 
 html,
@@ -43,22 +44,14 @@ body {
   background-image:
     linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-  background-size: 64px 64px;
+  background-size: var(--grid-size) var(--grid-size);
   color: var(--ink);
   font-family: var(--font-space-grotesk), system-ui, -apple-system, "Segoe UI", sans-serif;
   overflow-x: clip;
   scroll-behavior: smooth;
 }
 
-h1, h2, h3 {
-  font-family: var(--font-unbounded), var(--font-space-grotesk), system-ui, sans-serif;
-}
-
-.font-display {
-  font-family: var(--font-unbounded), var(--font-space-grotesk), sans-serif;
-}
-
-.font-apf {
+h1, h2, h3, .font-display, .font-apf {
   font-family: var(--font-unbounded), var(--font-space-grotesk), system-ui, sans-serif;
 }
 
@@ -97,18 +90,22 @@ h1, h2, h3 {
   text-transform: uppercase;
 }
 
-/* Africa Power Platform Bold Hero Title */
+/* Exact Africa Power Platform Hero Title */
 .hero-title {
-  font-family: var(--font-unbounded), var(--font-barlow), sans-serif;
+  font-family: var(--font-unbounded), var(--font-space-grotesk), sans-serif;
   color: var(--title);
   font-weight: 800;
   letter-spacing: -0.045em;
-  line-height: 0.98;
-  font-size: clamp(2.45rem, 6.2vw, 5.25rem);
+  line-height: 0.94;
+  font-size: clamp(2.6rem, 6.8vw, 5.8rem);
+}
+
+html:not(.dark) .hero-title {
+  text-shadow: 0 2px 0 #e2e2df, 0 10px 24px rgba(29, 29, 27, 0.08);
 }
 
 .section-title {
-  font-family: var(--font-unbounded), var(--font-barlow), sans-serif;
+  font-family: var(--font-unbounded), var(--font-space-grotesk), sans-serif;
   color: var(--title);
   font-weight: 800;
   letter-spacing: -0.04em;
@@ -117,19 +114,21 @@ h1, h2, h3 {
 }
 
 .condensed-banner-title {
-  font-family: var(--font-barlow-condensed), sans-serif;
+  font-family: var(--font-barlow-condensed), var(--font-unbounded), sans-serif;
   font-weight: 800;
   text-transform: uppercase;
   line-height: 0.94;
   letter-spacing: -0.01em;
 }
 
-/* Architectural Grid + Perspective Tunnel Lines (Africa Power Platform signature decor) */
-.apf-hero-grid {
+/* Radial-masked 84px hero grid (exact APF .bg-hero-grid) */
+.bg-hero-grid {
+  background-size: var(--grid-size) var(--grid-size);
   background-image:
     linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse at center, black 45%, transparent 88%);
+  -webkit-mask-image: radial-gradient(ellipse at center, black 45%, transparent 88%);
 }
 
 .apf-section-dark {
@@ -137,60 +136,160 @@ h1, h2, h3 {
   background-image:
     linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
-  background-size: 64px 64px;
+  background-size: var(--grid-size) var(--grid-size);
   color: #F8F8F8;
 }
 
-/* 3D Perspective Cylinder / Tunnel Strip */
-.apf-tunnel-track {
-  perspective: 1400px;
-  perspective-origin: 50% 45%;
+/* Exact APF 3D Cylinder Carousel */
+.apf-cylinder {
+  --item-w: min(34vw, 440px);
+  --gap: 26px;
+  position: relative;
+  height: calc(var(--item-w) * 0.64 + 36px);
+  perspective: 1800px;
+  perspective-origin: 50% 40%;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.apf-cylinder:active { cursor: grabbing; }
+.apf-cylinder-ring {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: var(--item-w);
+  margin-left: calc(var(--item-w) / -2);
+  height: 100%;
+  transform-style: preserve-3d;
+}
+.apf-cylinder-item {
+  position: absolute;
+  inset: 0 0 auto 0;
+  aspect-ratio: 16 / 10;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+@media (max-width: 767px) {
+  .apf-cylinder { --item-w: 74vw; --gap: 14px; }
 }
 
-.apf-tunnel-card-left {
-  transform: rotateY(14deg) scale(0.94);
-  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+/* Exact APF Maze Gallery (irregular mosaic tiles + orthogonal SVG corridors + slanted GDG bars corner) */
+.apf-maze {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 145px;
+  grid-auto-flow: dense;
+  gap: 20px;
+}
+@media (min-width: 768px) {
+  .apf-maze {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: 185px;
+    gap: 26px;
+  }
+}
+@media (min-width: 1280px) {
+  .apf-maze {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-rows: 195px;
+  }
+}
+.apf-maze-paths {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.apf-maze-tile {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 1.25rem;
+  background: var(--surface);
+  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.5);
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s;
+}
+.apf-maze-tile:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 26px 52px -22px rgba(0, 0, 0, 0.58);
+}
+.apf-maze-1x1 { grid-column: span 1; grid-row: span 1; }
+.apf-maze-1x2, .apf-maze-2x2 { grid-column: span 1; grid-row: span 2; }
+.apf-maze-2x1 { grid-column: span 2; grid-row: span 1; }
+@media (min-width: 768px) {
+  .apf-maze-2x2 { grid-column: span 2; grid-row: span 2; }
+}
+.apf-maze-corner {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  display: flex;
+  gap: 3px;
+  z-index: 2;
+}
+.apf-maze-corner i {
+  display: block;
+  width: 5px;
+  height: 15px;
+  border-radius: 2px;
+  transform: skewX(-18deg);
+}
+.apf-maze-corner i:nth-child(1) { background: #F9AB00; }
+.apf-maze-corner i:nth-child(2) { background: #4285F4; }
+.apf-maze-corner i:nth-child(3) { background: #EA4335; }
+.apf-maze-corner i:nth-child(4) { background: #34A853; }
+
+.apf-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(29, 29, 27, 0.95);
+  backdrop-filter: blur(10px);
 }
 
-.apf-tunnel-card-center {
-  transform: translateZ(18px) scale(1);
-  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+/* Exact APF Infinite Logo Marquee */
+@keyframes marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+.apf-marquee {
+  position: relative;
+  overflow: hidden;
+  padding: 0.5rem 0;
+  mask-image: linear-gradient(90deg, transparent, black 8%, black 92%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, black 8%, black 92%, transparent);
+}
+.apf-marquee-track {
+  display: flex;
+  width: max-content;
+  gap: 1.25rem;
+  animation: marquee 36s linear infinite;
+}
+.apf-marquee:hover .apf-marquee-track {
+  animation-play-state: paused;
 }
 
-.apf-tunnel-card-right {
-  transform: rotateY(-14deg) scale(0.94);
-  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.apf-tunnel-card-left:hover,
-.apf-tunnel-card-center:hover,
-.apf-tunnel-card-right:hover {
-  transform: rotateY(0deg) translateY(-4px) scale(1.01);
-}
-
-/* Rising slanted bars animation */
+/* Animated BrandBars rise */
 @keyframes apfBarRise {
-  from {
-    transform: translateY(40px) skewX(-16deg);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0) skewX(-16deg);
-    opacity: 1;
-  }
+  from { transform: translateY(34px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
 }
+.apf-bars-animated .apf-bar { animation: apfBarRise 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.apf-bars-animated .apf-bar-2 { animation-delay: 0.1s; }
+.apf-bars-animated .apf-bar-3 { animation-delay: 0.2s; }
+.apf-bars-animated .apf-bar-4 { animation-delay: 0.3s; }
 
-.apf-bar-1 {
-  animation: apfBarRise 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.apf-bar-2 {
-  animation: apfBarRise 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
-}
-.apf-bar-3 {
-  animation: apfBarRise 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
-}
-.apf-bar-4 {
-  animation: apfBarRise 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.36s both;
+/* 3D Extruded Footer Watermark */
+.apf-3d-title {
+  font-family: var(--font-unbounded), sans-serif;
+  font-weight: 800;
+  line-height: 0.92;
+  letter-spacing: -0.04em;
+  color: rgba(248, 248, 248, 0.1);
 }
 
 .card-surface {
@@ -208,36 +307,25 @@ h1, h2, h3 {
   min-height: 3.125rem;
   padding: 0.45rem 0.5rem 0.45rem 1.35rem;
   font-weight: 600;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
   transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
 }
-
 .pill-cta:hover {
   transform: translateY(-1px);
 }
 
-/* Smooth page enter */
 @keyframes fadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
 }
-
 .animate-fade-up {
   animation: fadeUp 0.4s ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up,
-  .apf-bar-1,
-  .apf-bar-2,
-  .apf-bar-3,
-  .apf-bar-4 {
+  .apf-bars-animated .apf-bar,
+  .apf-marquee-track {
     animation: none;
   }
 }
