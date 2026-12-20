@@ -8,13 +8,12 @@ function applyCorsAndSecurityHeaders(): void {
     header('Content-Type: application/json; charset=utf-8');
 
     $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-    $allowedRaw = envVal(
-        'ALLOWED_ORIGINS',
-        'https://devfest-beta.vercel.app,https://devfest.gdglome.org,http://localhost:3000,http://localhost:3001'
-    );
+    $defaultOrigins = 'https://devfest-beta.vercel.app,https://devfest-admin-nine.vercel.app,https://devfest.gdglome.org,http://localhost:3000,http://localhost:3001';
+    $allowedRaw = envVal('CORS_ORIGINS', envVal('ALLOWED_ORIGINS', $defaultOrigins));
     $allowed = array_filter(array_map('trim', explode(',', $allowedRaw)));
 
-    if ($origin !== '' && in_array($origin, $allowed, true)) {
+    $isLocalhost = $origin !== '' && preg_match('#^https?://(localhost|127\.0\.0\.1)(:\d+)?$#i', $origin) === 1;
+    if ($origin !== '' && (in_array($origin, $allowed, true) || $isLocalhost)) {
         header("Access-Control-Allow-Origin: {$origin}");
         header('Vary: Origin');
         header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');

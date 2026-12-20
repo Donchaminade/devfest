@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS site_settings (
   registration_label VARCHAR(120) NOT NULL DEFAULT 'S''inscrire maintenant',
   registration_active TINYINT(1) NOT NULL DEFAULT 1,
   registration_closed_label VARCHAR(120) NOT NULL DEFAULT 'Inscriptions bientôt ouvertes',
+  home_ctas_json JSON NULL,
   volunteer_roles_json JSON NULL,
   volunteer_cellules_json JSON NULL,
   whatsapp_community_url VARCHAR(500) NULL,

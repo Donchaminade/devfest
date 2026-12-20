@@ -197,6 +197,59 @@ export default function AdminDashboardPage() {
   const [goodieCatFilter, setGoodieCatFilter] = useState("all");
   const [goodiePage, setGoodiePage] = useState(1);
 
+  const [apiSyncStatus, setApiSyncStatus] = useState<"idle" | "syncing" | "connected" | "error">(
+    API_URL ? "syncing" : "idle"
+  );
+
+  const authHeaders = () => {
+    const token = typeof window !== "undefined" ? localStorage.getItem("gdg-admin-token") || "" : "";
+    return {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+    };
+  };
+
+  const syncSettingsToApi = async (nextSettings: AdminDataBundle["settings"]) => {
+    if (!API_URL) return;
+    setApiSyncStatus("syncing");
+    try {
+      const res = await fetch(API_URL + "/settings", {
+        method: "PUT",
+        headers: authHeaders(),
+        body: JSON.stringify(nextSettings),
+      });
+      if (res.status === 401) {
+        localStorage.removeItem("gdg-admin-token");
+        router.replace("/");
+        return;
+      }
+      setApiSyncStatus(res.ok ? "connected" : "error");
+    } catch {
+      setApiSyncStatus("error");
+    }
+  };
+
+  const syncCallToApi = async (updatedCall: AdminCallConfig) => {
+    if (!API_URL) return;
+    setApiSyncStatus("syncing");
+    try {
+      const res = await fetch(API_URL + "/admin/calls/" + encodeURIComponent(updatedCall.type), {
+        method: "PUT",
+        headers: authHeaders(),
+        body: JSON.stringify(updatedCall),
+      });
+      if (res.status === 401) {
+        localStorage.removeItem("gdg-admin-token");
+        router.replace("/");
+        return;
+      }
+      setApiSyncStatus(res.ok ? "connected" : "error");
+    } catch {
+      setApiSyncStatus("error");
+    }
+  };
+
   useEffect(() => {
     const token = localStorage.getItem("gdg-admin-token");
     if (!token) {
@@ -205,6 +258,93 @@ export default function AdminDashboardPage() {
     }
     const loaded = loadLocalAdminData();
     setData(loaded);
+
+    if (!API_URL) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const headers = {
+          Accept: "application/json",
+          Authorization: "Bearer " + token,
+        };
+        const [settingsRes, callsRes, appsRes] = await Promise.all([
+          fetch(API_URL + "/settings", { headers, cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/calls", { headers, cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/admin/applications", { headers, cache: "no-store" }).catch(() => null),
+        ]);
+
+        if (cancelled) return;
+        if (appsRes && appsRes.status === 401) {
+          localStorage.removeItem("gdg-admin-token");
+          router.replace("/");
+          return;
+        }
+
+        const settingsJson = settingsRes && settingsRes.ok ? await settingsRes.json().catch(() => null) : null;
+        const callsJson = callsRes && callsRes.ok ? await callsRes.json().catch(() => null) : null;
+        const appsJson = appsRes && appsRes.ok ? await appsRes.json().catch(() => null) : null;
+
+        if (cancelled) return;
+
+        setData((prev) => {
+          const remoteSettings = settingsJson?.data;
+          const remoteCalls = Array.isArray(callsJson?.data) ? callsJson.data : null;
+          const remoteApps = Array.isArray(appsJson?.data) ? appsJson.data : null;
+
+          const nextSettings = remoteSettings
+            ? {
+                ...prev.settings,
+                ...remoteSettings,
+                homeCtas:
+                  Array.isArray(remoteSettings.homeCtas) && remoteSettings.homeCtas.length > 0
+                    ? remoteSettings.homeCtas
+                    : prev.settings.homeCtas,
+                sponsorTiers:
+                  Array.isArray(remoteSettings.sponsorTiers) && remoteSettings.sponsorTiers.length > 0
+                    ? remoteSettings.sponsorTiers
+                    : prev.settings.sponsorTiers,
+              }
+            : prev.settings;
+
+          const nextCalls =
+            remoteCalls && remoteCalls.length > 0
+              ? prev.calls.map((def) => {
+                  const m = remoteCalls.find((r: Record<string, unknown>) => r.type === def.type);
+                  if (!m) return def;
+                  return {
+                    ...def,
+                    title: String(m.title ?? def.title),
+                    subtitle: String(m.subtitle ?? def.subtitle),
+                    description: String(m.description ?? def.description),
+                    active: typeof m.active === "boolean" ? m.active : Boolean(m.active),
+                    startsAt: String(m.startsAt ?? m.starts_at ?? def.startsAt),
+                    endsAt: String(m.endsAt ?? m.ends_at ?? def.endsAt),
+                    closedNotice: String(m.closedNotice ?? m.closed_notice ?? def.closedNotice),
+                    accentColor: String(m.accentColor ?? m.accent_color ?? def.accentColor),
+                  };
+                })
+              : prev.calls;
+
+          const merged: AdminDataBundle = {
+            ...prev,
+            settings: nextSettings,
+            calls: nextCalls,
+            applications: remoteApps ?? prev.applications,
+          };
+          saveLocalAdminData(merged);
+          return merged;
+        });
+
+        setApiSyncStatus(settingsRes?.ok || callsRes?.ok ? "connected" : "error");
+      } catch {
+        if (!cancelled) setApiSyncStatus("error");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
   const notify = (msg: string) => {
@@ -213,8 +353,12 @@ export default function AdminDashboardPage() {
   };
 
   const persist = (next: AdminDataBundle, msg?: string) => {
+    const settingsChanged = next.settings !== data.settings;
     setData(next);
     saveLocalAdminData(next);
+    if (settingsChanged) {
+      void syncSettingsToApi(next.settings);
+    }
     if (msg) notify(msg);
   };
 
@@ -708,9 +852,37 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="flex items-center gap-2.5">
-            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#E6F4EA] px-3 py-1 text-[11px] font-bold text-[#137333]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#34A853]" />
-              Synchronisé
+            <span
+              className={
+                "hidden sm:inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold " +
+                (!API_URL
+                  ? "bg-[#FEF7E0] text-[#B06000]"
+                  : apiSyncStatus === "connected"
+                  ? "bg-[#E6F4EA] text-[#137333]"
+                  : apiSyncStatus === "syncing"
+                  ? "bg-[#E8F0FE] text-[#1967D2]"
+                  : "bg-[#FCE8E6] text-[#C5221F]")
+              }
+            >
+              <span
+                className={
+                  "h-1.5 w-1.5 rounded-full " +
+                  (!API_URL
+                    ? "bg-[#F9AB00]"
+                    : apiSyncStatus === "connected"
+                    ? "bg-[#34A853]"
+                    : apiSyncStatus === "syncing"
+                    ? "bg-[#4285F4]"
+                    : "bg-[#EA4335]")
+                }
+              />
+              {!API_URL
+                ? "Mode local"
+                : apiSyncStatus === "connected"
+                ? "API connectée"
+                : apiSyncStatus === "syncing"
+                ? "Synchronisation…"
+                : "Erreur API"}
             </span>
             <a
               href="https://devfest-beta.vercel.app"
@@ -2270,15 +2442,16 @@ export default function AdminDashboardPage() {
                   "Lien WhatsApp communautaire mis à jour."
                 )
               }
-              onUpdateCall={(updated: AdminCallConfig) =>
+              onUpdateCall={(updated: AdminCallConfig) => {
                 persist(
                   {
                     ...data,
                     calls: data.calls.map((c) => (c.type === updated.type ? updated : c)),
                   },
                   "Configuration du Call mise à jour."
-                )
-              }
+                );
+                void syncCallToApi(updated);
+              }}
               onUpdateTemplates={(tpl: DecisionTemplates) =>
                 persist(
                   { ...data, decisionTemplates: tpl },

@@ -1,11 +1,16 @@
 import type { CallConfig } from "./types";
 
+export type CallStatusCode = "open" | "upcoming" | "expired" | "closed";
+
 export interface CallStatusInfo {
-  status: "open" | "upcoming" | "closed";
+  status: CallStatusCode;
   label: string;
   color: string;
   softBg: string;
 }
+
+export const DEFAULT_CLOSED_NOTICE =
+  "Les candidatures pour cet appel sont actuellement fermées. Revenez bientôt pour la prochaine session.";
 
 export function getCallStatus(call: CallConfig, now = new Date()): CallStatusInfo {
   if (!call.active) {
@@ -22,15 +27,15 @@ export function getCallStatus(call: CallConfig, now = new Date()): CallStatusInf
   if (start && !Number.isNaN(start.getTime()) && now < start) {
     return {
       status: "upcoming",
-      label: "Bientôt ouvert",
+      label: "Bientôt",
       color: "#B06000",
       softBg: "#FEF7E0",
     };
   }
   if (end && !Number.isNaN(end.getTime()) && now > end) {
     return {
-      status: "closed",
-      label: "Clôturé",
+      status: "expired",
+      label: "Expiré · Délai atteint",
       color: "#EA4335",
       softBg: "#FCE8E6",
     };

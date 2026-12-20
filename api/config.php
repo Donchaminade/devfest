@@ -49,7 +49,7 @@ function getDb(): PDO {
     $host = envVal('DB_HOST', 'localhost');
     $name = envVal('DB_NAME', 'gdglome');
     $user = envVal('DB_USER', 'root');
-    $pass = envVal('DB_PASS', '');
+    $pass = envVal('DB_PASS', envVal('DB_PASSWORD', ''));
 
     $dsn = "mysql:host={$host};dbname={$name};charset=utf8mb4";
     $pdo = new PDO($dsn, $user, $pass, [

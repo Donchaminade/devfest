@@ -78,7 +78,10 @@ export function OnOffRadio({
   );
 }
 
+export type AdminCallStatusState = "open" | "upcoming" | "expired" | "closed";
+
 export interface CallStatusBadgeInfo {
+  state: AdminCallStatusState;
   open: boolean;
   label: string;
   detail?: string;
@@ -89,36 +92,50 @@ export function computeCallStatus(
   call: { active: boolean; startsAt: string; endsAt: string },
   now: Date = new Date()
 ): CallStatusBadgeInfo {
-  if (!call.active) return { open: false, label: "Fermé", detail: "désactivé (OFF)" };
+  if (!call.active) {
+    return { state: "closed", open: false, label: "Fermé", detail: "désactivé (OFF)" };
+  }
   const start = call.startsAt ? new Date(call.startsAt) : null;
   const end = call.endsAt ? new Date(call.endsAt) : null;
   if (start && !Number.isNaN(start.getTime()) && now < start) {
-    return { open: false, label: "Fermé", detail: "ouverture programmée" };
+    return { state: "upcoming", open: false, label: "Bientôt", detail: "ouverture programmée" };
   }
   if (end && !Number.isNaN(end.getTime()) && now > end) {
-    return { open: false, label: "Fermé", detail: "date de clôture dépassée" };
+    return {
+      state: "expired",
+      open: false,
+      label: "Expiré · Délai atteint",
+      detail: "date de clôture dépassée",
+    };
   }
-  return { open: true, label: "Ouvert" };
+  return { state: "open", open: true, label: "Ouvert" };
 }
 
 export function StatusBadge({
   positive,
+  variant,
   children,
 }: {
-  positive: boolean;
+  positive?: boolean;
+  variant?: "positive" | "warning" | "negative";
   children: React.ReactNode;
 }) {
+  const tone = variant ?? (positive ? "positive" : "negative");
+  const styles =
+    tone === "positive"
+      ? { pill: "bg-[#E6F4EA] text-[#137333]", dot: "bg-[#34A853]" }
+      : tone === "warning"
+      ? { pill: "bg-[#FEF7E0] text-[#B06000]", dot: "bg-[#F9AB00]" }
+      : { pill: "bg-[#FCE8E6] text-[#C5221F]", dot: "bg-[#EA4335]" };
+
   return (
     <span
       className={
         "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold " +
-        (positive ? "bg-[#E6F4EA] text-[#137333]" : "bg-[#FCE8E6] text-[#C5221F]")
+        styles.pill
       }
     >
-      <span
-        className={"h-1.5 w-1.5 rounded-full " + (positive ? "bg-[#34A853]" : "bg-[#EA4335]")}
-        aria-hidden="true"
-      />
+      <span className={"h-1.5 w-1.5 rounded-full " + styles.dot} aria-hidden="true" />
       {children}
     </span>
   );

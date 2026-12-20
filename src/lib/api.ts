@@ -39,6 +39,50 @@ async function fetchPublic<T>(path: string, fallback: T): Promise<T> {
   }
 }
 
+function normalizeCallConfig(raw: Record<string, unknown>, fallback?: CallConfig): CallConfig {
+  return {
+    type: (raw.type as CallConfig["type"]) ?? fallback?.type ?? "partenariat",
+    title: String(raw.title ?? fallback?.title ?? ""),
+    subtitle: String(raw.subtitle ?? fallback?.subtitle ?? ""),
+    description: String(raw.description ?? fallback?.description ?? ""),
+    active:
+      typeof raw.active === "boolean"
+        ? raw.active
+        : typeof raw.active === "number"
+        ? raw.active !== 0
+        : typeof raw.enabled === "boolean"
+        ? raw.enabled
+        : fallback?.active ?? true,
+    startsAt: String(raw.startsAt ?? raw.starts_at ?? fallback?.startsAt ?? ""),
+    endsAt: String(raw.endsAt ?? raw.ends_at ?? fallback?.endsAt ?? ""),
+    closedNotice: String(raw.closedNotice ?? raw.closed_notice ?? fallback?.closedNotice ?? ""),
+    accentColor: String(raw.accentColor ?? raw.accent_color ?? fallback?.accentColor ?? "#4285F4"),
+  };
+}
+
+function normalizeSettings(raw: Partial<SiteSettings>): SiteSettings {
+  return {
+    ...DEFAULT_SITE_SETTINGS,
+    ...raw,
+    registrationActive:
+      typeof raw.registrationActive === "boolean"
+        ? raw.registrationActive
+        : DEFAULT_SITE_SETTINGS.registrationActive,
+    sponsorDeckEnabled:
+      typeof raw.sponsorDeckEnabled === "boolean"
+        ? raw.sponsorDeckEnabled
+        : DEFAULT_SITE_SETTINGS.sponsorDeckEnabled,
+    homeCtas:
+      Array.isArray(raw.homeCtas) && raw.homeCtas.length > 0
+        ? raw.homeCtas
+        : DEFAULT_SITE_SETTINGS.homeCtas,
+    sponsorTiers:
+      Array.isArray(raw.sponsorTiers) && raw.sponsorTiers.length > 0
+        ? raw.sponsorTiers
+        : DEFAULT_SITE_SETTINGS.sponsorTiers,
+  };
+}
+
 export async function loadPublicSiteData(): Promise<{
   settings: SiteSettings;
   events: EventItem[];
@@ -61,16 +105,37 @@ export async function loadPublicSiteData(): Promise<{
       source: "seed",
     };
   }
-  const [settings, events, archives, goodies, volunteers, speakers, calls] = await Promise.all([
-    fetchPublic<SiteSettings>("/settings", DEFAULT_SITE_SETTINGS),
+  const [rawSettings, events, archives, goodies, volunteers, speakers, rawCalls] = await Promise.all([
+    fetchPublic<Partial<SiteSettings>>("/settings", DEFAULT_SITE_SETTINGS),
     fetchPublic<EventItem[]>("/events", SEED_EVENTS),
     fetchPublic<ArchiveEdition[]>("/archives", SEED_ARCHIVES),
     fetchPublic<GoodieItem[]>("/goodies", SEED_GOODIES),
     fetchPublic<VolunteerItem[]>("/volunteers", SEED_VOLUNTEERS),
     fetchPublic<SpeakerItem[]>("/speakers", SEED_SPEAKERS),
-    fetchPublic<CallConfig[]>("/calls", DEFAULT_CALL_CONFIGS),
+    fetchPublic<Record<string, unknown>[]>("/calls", DEFAULT_CALL_CONFIGS as unknown as Record<string, unknown>[]),
   ]);
-  return { settings, events, archives, goodies, volunteers, speakers, calls, source: "api" };
+
+  const byType = new Map<string, Record<string, unknown>>();
+  for (const item of rawCalls) {
+    if (item && typeof item.type === "string") {
+      byType.set(item.type, item);
+    }
+  }
+  const calls: CallConfig[] = DEFAULT_CALL_CONFIGS.map((def) => {
+    const match = byType.get(def.type);
+    return match ? normalizeCallConfig(match, def) : def;
+  });
+
+  return {
+    settings: normalizeSettings(rawSettings),
+    events,
+    archives,
+    goodies,
+    volunteers,
+    speakers,
+    calls,
+    source: "api",
+  };
 }
 
 export async function submitEventRegistration(
@@ -113,7 +178,7 @@ export async function submitEventRegistration(
 
 export async function submitCallApplication(
   payload: CallApplicationPayload
-): Promise<{ ok: boolean; reference: string; via: "api" | "local" }> {
+): Promise<{ ok: boolean; reference: string; via: "api" | "local"; error?: string }> {
   const reference = `APP-${Date.now().toString(36).toUpperCase()}`;
   if (API_BASE) {
     try {
@@ -122,12 +187,22 @@ export async function submitCallApplication(
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify(payload),
       });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
-        const json = await res.json().catch(() => ({}));
         return { ok: true, reference: json?.data?.reference || reference, via: "api" };
       }
+      if (res.status >= 400 && res.status < 500) {
+        return {
+          ok: false,
+          reference: "",
+          via: "api",
+          error:
+            json?.error ||
+            "Les candidatures pour cet appel sont fermées ou le délai est atteint.",
+        };
+      }
     } catch {
-      // Fallback to local storage below
+      // Network error: fall back to local storage below
     }
   }
   if (typeof window !== "undefined") {
