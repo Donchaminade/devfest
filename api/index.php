@@ -202,6 +202,51 @@ function volunteerListsFromBody(array $b): array {
 
 
 
+function ensureGalleryTable(PDO $pdo): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    try {
+        $exists = (int)$pdo->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'gallery_photos'")->fetchColumn() > 0;
+        $pdo->exec("CREATE TABLE IF NOT EXISTS gallery_photos (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          src VARCHAR(500) NOT NULL,
+          caption VARCHAR(255) NOT NULL,
+          edition VARCHAR(80) NOT NULL DEFAULT 'DevFest 2026',
+          sort_order INT NOT NULL DEFAULT 0,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $count = (int)$pdo->query('SELECT COUNT(*) FROM gallery_photos')->fetchColumn();
+        if ($count === 0 && !$exists) {
+            // Premiere creation : on reprend les photos actuellement affichees sur /galerie.
+            $seed = [
+                ['/images/gallery/devfest-2026-01.webp', 'Photo de groupe DevFest Lomé 2026 — Blue Zone', 'DevFest 2026'],
+                ['/images/gallery/devfest-2026-j2-01.webp', 'DevFest Lomé 2026 · Jour 2 Hôtel SARAKAWA', 'DevFest 2026'],
+                ['/images/gallery/io-extended-2026-01.webp', 'Google I/O Extended Lomé 2026 · Atelier IA', 'Google I/O Extended'],
+                ['/images/gallery/devfest-2025-01.webp', 'Communauté DevFest Lomé 2025', 'DevFest 2025'],
+                ['/images/gallery/devfest-2026-j2-02.webp', 'Panel & networking DevFest 2026', 'DevFest 2026'],
+                ['/images/gallery/io-extended-2026-02.webp', 'Codelabs Gemini & Android — I/O Extended', 'Google I/O Extended'],
+                ['/images/gallery/devfest-2025-02.webp', 'Conférence plénière DevFest Lomé 2025', 'DevFest 2025'],
+                ['/images/gallery/devfest-2026-05.webp', 'Public & échanges DevFest Lomé 2026', 'DevFest 2026'],
+                ['/images/gallery/devfest-2026-02.webp', 'Keynote d\'ouverture DevFest Lomé 2026', 'DevFest 2026'],
+                ['/images/gallery/devfest-2026-03.webp', 'Session technique Cloud & IA', 'DevFest 2026'],
+                ['/images/gallery/devfest-2026-04.webp', 'Équipe d\'organisation & bénévoles', 'DevFest 2026'],
+                ['/images/gallery/devfest-2026-06.webp', 'Ambiance communauté GDG Lomé', 'DevFest 2026'],
+                ['/images/gallery/devfest-2026-07.webp', 'Intervenants & Q&A sur scène', 'DevFest 2026'],
+                ['/images/gallery/devfest-2026-08.webp', 'Rencontres partenaires & développeurs', 'DevFest 2026'],
+                ['/images/gallery/devfest-2025-03.webp', 'Souvenirs DevFest Lomé 2025', 'DevFest 2025'],
+                ['/images/gallery/devfest-2026-j2-03.webp', 'Clôture & chill-out Hôtel SARAKAWA', 'DevFest 2026'],
+            ];
+            $ins = $pdo->prepare('INSERT INTO gallery_photos (src, caption, edition, sort_order) VALUES (?,?,?,?)');
+            foreach ($seed as $i => $row) {
+                $ins->execute([$row[0], $row[1], $row[2], $i]);
+            }
+        }
+    } catch (Throwable $e) {
+        // non bloquant
+    }
+}
+
 function ensureSponsoringColumns(PDO $pdo): void {
     static $done = false;
     if ($done) return;
@@ -877,13 +922,16 @@ try {
             $b = readJsonBody();
             $id = trim((string)($b['id'] ?? ('gd-' . bin2hex(random_bytes(4)))));
             $stmt = $pdo->prepare(
-                'INSERT INTO goodies (id, name, category, description, price, price_label, status, sizes_json, image, edition)
-                 VALUES (?,?,?,?,?,?,?,?,?,?)'
+                'INSERT INTO goodies (id, name, category, description, price, price_label, promo_price_label, on_promo, status, sizes_json, image, edition)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
             );
             $stmt->execute([
                 $id, (string)($b['name'] ?? ''), (string)($b['category'] ?? 'Textile'),
                 (string)($b['description'] ?? ''), $b['price'] ?? null,
-                (string)($b['priceLabel'] ?? 'Sur demande'), (string)($b['status'] ?? 'Disponible'),
+                (string)($b['priceLabel'] ?? 'Sur demande'),
+                ($b['promoPriceLabel'] ?? null) !== null && trim((string)$b['promoPriceLabel']) !== '' ? trim((string)$b['promoPriceLabel']) : null,
+                !empty($b['onPromo']) ? 1 : 0,
+                (string)($b['status'] ?? 'Disponible'),
                 json_encode($b['sizes'] ?? []), (string)($b['image'] ?? ''), $b['edition'] ?? null,
             ]);
             jsonSuccess(['id' => $id], 201);
@@ -896,12 +944,15 @@ try {
             requirePermission($pdo, 'manage_goodies');
             $b = readJsonBody();
             $stmt = $pdo->prepare(
-                'UPDATE goodies SET name=?, category=?, description=?, price=?, price_label=?, status=?, sizes_json=?, image=?, edition=? WHERE id=?'
+                'UPDATE goodies SET name=?, category=?, description=?, price=?, price_label=?, promo_price_label=?, on_promo=?, status=?, sizes_json=?, image=?, edition=? WHERE id=?'
             );
             $stmt->execute([
                 (string)($b['name'] ?? ''), (string)($b['category'] ?? 'Textile'),
                 (string)($b['description'] ?? ''), $b['price'] ?? null,
-                (string)($b['priceLabel'] ?? ''), (string)($b['status'] ?? 'Disponible'),
+                (string)($b['priceLabel'] ?? ''),
+                ($b['promoPriceLabel'] ?? null) !== null && trim((string)$b['promoPriceLabel']) !== '' ? trim((string)$b['promoPriceLabel']) : null,
+                !empty($b['onPromo']) ? 1 : 0,
+                (string)($b['status'] ?? 'Disponible'),
                 json_encode($b['sizes'] ?? []), (string)($b['image'] ?? ''), $b['edition'] ?? null, $id,
             ]);
             jsonSuccess(['updated' => true]);
@@ -1139,7 +1190,7 @@ try {
     }
 
     // 10. Authenticated Secure Image Upload
-    if ($method === 'POST' && $path === '/upload') {
+    if ($method === 'POST' && ($path === '/upload' || $path === '/admin/upload')) {
         $uploader = requireAdminUser($pdo);
         if ($uploader['role'] === 'viewer') {
             jsonError('Accès refusé : le rôle Lecteur ne peut pas téléverser de fichiers.', 403);
@@ -1929,6 +1980,61 @@ try {
         $stmt = $pdo->prepare('DELETE FROM sponsors WHERE id = ?');
         $stmt->execute([$m[1]]);
         jsonSuccess(['deleted' => true]);
+    }
+
+    // 16. Galerie Photos (gérée depuis l'admin, affichée sur /galerie)
+    if ($path === '/gallery' || $path === '/admin/gallery' || preg_match('#^/(?:admin/)?gallery/([^/]+)$#', $path)) {
+        ensureGalleryTable($pdo);
+        if (($path === '/gallery' || $path === '/admin/gallery')) {
+            if ($method === 'GET') {
+                $rows = $pdo->query('SELECT id, src, caption, edition, sort_order FROM gallery_photos ORDER BY sort_order ASC, id ASC')->fetchAll();
+                jsonSuccess(array_map(static function (array $r): array {
+                    return [
+                        'id' => (string)$r['id'],
+                        'src' => (string)$r['src'],
+                        'caption' => (string)$r['caption'],
+                        'edition' => (string)$r['edition'],
+                        'sortOrder' => (int)$r['sort_order'],
+                    ];
+                }, $rows));
+            }
+            if ($method === 'POST') {
+                requirePermission($pdo, 'manage_gallery');
+                $b = readJsonBody();
+                $src = trim((string)($b['src'] ?? ''));
+                $caption = trim((string)($b['caption'] ?? ''));
+                if ($src === '' || $caption === '') {
+                    jsonError('Image et légende requises.', 422);
+                }
+                $edition = trim((string)($b['edition'] ?? '')) ?: 'DevFest 2026';
+                $minOrder = (int)$pdo->query('SELECT COALESCE(MIN(sort_order), 0) FROM gallery_photos')->fetchColumn();
+                $stmt = $pdo->prepare('INSERT INTO gallery_photos (src, caption, edition, sort_order) VALUES (?,?,?,?)');
+                $stmt->execute([$src, $caption, $edition, $minOrder - 1]);
+                jsonSuccess(['id' => (string)$pdo->lastInsertId()], 201);
+            }
+        }
+        if (preg_match('#^/(?:admin/)?gallery/([^/]+)$#', $path, $gm)) {
+            $gid = (int)urldecode($gm[1]);
+            if ($method === 'PUT') {
+                requirePermission($pdo, 'manage_gallery');
+                $b = readJsonBody();
+                $stmt = $pdo->prepare('UPDATE gallery_photos SET src = COALESCE(?, src), caption = COALESCE(?, caption), edition = COALESCE(?, edition) WHERE id = ?');
+                $stmt->execute([
+                    isset($b['src']) ? trim((string)$b['src']) : null,
+                    isset($b['caption']) ? trim((string)$b['caption']) : null,
+                    isset($b['edition']) ? trim((string)$b['edition']) : null,
+                    $gid,
+                ]);
+                jsonSuccess(['updated' => true]);
+            }
+            if ($method === 'DELETE') {
+                requirePermission($pdo, 'manage_gallery');
+                requirePermission($pdo, 'can_delete');
+                $stmt = $pdo->prepare('DELETE FROM gallery_photos WHERE id = ?');
+                $stmt->execute([$gid]);
+                jsonSuccess(['deleted' => true]);
+            }
+        }
     }
 
     jsonError('Endpoint introuvable.', 404);
