@@ -76,9 +76,6 @@ export function HeroPhotoBackdrop({ slides, index, reducedMotion }: { slides: He
       ))}
       {/* Voile sombre uniforme pour une lecture nette du texte sur chaque photo */}
       <div className="absolute inset-0 bg-[#0B1220]/[0.68]" />
-      {/* Vignette très légère en haut et en bas */}
-      <div className="absolute inset-x-0 top-0 h-28 bg-[#0B1220]/25" />
-      <div className="absolute inset-x-0 bottom-0 h-32 bg-[#0B1220]/30" />
     </div>
   );
 }
