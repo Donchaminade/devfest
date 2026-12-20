@@ -87,6 +87,17 @@ export interface CallStatusBadgeInfo {
   detail?: string;
 }
 
+const HAS_TZ_RE = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+
+function parseCallDateTime(value: string): Date | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const isoLike = trimmed.includes("T") ? trimmed : trimmed.replace(" ", "T");
+  const normalized = HAS_TZ_RE.test(isoLike) ? isoLike : `${isoLike}Z`;
+  const d = new Date(normalized);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 /** Statut réel d'un Call : interrupteur ON/OFF + fenêtre de dates début/fin. */
 export function computeCallStatus(
   call: { active: boolean; startsAt: string; endsAt: string },
@@ -95,12 +106,12 @@ export function computeCallStatus(
   if (!call.active) {
     return { state: "closed", open: false, label: "Fermé", detail: "désactivé (OFF)" };
   }
-  const start = call.startsAt ? new Date(call.startsAt) : null;
-  const end = call.endsAt ? new Date(call.endsAt) : null;
-  if (start && !Number.isNaN(start.getTime()) && now < start) {
+  const start = call.startsAt ? parseCallDateTime(call.startsAt) : null;
+  const end = call.endsAt ? parseCallDateTime(call.endsAt) : null;
+  if (start && now < start) {
     return { state: "upcoming", open: false, label: "Bientôt", detail: "ouverture programmée" };
   }
-  if (end && !Number.isNaN(end.getTime()) && now > end) {
+  if (end && now > end) {
     return {
       state: "expired",
       open: false,

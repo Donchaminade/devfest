@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Archive,
@@ -33,6 +33,7 @@ import {
   API_URL,
   AdminCallApplication,
   AdminCallConfig,
+  AdminCallType,
   AdminDataBundle,
   AdminEvent,
   AdminSpeaker,
@@ -118,6 +119,58 @@ const TAB_LABELS: Record<SectionTab, string> = {
 
 const PAGE_SIZE = 6;
 
+const LOCAL_DATA_STORAGE_KEY = "gdg-lome-admin-data-v2";
+const SYNC_META_STORAGE_KEY = "gdg-lome-admin-sync-meta-v1";
+
+interface PendingDecisionMeta {
+  status: "accepted" | "rejected";
+  decidedAt: string;
+}
+
+interface AdminSyncMeta {
+  initialized: boolean;
+  settingsDirty: boolean;
+  dirtyCallTypes: AdminCallType[];
+  dirtyDecisions: Record<string, PendingDecisionMeta>;
+}
+
+const EMPTY_SYNC_META: AdminSyncMeta = {
+  initialized: false,
+  settingsDirty: false,
+  dirtyCallTypes: [],
+  dirtyDecisions: {},
+};
+
+function loadSyncMeta(): AdminSyncMeta | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(SYNC_META_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return {
+      initialized: Boolean(parsed?.initialized),
+      settingsDirty: Boolean(parsed?.settingsDirty),
+      dirtyCallTypes: Array.isArray(parsed?.dirtyCallTypes) ? parsed.dirtyCallTypes : [],
+      dirtyDecisions:
+        parsed?.dirtyDecisions && typeof parsed.dirtyDecisions === "object"
+          ? parsed.dirtyDecisions
+          : {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveSyncMeta(meta: AdminSyncMeta) {
+  if (typeof window !== "undefined") {
+    localStorage.setItem(SYNC_META_STORAGE_KEY, JSON.stringify(meta));
+  }
+}
+
+function nonEmptyString(remote: unknown, fallback: string | undefined): string | undefined {
+  return typeof remote === "string" && remote.trim() !== "" ? remote : fallback;
+}
+
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -201,6 +254,73 @@ export default function AdminDashboardPage() {
     API_URL ? "syncing" : "idle"
   );
 
+  const syncMetaRef = useRef<AdminSyncMeta>({ ...EMPTY_SYNC_META });
+  const settingsVersionRef = useRef(0);
+  const settingsInFlightRef = useRef(false);
+  const settingsPendingRef = useRef<{
+    snapshot: AdminDataBundle["settings"];
+    version: number;
+    successMsg?: string;
+  } | null>(null);
+
+  const callVersionRef = useRef<Map<AdminCallType, number>>(new Map());
+  const callInFlightRef = useRef<Set<AdminCallType>>(new Set());
+  const callPendingRef = useRef<
+    Map<
+      AdminCallType,
+      {
+        snapshot: AdminCallConfig;
+        version: number;
+        successMsg?: string;
+      }
+    >
+  >(new Map());
+
+  const appDecisionVersionRef = useRef<Map<string, number>>(new Map());
+
+  const markSettingsDirty = (dirty: boolean) => {
+    syncMetaRef.current = { ...syncMetaRef.current, settingsDirty: dirty };
+    saveSyncMeta(syncMetaRef.current);
+  };
+
+  const markCallDirty = (type: AdminCallType, dirty: boolean) => {
+    const current = new Set(syncMetaRef.current.dirtyCallTypes);
+    if (dirty) current.add(type);
+    else current.delete(type);
+    syncMetaRef.current = {
+      ...syncMetaRef.current,
+      dirtyCallTypes: Array.from(current),
+    };
+    saveSyncMeta(syncMetaRef.current);
+  };
+
+  const markDecisionDirty = (appId: string, pending: PendingDecisionMeta) => {
+    syncMetaRef.current = {
+      ...syncMetaRef.current,
+      dirtyDecisions: {
+        ...syncMetaRef.current.dirtyDecisions,
+        [appId]: pending,
+      },
+    };
+    saveSyncMeta(syncMetaRef.current);
+  };
+
+  const clearDecisionDirty = (appId: string) => {
+    if (!(appId in syncMetaRef.current.dirtyDecisions)) return;
+    const nextDecisions = { ...syncMetaRef.current.dirtyDecisions };
+    delete nextDecisions[appId];
+    syncMetaRef.current = {
+      ...syncMetaRef.current,
+      dirtyDecisions: nextDecisions,
+    };
+    saveSyncMeta(syncMetaRef.current);
+  };
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 3200);
+  };
+
   const authHeaders = () => {
     const token = typeof window !== "undefined" ? localStorage.getItem("gdg-admin-token") || "" : "";
     return {
@@ -210,43 +330,175 @@ export default function AdminDashboardPage() {
     };
   };
 
-  const syncSettingsToApi = async (nextSettings: AdminDataBundle["settings"]) => {
-    if (!API_URL) return;
-    setApiSyncStatus("syncing");
-    try {
-      const res = await fetch(API_URL + "/settings", {
-        method: "PUT",
-        headers: authHeaders(),
-        body: JSON.stringify(nextSettings),
-      });
-      if (res.status === 401) {
-        localStorage.removeItem("gdg-admin-token");
-        router.replace("/");
-        return;
-      }
-      setApiSyncStatus(res.ok ? "connected" : "error");
-    } catch {
-      setApiSyncStatus("error");
+  const syncSettingsToApi = async (
+    nextSettings: AdminDataBundle["settings"],
+    successMsg?: string
+  ): Promise<boolean> => {
+    if (!API_URL) {
+      if (successMsg) notify(successMsg);
+      return true;
     }
+    const nextVersion = ++settingsVersionRef.current;
+    markSettingsDirty(true);
+    settingsPendingRef.current = {
+      snapshot: nextSettings,
+      version: nextVersion,
+      successMsg,
+    };
+    if (settingsInFlightRef.current) {
+      return true;
+    }
+    settingsInFlightRef.current = true;
+    setApiSyncStatus("syncing");
+    let lastOk = true;
+    try {
+      while (settingsPendingRef.current) {
+        const job = settingsPendingRef.current;
+        settingsPendingRef.current = null;
+        try {
+          const res = await fetch(API_URL + "/settings", {
+            method: "PUT",
+            headers: authHeaders(),
+            body: JSON.stringify(job.snapshot),
+          });
+          if (res.status === 401) {
+            localStorage.removeItem("gdg-admin-token");
+            router.replace("/");
+            return false;
+          }
+          lastOk = res.ok;
+          if (res.ok) {
+            if (settingsVersionRef.current === job.version) {
+              markSettingsDirty(false);
+              setApiSyncStatus("connected");
+              if (job.successMsg) notify(job.successMsg);
+            }
+          } else {
+            markSettingsDirty(true);
+            if (settingsVersionRef.current === job.version) {
+              setApiSyncStatus("error");
+              notify("Enregistré localement uniquement : échec de synchronisation avec l'API.");
+            }
+          }
+        } catch {
+          lastOk = false;
+          markSettingsDirty(true);
+          if (settingsVersionRef.current === job.version) {
+            setApiSyncStatus("error");
+            notify("Enregistré localement uniquement : échec de synchronisation avec l'API.");
+          }
+        }
+      }
+    } finally {
+      settingsInFlightRef.current = false;
+    }
+    return lastOk;
   };
 
-  const syncCallToApi = async (updatedCall: AdminCallConfig) => {
-    if (!API_URL) return;
+  const syncCallToApi = async (
+    updatedCall: AdminCallConfig,
+    successMsg?: string
+  ): Promise<boolean> => {
+    if (!API_URL) {
+      if (successMsg) notify(successMsg);
+      return true;
+    }
+    const type = updatedCall.type;
+    const nextVersion = (callVersionRef.current.get(type) ?? 0) + 1;
+    callVersionRef.current.set(type, nextVersion);
+    markCallDirty(type, true);
+    callPendingRef.current.set(type, {
+      snapshot: updatedCall,
+      version: nextVersion,
+      successMsg,
+    });
+    if (callInFlightRef.current.has(type)) {
+      return true;
+    }
+    callInFlightRef.current.add(type);
+    setApiSyncStatus("syncing");
+    let lastOk = true;
+    try {
+      while (callPendingRef.current.has(type)) {
+        const job = callPendingRef.current.get(type)!;
+        callPendingRef.current.delete(type);
+        try {
+          const res = await fetch(API_URL + "/admin/calls/" + encodeURIComponent(type), {
+            method: "PUT",
+            headers: authHeaders(),
+            body: JSON.stringify(job.snapshot),
+          });
+          if (res.status === 401) {
+            localStorage.removeItem("gdg-admin-token");
+            router.replace("/");
+            return false;
+          }
+          lastOk = res.ok;
+          if (res.ok) {
+            if (callVersionRef.current.get(type) === job.version) {
+              markCallDirty(type, false);
+              setApiSyncStatus("connected");
+              if (job.successMsg) notify(job.successMsg);
+            }
+          } else {
+            markCallDirty(type, true);
+            if (callVersionRef.current.get(type) === job.version) {
+              setApiSyncStatus("error");
+              notify("Configuration du Call enregistrée localement uniquement : échec API.");
+            }
+          }
+        } catch {
+          lastOk = false;
+          markCallDirty(type, true);
+          if (callVersionRef.current.get(type) === job.version) {
+            setApiSyncStatus("error");
+            notify("Configuration du Call enregistrée localement uniquement : échec API.");
+          }
+        }
+      }
+    } finally {
+      callInFlightRef.current.delete(type);
+    }
+    return lastOk;
+  };
+
+  const syncDecisionToApi = async (
+    appId: string,
+    decision: "accepted" | "rejected",
+    decidedAt: string,
+    templates: DecisionTemplates
+  ): Promise<boolean> => {
+    if (!API_URL) return true;
+    const nextVersion = (appDecisionVersionRef.current.get(appId) ?? 0) + 1;
+    appDecisionVersionRef.current.set(appId, nextVersion);
+    markDecisionDirty(appId, { status: decision, decidedAt });
     setApiSyncStatus("syncing");
     try {
-      const res = await fetch(API_URL + "/admin/calls/" + encodeURIComponent(updatedCall.type), {
-        method: "PUT",
-        headers: authHeaders(),
-        body: JSON.stringify(updatedCall),
-      });
+      const res = await fetch(
+        API_URL + "/applications/" + encodeURIComponent(appId) + "/decision",
+        {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify({ decision, templates }),
+        }
+      );
       if (res.status === 401) {
         localStorage.removeItem("gdg-admin-token");
         router.replace("/");
-        return;
+        return false;
       }
-      setApiSyncStatus(res.ok ? "connected" : "error");
+      if (res.ok) {
+        if (appDecisionVersionRef.current.get(appId) === nextVersion) {
+          clearDecisionDirty(appId);
+          setApiSyncStatus("connected");
+        }
+        return true;
+      }
+      setApiSyncStatus("error");
+      return false;
     } catch {
       setApiSyncStatus("error");
+      return false;
     }
   };
 
@@ -256,8 +508,44 @@ export default function AdminDashboardPage() {
       router.replace("/");
       return;
     }
+    const hadStoredData = localStorage.getItem(LOCAL_DATA_STORAGE_KEY) !== null;
     const loaded = loadLocalAdminData();
     setData(loaded);
+
+    let meta = loadSyncMeta();
+    if (!meta) {
+      meta = {
+        initialized: true,
+        settingsDirty: false,
+        dirtyCallTypes: [],
+        dirtyDecisions: {},
+      };
+      if (hadStoredData) {
+        if (JSON.stringify(loaded.settings) !== JSON.stringify(INITIAL_ADMIN_DATA.settings)) {
+          meta.settingsDirty = true;
+        }
+        for (const call of loaded.calls) {
+          const initialCall = INITIAL_ADMIN_DATA.calls.find((c) => c.type === call.type);
+          if (!initialCall || JSON.stringify(call) !== JSON.stringify(initialCall)) {
+            meta.dirtyCallTypes.push(call.type);
+          }
+        }
+        for (const app of loaded.applications) {
+          const initialApp = INITIAL_ADMIN_DATA.applications.find((a) => a.id === app.id);
+          if (
+            (app.status === "accepted" || app.status === "rejected") &&
+            (!initialApp || initialApp.status !== app.status)
+          ) {
+            meta.dirtyDecisions[app.id] = {
+              status: app.status,
+              decidedAt: app.decidedAt || new Date().toISOString().slice(0, 16).replace("T", " "),
+            };
+          }
+        }
+      }
+      saveSyncMeta(meta);
+    }
+    syncMetaRef.current = meta;
 
     if (!API_URL) return;
 
@@ -287,29 +575,69 @@ export default function AdminDashboardPage() {
 
         if (cancelled) return;
 
-        setData((prev) => {
-          const remoteSettings = settingsJson?.data;
-          const remoteCalls = Array.isArray(callsJson?.data) ? callsJson.data : null;
-          const remoteApps = Array.isArray(appsJson?.data) ? appsJson.data : null;
+        const remoteSettings = settingsJson?.data;
+        const remoteCalls = Array.isArray(callsJson?.data) ? callsJson.data : null;
+        const remoteApps: AdminCallApplication[] | null = Array.isArray(appsJson?.data)
+          ? appsJson.data
+          : null;
 
-          const nextSettings = remoteSettings
-            ? {
-                ...prev.settings,
-                ...remoteSettings,
-                homeCtas:
-                  Array.isArray(remoteSettings.homeCtas) && remoteSettings.homeCtas.length > 0
-                    ? remoteSettings.homeCtas
-                    : prev.settings.homeCtas,
-                sponsorTiers:
-                  Array.isArray(remoteSettings.sponsorTiers) && remoteSettings.sponsorTiers.length > 0
-                    ? remoteSettings.sponsorTiers
-                    : prev.settings.sponsorTiers,
-              }
-            : prev.settings;
+        setData((prev) => {
+          const keepLocalSettings =
+            settingsVersionRef.current > 0 || syncMetaRef.current.settingsDirty;
+
+          const nextSettings =
+            remoteSettings && !keepLocalSettings
+              ? {
+                  ...prev.settings,
+                  ...remoteSettings,
+                  registrationUrl:
+                    nonEmptyString(remoteSettings.registrationUrl, prev.settings.registrationUrl) ??
+                    prev.settings.registrationUrl,
+                  registrationLabel:
+                    nonEmptyString(remoteSettings.registrationLabel, prev.settings.registrationLabel) ??
+                    prev.settings.registrationLabel,
+                  registrationClosedLabel:
+                    nonEmptyString(
+                      remoteSettings.registrationClosedLabel,
+                      prev.settings.registrationClosedLabel
+                    ) ?? prev.settings.registrationClosedLabel,
+                  whatsappCommunityUrl: nonEmptyString(
+                    remoteSettings.whatsappCommunityUrl,
+                    prev.settings.whatsappCommunityUrl
+                  ),
+                  sponsorDeckUrl: nonEmptyString(
+                    remoteSettings.sponsorDeckUrl,
+                    prev.settings.sponsorDeckUrl
+                  ),
+                  homeCtas:
+                    Array.isArray(remoteSettings.homeCtas) && remoteSettings.homeCtas.length > 0
+                      ? remoteSettings.homeCtas
+                      : prev.settings.homeCtas,
+                  sponsorTiers:
+                    Array.isArray(remoteSettings.sponsorTiers) &&
+                    remoteSettings.sponsorTiers.length > 0
+                      ? remoteSettings.sponsorTiers
+                      : prev.settings.sponsorTiers,
+                  volunteerRoles:
+                    Array.isArray(remoteSettings.volunteerRoles) &&
+                    remoteSettings.volunteerRoles.length > 0
+                      ? remoteSettings.volunteerRoles
+                      : prev.settings.volunteerRoles,
+                  volunteerCellules:
+                    Array.isArray(remoteSettings.volunteerCellules) &&
+                    remoteSettings.volunteerCellules.length > 0
+                      ? remoteSettings.volunteerCellules
+                      : prev.settings.volunteerCellules,
+                }
+              : prev.settings;
 
           const nextCalls =
             remoteCalls && remoteCalls.length > 0
               ? prev.calls.map((def) => {
+                  const keepLocalCall =
+                    (callVersionRef.current.get(def.type) ?? 0) > 0 ||
+                    syncMetaRef.current.dirtyCallTypes.includes(def.type);
+                  if (keepLocalCall) return def;
                   const m = remoteCalls.find((r: Record<string, unknown>) => r.type === def.type);
                   if (!m) return def;
                   return {
@@ -326,17 +654,85 @@ export default function AdminDashboardPage() {
                 })
               : prev.calls;
 
+          let nextApps = prev.applications;
+          if (remoteApps) {
+            const prevById = new Map(prev.applications.map((a) => [a.id, a]));
+            const remoteIds = new Set<string>();
+            const mergedRemote = remoteApps.map((remoteApp) => {
+              remoteIds.add(remoteApp.id);
+              const localApp = prevById.get(remoteApp.id);
+              const hasSessionDecision =
+                (appDecisionVersionRef.current.get(remoteApp.id) ?? 0) > 0;
+              const dirtyDecision = syncMetaRef.current.dirtyDecisions[remoteApp.id];
+              if (hasSessionDecision && localApp) {
+                return {
+                  ...remoteApp,
+                  status: localApp.status,
+                  decidedAt: localApp.decidedAt,
+                };
+              }
+              if (dirtyDecision) {
+                return {
+                  ...remoteApp,
+                  status: dirtyDecision.status,
+                  decidedAt: dirtyDecision.decidedAt,
+                };
+              }
+              return remoteApp;
+            });
+            const localOnly = prev.applications.filter((a) => !remoteIds.has(a.id));
+            nextApps = [...mergedRemote, ...localOnly];
+          }
+
           const merged: AdminDataBundle = {
             ...prev,
             settings: nextSettings,
             calls: nextCalls,
-            applications: remoteApps ?? prev.applications,
+            applications: nextApps,
           };
           saveLocalAdminData(merged);
           return merged;
         });
 
-        setApiSyncStatus(settingsRes?.ok || callsRes?.ok ? "connected" : "error");
+        const hasDirtyToPush =
+          (syncMetaRef.current.settingsDirty && settingsVersionRef.current === 0) ||
+          syncMetaRef.current.dirtyCallTypes.some(
+            (type) => (callVersionRef.current.get(type) ?? 0) === 0
+          ) ||
+          Object.keys(syncMetaRef.current.dirtyDecisions).some(
+            (id) =>
+              (appDecisionVersionRef.current.get(id) ?? 0) === 0 &&
+              Boolean(remoteApps?.some((r) => r.id === id))
+          );
+
+        if (hasDirtyToPush) {
+          if (syncMetaRef.current.settingsDirty && settingsVersionRef.current === 0) {
+            void syncSettingsToApi(loaded.settings);
+          }
+          for (const type of [...syncMetaRef.current.dirtyCallTypes]) {
+            if ((callVersionRef.current.get(type) ?? 0) === 0) {
+              const localCall = loaded.calls.find((c) => c.type === type);
+              if (localCall) void syncCallToApi(localCall);
+            }
+          }
+          if (remoteApps) {
+            for (const [appId, pending] of Object.entries(syncMetaRef.current.dirtyDecisions)) {
+              if (
+                (appDecisionVersionRef.current.get(appId) ?? 0) === 0 &&
+                remoteApps.some((r) => r.id === appId)
+              ) {
+                void syncDecisionToApi(
+                  appId,
+                  pending.status,
+                  pending.decidedAt,
+                  loaded.decisionTemplates
+                );
+              }
+            }
+          }
+        } else {
+          setApiSyncStatus(settingsRes?.ok || callsRes?.ok ? "connected" : "error");
+        }
       } catch {
         if (!cancelled) setApiSyncStatus("error");
       }
@@ -347,19 +743,15 @@ export default function AdminDashboardPage() {
     };
   }, [router]);
 
-  const notify = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(""), 3200);
-  };
-
   const persist = (next: AdminDataBundle, msg?: string) => {
     const settingsChanged = next.settings !== data.settings;
     setData(next);
     saveLocalAdminData(next);
     if (settingsChanged) {
-      void syncSettingsToApi(next.settings);
+      void syncSettingsToApi(next.settings, msg);
+    } else if (msg) {
+      notify(msg);
     }
-    if (msg) notify(msg);
   };
 
   const handleUploadImage = async (file: File): Promise<string> => {
@@ -410,10 +802,44 @@ export default function AdminDashboardPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(String(reader.result));
-        persist({ ...INITIAL_ADMIN_DATA, ...parsed }, "Configuration importée avec succès.");
+        const merged: AdminDataBundle = {
+          ...INITIAL_ADMIN_DATA,
+          ...parsed,
+          settings: { ...INITIAL_ADMIN_DATA.settings, ...(parsed.settings || {}) },
+          decisionTemplates: {
+            ...INITIAL_ADMIN_DATA.decisionTemplates,
+            ...(parsed.decisionTemplates || {}),
+          },
+          mailerLite: {
+            ...INITIAL_ADMIN_DATA.mailerLite,
+            ...(parsed.mailerLite || {}),
+          },
+          calls:
+            Array.isArray(parsed.calls) && parsed.calls.length > 0
+              ? parsed.calls
+              : INITIAL_ADMIN_DATA.calls,
+        };
+        setData(merged);
+        saveLocalAdminData(merged);
+        if (!API_URL) {
+          notify("Configuration importée avec succès.");
+          return;
+        }
+        await Promise.all([
+          syncSettingsToApi(merged.settings),
+          ...merged.calls.map((c) => syncCallToApi(c)),
+        ]);
+        if (
+          !syncMetaRef.current.settingsDirty &&
+          syncMetaRef.current.dirtyCallTypes.length === 0
+        ) {
+          notify("Configuration importée et synchronisée avec succès.");
+        } else {
+          notify("Configuration importée localement : échec de synchronisation API.");
+        }
       } catch {
         notify("Fichier JSON invalide.");
       }
@@ -635,23 +1061,22 @@ export default function AdminDashboardPage() {
       },
       ...data.logs,
     ];
-    if (API_URL) {
-      const token = localStorage.getItem("gdg-admin-token") || "";
-      fetch(API_URL + "/applications/" + encodeURIComponent(app.id) + "/decision", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: "Bearer " + token } : {}),
-        },
-        body: JSON.stringify({ decision, templates: data.decisionTemplates }),
-      }).catch(() => {});
+    const nextBundle: AdminDataBundle = { ...data, applications: nextApps, logs: nextLogs };
+    setData(nextBundle);
+    saveLocalAdminData(nextBundle);
+
+    const ok = await syncDecisionToApi(app.id, decision, decidedAt, data.decisionTemplates);
+    if (ok) {
+      notify(
+        decision === "accepted"
+          ? "Candidature retenue et email de confirmation envoyé à " + app.email
+          : "Candidature recalée et email de notification envoyé à " + app.email
+      );
+    } else {
+      notify(
+        "Décision enregistrée localement uniquement : échec de synchronisation avec l'API."
+      );
     }
-    persist(
-      { ...data, applications: nextApps, logs: nextLogs },
-      decision === "accepted"
-        ? "Candidature retenue et email de confirmation envoyé à " + app.email
-        : "Candidature recalée et email de notification envoyé à " + app.email
-    );
   };
 
   // Newsletter Broadcast Handler
@@ -2443,14 +2868,13 @@ export default function AdminDashboardPage() {
                 )
               }
               onUpdateCall={(updated: AdminCallConfig) => {
-                persist(
-                  {
-                    ...data,
-                    calls: data.calls.map((c) => (c.type === updated.type ? updated : c)),
-                  },
-                  "Configuration du Call mise à jour."
-                );
-                void syncCallToApi(updated);
+                const next: AdminDataBundle = {
+                  ...data,
+                  calls: data.calls.map((c) => (c.type === updated.type ? updated : c)),
+                };
+                setData(next);
+                saveLocalAdminData(next);
+                void syncCallToApi(updated, "Configuration du Call mise à jour.");
               }}
               onUpdateTemplates={(tpl: DecisionTemplates) =>
                 persist(

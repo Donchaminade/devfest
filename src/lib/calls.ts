@@ -12,6 +12,17 @@ export interface CallStatusInfo {
 export const DEFAULT_CLOSED_NOTICE =
   "Les candidatures pour cet appel sont actuellement fermées. Revenez bientôt pour la prochaine session.";
 
+const HAS_TZ_RE = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+
+export function parseCallDateTime(value: string): Date | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const isoLike = trimmed.includes("T") ? trimmed : trimmed.replace(" ", "T");
+  const normalized = HAS_TZ_RE.test(isoLike) ? isoLike : `${isoLike}Z`;
+  const d = new Date(normalized);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 export function getCallStatus(call: CallConfig, now = new Date()): CallStatusInfo {
   if (!call.active) {
     return {
@@ -21,10 +32,10 @@ export function getCallStatus(call: CallConfig, now = new Date()): CallStatusInf
       softBg: "#FCE8E6",
     };
   }
-  const start = call.startsAt ? new Date(call.startsAt) : null;
-  const end = call.endsAt ? new Date(call.endsAt) : null;
+  const start = call.startsAt ? parseCallDateTime(call.startsAt) : null;
+  const end = call.endsAt ? parseCallDateTime(call.endsAt) : null;
 
-  if (start && !Number.isNaN(start.getTime()) && now < start) {
+  if (start && now < start) {
     return {
       status: "upcoming",
       label: "Bientôt",
@@ -32,7 +43,7 @@ export function getCallStatus(call: CallConfig, now = new Date()): CallStatusInf
       softBg: "#FEF7E0",
     };
   }
-  if (end && !Number.isNaN(end.getTime()) && now > end) {
+  if (end && now > end) {
     return {
       status: "expired",
       label: "Expiré · Délai atteint",
@@ -50,13 +61,14 @@ export function getCallStatus(call: CallConfig, now = new Date()): CallStatusInf
 
 export function formatCallDateTime(iso: string): string {
   if (!iso) return "Non définie";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
+  const d = parseCallDateTime(iso);
+  if (!d) return iso;
   return d.toLocaleDateString("fr-FR", {
     day: "2-digit",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: "Africa/Lome",
   });
 }

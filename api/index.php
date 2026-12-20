@@ -154,14 +154,12 @@ function sanitizeSponsorTiers($value): array {
 
 function sponsoringFromRow($row): array {
     $tiers = is_array($row) && !empty($row['sponsor_tiers_json']) ? sanitizeSponsorTiers($row['sponsor_tiers_json']) : [];
-    if (!$tiers) $tiers = defaultSponsorTiers();
     $url = is_array($row) ? trim((string)($row['sponsor_deck_url'] ?? '')) : '';
-    if ($url === '') $url = 'https://drive.google.com/file/d/1GDGLomeDossierSponsoring2027/view';
     return [
         'sponsorDeckUrl' => $url,
         'sponsorDeckEnabled' => is_array($row) && array_key_exists('sponsor_deck_enabled', $row) && $row['sponsor_deck_enabled'] !== null ? (bool)$row['sponsor_deck_enabled'] : true,
         'sponsorTiers' => $tiers,
-        'whatsappCommunityUrl' => is_array($row) ? (string)($row['whatsapp_community_url'] ?? '') : '',
+        'whatsappCommunityUrl' => is_array($row) ? trim((string)($row['whatsapp_community_url'] ?? '')) : '',
     ];
 }
 
@@ -828,12 +826,13 @@ try {
             if (!(bool)$callCfg['active']) {
                 jsonError('Les candidatures pour cet appel sont fermées ou le délai est atteint.', 403);
             }
-            $now = new DateTimeImmutable('now');
+            $tz = new DateTimeZone('Africa/Lome');
+            $now = new DateTimeImmutable('now', $tz);
             $startsAt = trim((string)($callCfg['starts_at'] ?? ''));
             $endsAt = trim((string)($callCfg['ends_at'] ?? ''));
             if ($startsAt !== '') {
                 try {
-                    if ($now < new DateTimeImmutable($startsAt)) {
+                    if ($now < new DateTimeImmutable($startsAt, $tz)) {
                         jsonError('Les candidatures pour cet appel sont fermées ou le délai est atteint.', 403);
                     }
                 } catch (Throwable $e) {
@@ -842,7 +841,7 @@ try {
             }
             if ($endsAt !== '') {
                 try {
-                    if ($now > new DateTimeImmutable($endsAt)) {
+                    if ($now > new DateTimeImmutable($endsAt, $tz)) {
                         jsonError('Les candidatures pour cet appel sont fermées ou le délai est atteint.', 403);
                     }
                 } catch (Throwable $e) {

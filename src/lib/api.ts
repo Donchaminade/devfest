@@ -72,6 +72,14 @@ function normalizeSettings(raw: Partial<SiteSettings>): SiteSettings {
       typeof raw.sponsorDeckEnabled === "boolean"
         ? raw.sponsorDeckEnabled
         : DEFAULT_SITE_SETTINGS.sponsorDeckEnabled,
+    sponsorDeckUrl:
+      typeof raw.sponsorDeckUrl === "string" && raw.sponsorDeckUrl.trim() !== ""
+        ? raw.sponsorDeckUrl
+        : DEFAULT_SITE_SETTINGS.sponsorDeckUrl,
+    whatsappCommunityUrl:
+      typeof raw.whatsappCommunityUrl === "string" && raw.whatsappCommunityUrl.trim() !== ""
+        ? raw.whatsappCommunityUrl
+        : DEFAULT_SITE_SETTINGS.whatsappCommunityUrl,
     homeCtas:
       Array.isArray(raw.homeCtas) && raw.homeCtas.length > 0
         ? raw.homeCtas
