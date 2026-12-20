@@ -210,6 +210,8 @@ CREATE TABLE IF NOT EXISTS event_registrations (
   phone VARCHAR(60) NOT NULL DEFAULT '',
   organization VARCHAR(180) NOT NULL DEFAULT '',
   notes TEXT NULL,
+  status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'approved',
+  decided_at DATETIME NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_reg_event (event_id),
   INDEX idx_reg_email (email)
@@ -254,7 +256,10 @@ CREATE TABLE IF NOT EXISTS newsletter_subscribers (
   name VARCHAR(160) NOT NULL DEFAULT '',
   source VARCHAR(40) NOT NULL DEFAULT 'csv',
   active TINYINT(1) NOT NULL DEFAULT 1,
-  subscribed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  status ENUM('active', 'unsubscribed') NOT NULL DEFAULT 'active',
+  unsubscribe_token VARCHAR(64) NULL,
+  subscribed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_sub_unsub_token (unsubscribe_token)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 16. Historique des diffusions Newsletter (MailerLite)

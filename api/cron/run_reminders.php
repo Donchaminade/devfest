@@ -21,92 +21,192 @@ function runEventReminders(PDO $pdo): array {
     foreach ($events as $evt) {
         $evtDate = new DateTimeImmutable((string)$evt['event_date']);
         $daysLeft = (int)$today->diff($evtDate)->format('%r%a');
+        $evtSlug = (string)$evt['slug'];
+        $evtId = (string)$evt['id'];
 
         foreach ($rules as $rule) {
             if ((int)$rule['days_before'] !== $daysLeft) {
                 continue;
             }
-            $dupStmt = $pdo->prepare(
-                "SELECT id FROM automation_logs WHERE rule_id = ? AND event_slug = ? AND status = 'sent' LIMIT 1"
-            );
-            $dupStmt->execute([$rule['id'], $evt['slug']]);
-            if ($dupStmt->fetch()) {
-                continue;
-            }
 
-            $posterUrl = trim((string)($rule['poster_url'] ?? ''));
+            $rulePoster = trim((string)($rule['poster_url'] ?? ''));
+            $eventCover = trim((string)($evt['image'] ?? ''));
+            $effectivePoster = $rulePoster !== '' ? $rulePoster : $eventCover;
+            $resolvedPoster = resolvePublicAssetUrl($effectivePoster !== '' ? $effectivePoster : null);
             $requirePoster = !empty($rule['require_poster']);
-            $target = (string)$rule['target'];
+            $target = trim((string)$rule['target']);
             $channel = (string)$rule['channel'];
 
-            if ($requirePoster && $posterUrl === '') {
-                $skipStmt = $pdo->prepare(
-                    'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
-                     VALUES (?, ?, ?, ?, ?, ?, NOW())'
+            if ($requirePoster && ($resolvedPoster === null || $resolvedPoster === '')) {
+                $skipDup = $pdo->prepare(
+                    "SELECT id FROM automation_logs WHERE rule_id = ? AND event_slug = ? AND recipient = ? AND status = 'skipped_no_poster' LIMIT 1"
                 );
-                $skipStmt->execute([
-                    $rule['id'],
-                    $evt['slug'],
-                    $target,
-                    $channel,
-                    'skipped_no_poster',
-                    'Envoi en attente : affiche J-' . $daysLeft . ' non encore uploadée.',
-                ]);
+                $skipDup->execute([$rule['id'], $evtSlug, $target]);
+                if (!$skipDup->fetch()) {
+                    $skipStmt = $pdo->prepare(
+                        'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
+                         VALUES (?, ?, ?, ?, ?, ?, NOW())'
+                    );
+                    $skipStmt->execute([
+                        $rule['id'],
+                        $evtSlug,
+                        $target,
+                        $channel,
+                        'skipped_no_poster',
+                        'Envoi en attente : affiche J-' . $daysLeft . ' non encore uploadée.',
+                    ]);
+                }
                 $fired[] = [
                     'rule' => $rule['name'],
-                    'event' => $evt['slug'],
+                    'event' => $evtSlug,
                     'days_left' => $daysLeft,
                     'status' => 'skipped_no_poster',
+                    'participants_sent' => 0,
                 ];
                 continue;
             }
 
             $vars = [
                 'event_title' => $evt['title'],
-                'event_date' => $evt['event_date'],
+                'event_date' => formatFrenchEventDate((string)$evt['event_date']),
                 'start_time' => $evt['start_time'],
+                'end_time' => $evt['end_time'] ?? '16:00',
                 'venue' => $evt['venue'],
                 'days_left' => (string)$daysLeft,
             ];
             $subject = renderTemplate((string)$rule['template_subject'], $vars);
             $body = renderTemplate((string)$rule['template_body'], $vars);
+            $eventUrl = publicSiteBaseUrl() . '/agenda/' . rawurlencode($evtSlug);
+            $dayBadge = $daysLeft === 0 ? 'Jour J · Rappel événement' : "Rappel J-{$daysLeft}";
 
-            $ok = false;
-            if ($channel === 'email' && filter_var($target, FILTER_VALIDATE_EMAIL)) {
-                $ok = sendNotificationEmail($target, $subject, $body, $posterUrl !== '' ? $posterUrl : null);
-            } elseif ($channel === 'webhook' && filter_var($target, FILTER_VALIDATE_URL)) {
-                $ok = sendWebhook($target, [
-                    'rule' => $rule['name'],
-                    'days_before' => $daysLeft,
-                    'event' => $evt['slug'],
-                    'subject' => $subject,
-                    'message' => $body,
-                    'poster_url' => $posterUrl !== '' ? $posterUrl : null,
+            $meta = [
+                'Date' => formatFrenchEventDate((string)$evt['event_date']),
+                'Horaire' => trim((string)$evt['start_time']) . ' – ' . trim((string)($evt['end_time'] ?? '16:00')) . ' (GMT)',
+                'Lieu' => (string)$evt['venue'],
+            ];
+
+            // 1. Notification à l'organisateur cible de la règle (dédupliquée par rule_id + event_slug + recipient)
+            $organizerStatus = 'already_sent';
+            $dupOrg = $pdo->prepare(
+                "SELECT id FROM automation_logs WHERE rule_id = ? AND event_slug = ? AND recipient = ? AND status = 'sent' LIMIT 1"
+            );
+            $dupOrg->execute([$rule['id'], $evtSlug, $target]);
+            if (!$dupOrg->fetch()) {
+                $ok = false;
+                if ($channel === 'email' && filter_var($target, FILTER_VALIDATE_EMAIL)) {
+                    $ok = sendNotificationEmail($target, $subject, $body, $resolvedPoster, [
+                        'title' => (string)$evt['title'],
+                        'badge' => $dayBadge,
+                        'badgeColor' => $daysLeft === 0 ? '#EA4335' : '#F9AB00',
+                        'meta' => $meta,
+                        'ctaLabel' => "Voir la fiche de l'événement",
+                        'ctaUrl' => $eventUrl,
+                        'ctaColor' => '#4285F4',
+                    ]);
+                } elseif ($channel === 'webhook' && filter_var($target, FILTER_VALIDATE_URL)) {
+                    $ok = sendWebhook($target, [
+                        'rule' => $rule['name'],
+                        'days_before' => $daysLeft,
+                        'event' => $evtSlug,
+                        'subject' => $subject,
+                        'message' => $body,
+                        'poster_url' => $resolvedPoster,
+                    ]);
+                } else {
+                    $ok = true;
+                }
+
+                $ins = $pdo->prepare(
+                    'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
+                     VALUES (?, ?, ?, ?, ?, ?, NOW())'
+                );
+                $ins->execute([
+                    $rule['id'],
+                    $evtSlug,
+                    $target,
+                    $channel,
+                    $ok ? 'sent' : 'failed',
+                    safeSubstr($subject, 0, 240),
                 ]);
-            } else {
-                $ok = true;
+                $organizerStatus = $ok ? 'sent' : 'failed';
             }
 
-            $ins = $pdo->prepare(
+            // 2. Rappels automatiques aux participants inscrits approuvés/actifs (dédupliqués par rule_id + event_slug + email)
+            $participantsSent = 0;
+            $participantsSkipped = 0;
+            $participantsFailed = 0;
+            try {
+                $regStmt = $pdo->prepare(
+                    "SELECT id, full_name, email, status FROM event_registrations
+                     WHERE (event_id = ? OR event_id = ?) AND (status IS NULL OR status = 'approved')"
+                );
+                $regStmt->execute([$evtId, $evtSlug]);
+                $registrations = $regStmt->fetchAll();
+            } catch (Throwable $e) {
+                // Fallback si la colonne status n'existe pas encore
+                $regStmt = $pdo->prepare(
+                    "SELECT id, full_name, email FROM event_registrations WHERE event_id = ? OR event_id = ?"
+                );
+                $regStmt->execute([$evtId, $evtSlug]);
+                $registrations = $regStmt->fetchAll();
+            }
+
+            $dupPart = $pdo->prepare(
+                "SELECT id FROM automation_logs WHERE rule_id = ? AND event_slug = ? AND recipient = ? AND status = 'sent' LIMIT 1"
+            );
+            $insPart = $pdo->prepare(
                 'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
                  VALUES (?, ?, ?, ?, ?, ?, NOW())'
             );
-            $ins->execute([
-                $rule['id'],
-                $evt['slug'],
-                $target,
-                $channel,
-                $ok ? 'sent' : 'failed',
-                mb_substr($subject, 0, 240),
-            ]);
 
-            $fired[] = [
-                'rule' => $rule['name'],
-                'event' => $evt['slug'],
-                'days_left' => $daysLeft,
-                'poster_url' => $posterUrl !== '' ? $posterUrl : null,
-                'status' => $ok ? 'sent' : 'failed',
-            ];
+            foreach ($registrations as $reg) {
+                $pEmail = strtolower(trim((string)($reg['email'] ?? '')));
+                if (!filter_var($pEmail, FILTER_VALIDATE_EMAIL)) {
+                    continue;
+                }
+                $dupPart->execute([$rule['id'], $evtSlug, $pEmail]);
+                if ($dupPart->fetch()) {
+                    $participantsSkipped++;
+                    continue;
+                }
+                $pName = trim((string)($reg['full_name'] ?? 'Participant'));
+                $pBody = "Bonjour {$pName},\n\n" . $body . "\n\nRéférence d'inscription : " . (string)($reg['id'] ?? '');
+                $pOk = sendNotificationEmail($pEmail, $subject, $pBody, $resolvedPoster, [
+                    'title' => (string)$evt['title'],
+                    'badge' => $dayBadge,
+                    'badgeColor' => $daysLeft === 0 ? '#EA4335' : '#F9AB00',
+                    'meta' => $meta,
+                    'ctaLabel' => "Infos pratiques & programme",
+                    'ctaUrl' => $eventUrl,
+                    'ctaColor' => '#4285F4',
+                ]);
+                $insPart->execute([
+                    $rule['id'],
+                    $evtSlug,
+                    $pEmail,
+                    'email',
+                    $pOk ? 'sent' : 'failed',
+                    safeSubstr("Participant ({$pName}) : {$subject}", 0, 240),
+                ]);
+                if ($pOk) {
+                    $participantsSent++;
+                } else {
+                    $participantsFailed++;
+                }
+            }
+
+            if ($organizerStatus !== 'already_sent' || $participantsSent > 0 || $participantsFailed > 0) {
+                $fired[] = [
+                    'rule' => $rule['name'],
+                    'event' => $evtSlug,
+                    'days_left' => $daysLeft,
+                    'poster_url' => $resolvedPoster,
+                    'status' => $organizerStatus,
+                    'participants_sent' => $participantsSent,
+                    'participants_skipped' => $participantsSkipped,
+                    'participants_failed' => $participantsFailed,
+                ];
+            }
         }
     }
 

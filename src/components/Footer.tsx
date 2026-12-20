@@ -2,11 +2,15 @@ import React from "react";
 import Link from "next/link";
 import { Mail, MessageCircle, Calendar, ExternalLink } from "lucide-react";
 import { buildWhatsAppUrl, CONTACT_EMAIL } from "@/lib/seed-data";
+import { NewsletterSignupForm } from "./NewsletterSignupForm";
 
 export function Footer() {
   return (
     <footer className="mt-20 bg-[#1D1D1B] text-slate-300 pb-0">
-      <div className="cadre py-14 grid grid-cols-1 gap-10 md:grid-cols-12">
+      <div className="cadre pt-12 pb-2">
+        <NewsletterSignupForm variant="footer" />
+      </div>
+      <div className="cadre py-12 grid grid-cols-1 gap-10 md:grid-cols-12">
         <div className="md:col-span-5 space-y-4">
           <div className="flex items-center gap-3">
             <img

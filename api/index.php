@@ -685,7 +685,7 @@ try {
     }
 
     // 4. Events CRUD
-    if ($path === '/events') {
+    if ($path === '/events' || $path === '/admin/events') {
         if ($method === 'GET') {
             $where = [];
             $params = [];
@@ -714,31 +714,122 @@ try {
         if ($method === 'POST') {
             requirePermission($pdo, 'manage_events');
             $b = readJsonBody();
+            $title = trim((string)($b['title'] ?? ''));
+            if ($title === '') {
+                jsonError("Le titre de l'événement est requis.", 422);
+            }
             $id = trim((string)($b['id'] ?? ('evt-' . bin2hex(random_bytes(5)))));
-            $slug = trim((string)($b['slug'] ?? strtolower(preg_replace('/[^a-z0-9]+/i', '-', (string)($b['title'] ?? $id)))));
-            $stmt = $pdo->prepare(
-                'INSERT INTO events (id, slug, title, subtitle, category, event_date, end_date, start_time, end_time, venue, address, format, description, themes_json, capacity, registered, image, featured, status, registration_url, registration_label, registration_active, whatsapp_message, price_label, program_json)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
-            );
-            $stmt->execute([
-                $id, $slug, (string)($b['title'] ?? ''), $b['subtitle'] ?? null,
-                (string)($b['category'] ?? 'Meetup'), (string)($b['date'] ?? date('Y-m-d')), $b['endDate'] ?? null,
-                (string)($b['startTime'] ?? '09:00'), (string)($b['endTime'] ?? '16:00'),
-                (string)($b['venue'] ?? 'Lomé, Togo'), $b['address'] ?? null,
-                (string)($b['format'] ?? 'Présentiel'), (string)($b['description'] ?? ''),
-                json_encode($b['themes'] ?? []), $b['capacity'] ?? null, (int)($b['registered'] ?? 0),
-                (string)($b['image'] ?? '/images/gallery/devfest-2026-01.webp'),
-                !empty($b['featured']) ? 1 : 0, (string)($b['status'] ?? 'upcoming'),
-                $b['registrationUrl'] ?? null, $b['registrationLabel'] ?? null,
-                isset($b['registrationActive']) ? ($b['registrationActive'] ? 1 : 0) : 1,
-                $b['whatsappMessage'] ?? null, $b['priceLabel'] ?? null,
-                json_encode($b['program'] ?? []),
+            $asciiTitle = strtr($title, [
+                'à'=>'a','á'=>'a','â'=>'a','ã'=>'a','ä'=>'a','ç'=>'c',
+                'è'=>'e','é'=>'e','ê'=>'e','ë'=>'e','ì'=>'i','í'=>'i','î'=>'i','ï'=>'i',
+                'ñ'=>'n','ò'=>'o','ó'=>'o','ô'=>'o','õ'=>'o','ö'=>'o',
+                'ù'=>'u','ú'=>'u','û'=>'u','ü'=>'u','ý'=>'y','ÿ'=>'y',
+                'À'=>'a','Á'=>'a','Â'=>'a','Ã'=>'a','Ä'=>'a','Ç'=>'c',
+                'È'=>'e','É'=>'e','Ê'=>'e','Ë'=>'e','Ì'=>'i','Í'=>'i','Î'=>'i','Ï'=>'i',
+                'Ñ'=>'n','Ò'=>'o','Ó'=>'o','Ô'=>'o','Õ'=>'o','Ö'=>'o',
+                'Ù'=>'u','Ú'=>'u','Û'=>'u','Ü'=>'u','Ý'=>'y',
             ]);
-            jsonSuccess(['id' => $id, 'slug' => $slug], 201);
+            $rawSlug = trim((string)($b['slug'] ?? strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '-', $asciiTitle), '-'))));
+            $slug = $rawSlug !== '' ? $rawSlug : $id;
+            $status = in_array((string)($b['status'] ?? 'upcoming'), ['upcoming', 'past'], true)
+                ? (string)($b['status'] ?? 'upcoming')
+                : 'upcoming';
+            $image = trim((string)($b['image'] ?? $b['coverImage'] ?? $b['posterUrl'] ?? '/images/posters/build-with-ai-2027.svg'));
+            if ($image === '') {
+                $image = '/images/posters/build-with-ai-2027.svg';
+            }
+            $regMode = in_array((string)($b['registrationMode'] ?? $b['registration_mode'] ?? ''), ['internal', 'external'], true)
+                ? (string)($b['registrationMode'] ?? $b['registration_mode'])
+                : 'external';
+            $eventDate = (string)($b['date'] ?? $b['event_date'] ?? date('Y-m-d'));
+            $startTime = (string)($b['startTime'] ?? $b['start_time'] ?? '09:00');
+            $endTime = (string)($b['endTime'] ?? $b['end_time'] ?? '16:00');
+            $venue = (string)($b['venue'] ?? 'Lomé, Togo');
+            $description = (string)($b['description'] ?? ($b['subtitle'] ?? $title));
+
+            try {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO events (id, slug, title, subtitle, category, event_date, end_date, start_time, end_time, venue, address, format, description, themes_json, capacity, registered, image, featured, status, registration_url, registration_label, registration_active, registration_mode, whatsapp_message, price_label, program_json)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                );
+                $stmt->execute([
+                    $id, $slug, $title, $b['subtitle'] ?? null,
+                    (string)($b['category'] ?? 'Meetup'), $eventDate, $b['endDate'] ?? null,
+                    $startTime, $endTime,
+                    $venue, $b['address'] ?? null,
+                    (string)($b['format'] ?? 'Présentiel'), $description,
+                    json_encode($b['themes'] ?? []), $b['capacity'] ?? null, (int)($b['registered'] ?? 0),
+                    $image,
+                    !empty($b['featured']) ? 1 : 0, $status,
+                    $b['registrationUrl'] ?? null, $b['registrationLabel'] ?? null,
+                    isset($b['registrationActive']) ? ($b['registrationActive'] ? 1 : 0) : 1,
+                    $regMode,
+                    $b['whatsappMessage'] ?? null, $b['priceLabel'] ?? null,
+                    json_encode($b['program'] ?? []),
+                ]);
+            } catch (Throwable $colErr) {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO events (id, slug, title, subtitle, category, event_date, end_date, start_time, end_time, venue, address, format, description, themes_json, capacity, registered, image, featured, status, registration_url, registration_label, registration_active, whatsapp_message, price_label, program_json)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                );
+                $stmt->execute([
+                    $id, $slug, $title, $b['subtitle'] ?? null,
+                    (string)($b['category'] ?? 'Meetup'), $eventDate, $b['endDate'] ?? null,
+                    $startTime, $endTime,
+                    $venue, $b['address'] ?? null,
+                    (string)($b['format'] ?? 'Présentiel'), $description,
+                    json_encode($b['themes'] ?? []), $b['capacity'] ?? null, (int)($b['registered'] ?? 0),
+                    $image,
+                    !empty($b['featured']) ? 1 : 0, $status,
+                    $b['registrationUrl'] ?? null, $b['registrationLabel'] ?? null,
+                    isset($b['registrationActive']) ? ($b['registrationActive'] ? 1 : 0) : 1,
+                    $b['whatsappMessage'] ?? null, $b['priceLabel'] ?? null,
+                    json_encode($b['program'] ?? []),
+                ]);
+            }
+
+            $fetchEvt = $pdo->prepare('SELECT * FROM events WHERE id = ? LIMIT 1');
+            $fetchEvt->execute([$id]);
+            $createdRow = $fetchEvt->fetch() ?: [
+                'id' => $id,
+                'slug' => $slug,
+                'title' => $title,
+                'subtitle' => $b['subtitle'] ?? null,
+                'category' => (string)($b['category'] ?? 'Meetup'),
+                'event_date' => $eventDate,
+                'start_time' => $startTime,
+                'end_time' => $endTime,
+                'venue' => $venue,
+                'address' => $b['address'] ?? null,
+                'description' => $description,
+                'image' => $image,
+                'status' => $status,
+                'registration_url' => $b['registrationUrl'] ?? null,
+                'registration_mode' => $regMode,
+            ];
+
+            $notifySubscribers = array_key_exists('notifySubscribers', $b)
+                ? (bool)$b['notifySubscribers']
+                : ($status === 'upcoming');
+            $notificationsSent = 0;
+            $notificationsTotal = 0;
+            if ($notifySubscribers) {
+                $notifRes = sendNewEventAlertToSubscribers($pdo, $createdRow);
+                $notificationsSent = (int)($notifRes['sent'] ?? 0);
+                $notificationsTotal = (int)($notifRes['total'] ?? 0);
+            }
+
+            jsonSuccess([
+                'id' => $id,
+                'slug' => $slug,
+                'event' => mapEventRow($createdRow, []),
+                'notificationsSent' => $notificationsSent,
+                'notificationsTotal' => $notificationsTotal,
+            ], 201);
         }
     }
 
-    if (preg_match('#^/events/([^/]+)$#', $path, $m)) {
+    if (preg_match('#^/(?:admin/)?events/([^/]+)$#', $path, $m)) {
         $key = urldecode($m[1]);
         if ($method === 'GET') {
             $stmt = $pdo->prepare('SELECT * FROM events WHERE slug = ? OR id = ? LIMIT 1');
@@ -1037,9 +1128,9 @@ try {
         jsonSuccess($rows);
     }
 
-    if ($method === 'POST' && $path === '/automations/run-reminders') {
+    if (($method === 'POST' && $path === '/automations/run-reminders') || ($method === 'GET' && $path === '/cron/reminders')) {
         $cronKey = envVal('CRON_KEY');
-        $provided = (string)($_GET['cron_key'] ?? '');
+        $provided = (string)($_GET['key'] ?? $_GET['cron_key'] ?? '');
         if ($provided !== '' && $cronKey !== '' && hash_equals($cronKey, $provided)) {
             jsonSuccess(['fired' => runEventReminders($pdo)]);
         }
@@ -1115,33 +1206,205 @@ try {
         jsonSuccess(['deleted' => true]);
     }
 
-    // 12. Inscription interne sur un événement + liste inscrits admin
+    // 12. Inscription interne sur un événement + liste inscrits & approbation admin
     if ($method === 'POST' && preg_match('#^/events/([^/]+)/register$#', $path, $m)) {
-        $eventId = $m[1];
+        $eventKey = urldecode($m[1]);
         $b = readJsonBody();
-        $fullName = trim((string)($b['fullName'] ?? ''));
+        $fullName = trim((string)($b['fullName'] ?? $b['full_name'] ?? ''));
         $email = strtolower(trim((string)($b['email'] ?? '')));
         if ($fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             jsonError('Nom complet et email valide requis.', 422);
         }
+
+        $evtStmt = $pdo->prepare('SELECT * FROM events WHERE slug = ? OR id = ? LIMIT 1');
+        $evtStmt->execute([$eventKey, $eventKey]);
+        $evtRow = $evtStmt->fetch();
+
+        $eventId = $evtRow ? (string)$evtRow['id'] : $eventKey;
+        $eventSlug = $evtRow ? (string)$evtRow['slug'] : $eventKey;
+        $eventTitle = $evtRow ? (string)$evtRow['title'] : $eventKey;
+
+        $regStatus = in_array((string)($b['status'] ?? ''), ['pending', 'approved'], true)
+            ? (string)$b['status']
+            : 'approved';
+
         $ref = 'GDG-' . strtoupper(bin2hex(random_bytes(4)));
-        $stmt = $pdo->prepare('INSERT INTO event_registrations (id, event_id, full_name, email, phone, organization, notes) VALUES (?,?,?,?,?,?,?)');
-        $stmt->execute([
-            $ref,
-            $eventId,
-            $fullName,
-            $email,
-            trim((string)($b['phone'] ?? '')),
-            trim((string)($b['organization'] ?? '')),
-            trim((string)($b['notes'] ?? '')),
-        ]);
-        jsonSuccess(['reference' => $ref], 201);
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO event_registrations (id, event_id, full_name, email, phone, organization, notes, status) VALUES (?,?,?,?,?,?,?,?)'
+            );
+            $stmt->execute([
+                $ref,
+                $eventId,
+                $fullName,
+                $email,
+                trim((string)($b['phone'] ?? '')),
+                trim((string)($b['organization'] ?? '')),
+                trim((string)($b['notes'] ?? '')),
+                $regStatus,
+            ]);
+        } catch (Throwable $colErr) {
+            $stmt = $pdo->prepare(
+                'INSERT INTO event_registrations (id, event_id, full_name, email, phone, organization, notes) VALUES (?,?,?,?,?,?,?)'
+            );
+            $stmt->execute([
+                $ref,
+                $eventId,
+                $fullName,
+                $email,
+                trim((string)($b['phone'] ?? '')),
+                trim((string)($b['organization'] ?? '')),
+                trim((string)($b['notes'] ?? '')),
+            ]);
+        }
+
+        if ($evtRow) {
+            try {
+                $pdo->prepare('UPDATE events SET registered = COALESCE(registered, 0) + 1 WHERE id = ?')->execute([$eventId]);
+            } catch (Throwable $e) {
+                // non-blocking
+            }
+        }
+
+        // Alerte équipe organisatrice via règles d'automatisation existantes
+        try {
+            fireAutomationRules($pdo, 'new_registration', [
+                'event_title' => $eventTitle,
+                'full_name' => $fullName,
+                'name' => $fullName,
+                'email' => $email,
+                'reference' => $ref,
+            ], $eventSlug);
+        } catch (Throwable $e) {
+            // non-blocking
+        }
+
+        // Automatisation 2 : Email HTML de confirmation au participant
+        $participantEmailSent = sendParticipantRegistrationEmail(
+            $evtRow ?: [
+                'id' => $eventId,
+                'slug' => $eventSlug,
+                'title' => $eventTitle,
+                'event_date' => date('Y-m-d'),
+                'start_time' => '09:00',
+                'end_time' => '16:00',
+                'venue' => 'Lomé, Togo',
+                'image' => '',
+            ],
+            [
+                'id' => $ref,
+                'full_name' => $fullName,
+                'email' => $email,
+                'status' => $regStatus,
+            ],
+            'confirmation'
+        );
+
+        try {
+            $pdo->prepare(
+                'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
+                 VALUES (0, ?, ?, ?, ?, ?, NOW())'
+            )->execute([
+                $eventSlug,
+                $email,
+                'email',
+                $participantEmailSent ? 'sent' : 'failed',
+                safeSubstr("Confirmation inscription ({$regStatus}) : {$eventTitle} [{$ref}]", 0, 240),
+            ]);
+        } catch (Throwable $e) {
+            // non-blocking
+        }
+
+        jsonSuccess([
+            'reference' => $ref,
+            'status' => $regStatus,
+            'participantEmailSent' => $participantEmailSent,
+        ], 201);
     }
+
     if ($method === 'GET' && preg_match('#^/admin/events/([^/]+)/registrations$#', $path, $m)) {
         requireAdminUser($pdo);
-        $stmt = $pdo->prepare('SELECT * FROM event_registrations WHERE event_id = ? ORDER BY created_at DESC');
-        $stmt->execute([$m[1]]);
-        jsonSuccess($stmt->fetchAll());
+        $key = urldecode($m[1]);
+        $evtStmt = $pdo->prepare('SELECT id, slug FROM events WHERE id = ? OR slug = ? LIMIT 1');
+        $evtStmt->execute([$key, $key]);
+        $evtRow = $evtStmt->fetch();
+        if ($evtRow) {
+            $stmt = $pdo->prepare('SELECT * FROM event_registrations WHERE event_id = ? OR event_id = ? ORDER BY created_at DESC');
+            $stmt->execute([$evtRow['id'], $evtRow['slug']]);
+        } else {
+            $stmt = $pdo->prepare('SELECT * FROM event_registrations WHERE event_id = ? ORDER BY created_at DESC');
+            $stmt->execute([$key]);
+        }
+        $rows = array_map(static function (array $r): array {
+            $r['fullName'] = $r['full_name'] ?? '';
+            $r['eventId'] = $r['event_id'] ?? '';
+            $r['createdAt'] = $r['created_at'] ?? '';
+            $r['status'] = $r['status'] ?? 'approved';
+            return $r;
+        }, $stmt->fetchAll());
+        jsonSuccess($rows);
+    }
+
+    if ($method === 'PUT' && preg_match('#^/admin/registrations/([^/]+)$#', $path, $m)) {
+        requirePermission($pdo, 'manage_events');
+        $regId = urldecode($m[1]);
+        $b = readJsonBody();
+        $newStatus = strtolower(trim((string)($b['status'] ?? '')));
+        if (!in_array($newStatus, ['approved', 'rejected', 'pending'], true)) {
+            jsonError('Statut invalide (approved, rejected ou pending attendu).', 422);
+        }
+        $stmt = $pdo->prepare('SELECT * FROM event_registrations WHERE id = ? LIMIT 1');
+        $stmt->execute([$regId]);
+        $reg = $stmt->fetch();
+        if (!$reg) {
+            jsonError('Inscription introuvable.', 404);
+        }
+
+        try {
+            $upd = $pdo->prepare('UPDATE event_registrations SET status = ?, decided_at = NOW() WHERE id = ?');
+            $upd->execute([$newStatus, $regId]);
+        } catch (Throwable $e) {
+            jsonError("Mise à jour impossible : veuillez appliquer migration-automations.sql.", 500);
+        }
+
+        $evtStmt = $pdo->prepare('SELECT * FROM events WHERE id = ? OR slug = ? LIMIT 1');
+        $evtStmt->execute([$reg['event_id'], $reg['event_id']]);
+        $evtRow = $evtStmt->fetch() ?: [
+            'id' => $reg['event_id'],
+            'slug' => $reg['event_id'],
+            'title' => 'Événement GDG Lomé',
+            'event_date' => date('Y-m-d'),
+            'start_time' => '09:00',
+            'end_time' => '16:00',
+            'venue' => 'Lomé, Togo',
+            'image' => '',
+        ];
+
+        $emailSent = false;
+        if ($newStatus === 'approved' || $newStatus === 'rejected') {
+            $reg['status'] = $newStatus;
+            $emailSent = sendParticipantRegistrationEmail($evtRow, $reg, $newStatus);
+            try {
+                $pdo->prepare(
+                    'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
+                     VALUES (0, ?, ?, ?, ?, ?, NOW())'
+                )->execute([
+                    (string)$evtRow['slug'],
+                    (string)$reg['email'],
+                    'email',
+                    $emailSent ? 'sent' : 'failed',
+                    safeSubstr("Inscription {$newStatus} : {$evtRow['title']} [{$regId}]", 0, 240),
+                ]);
+            } catch (Throwable $e) {
+                // non-blocking
+            }
+        }
+
+        jsonSuccess([
+            'id' => $regId,
+            'status' => $newStatus,
+            'email_sent' => $emailSent,
+        ]);
     }
 
     // 13. Calls & Candidatures + Emails auto Retenu / Recalé
@@ -1235,13 +1498,14 @@ try {
         unset($r);
         jsonSuccess($rows);
     }
-    if ($method === 'POST' && preg_match('#^/applications/([^/]+)/decision$#', $path, $m)) {
-        requirePermission($pdo, 'manage_calls');
-        $appId = $m[1];
-        $b = readJsonBody();
-        $decision = (string)($b['decision'] ?? '');
-        if (!in_array($decision, ['accepted', 'rejected'], true)) {
-            jsonError('Décision invalide (accepted ou rejected attendu).', 422);
+
+    $handleApplicationDecision = static function (PDO $pdo, string $appId, array $b): void {
+        $rawStatus = strtolower(trim((string)($b['status'] ?? $b['decision'] ?? '')));
+        if ($rawStatus === 'approved') {
+            $rawStatus = 'accepted';
+        }
+        if (!in_array($rawStatus, ['accepted', 'rejected', 'pending'], true)) {
+            jsonError('Décision invalide (approved, accepted, rejected ou pending attendu).', 422);
         }
         $stmt = $pdo->prepare('SELECT * FROM call_applications WHERE id = ?');
         $stmt->execute([$appId]);
@@ -1250,48 +1514,231 @@ try {
             jsonError('Candidature introuvable.', 404);
         }
         $upd = $pdo->prepare('UPDATE call_applications SET status = ?, decided_at = NOW() WHERE id = ?');
-        $upd->execute([$decision, $appId]);
+        $upd->execute([$rawStatus, $appId]);
 
-        $tpl = is_array($b['templates'] ?? null) ? $b['templates'] : [];
-        $subjectTpl = $decision === 'accepted'
-            ? (string)($tpl['acceptedSubject'] ?? '[GDG Lomé] Votre candidature est retenue !')
-            : (string)($tpl['rejectedSubject'] ?? '[GDG Lomé] Suite à votre candidature');
-        $bodyTpl = $decision === 'accepted'
-            ? (string)($tpl['acceptedBody'] ?? 'Bonjour {{full_name}}, félicitations ! Votre candidature est retenue.')
-            : (string)($tpl['rejectedBody'] ?? 'Bonjour {{full_name}}, merci pour votre candidature. Nous ne pouvons malheureusement pas la retenir pour cette session.');
-        $vars = ['{{full_name}}' => (string)$app['full_name'], '{{call_title}}' => (string)$app['call_type']];
-        $subject = strtr($subjectTpl, $vars);
-        $body = strtr($bodyTpl, $vars);
-        $sent = function_exists('sendNotificationEmail')
-            ? sendNotificationEmail((string)$app['email'], $subject, $body)
-            : @mail((string)$app['email'], $subject, $body);
-        jsonSuccess(['status' => $decision, 'email_sent' => (bool)$sent]);
+        $sent = false;
+        if ($rawStatus === 'accepted' || $rawStatus === 'rejected') {
+            $tpl = is_array($b['templates'] ?? null) ? $b['templates'] : [];
+            $subjectTpl = $rawStatus === 'accepted'
+                ? (string)($tpl['acceptedSubject'] ?? '[GDG Lomé] Votre candidature est approuvée !')
+                : (string)($tpl['rejectedSubject'] ?? '[GDG Lomé] Suite à votre candidature');
+            $bodyTpl = $rawStatus === 'accepted'
+                ? (string)($tpl['acceptedBody'] ?? "Bonjour {{full_name}},\n\nFélicitations ! Votre candidature ({{call_title}}) a été approuvée par l'équipe GDG Lomé. Nous reviendrons très vite vers vous avec les prochaines étapes.")
+                : (string)($tpl['rejectedBody'] ?? "Bonjour {{full_name}},\n\nMerci pour votre candidature ({{call_title}}). Nous ne pouvons malheureusement pas la retenir pour cette session.");
+            $vars = [
+                '{{full_name}}' => (string)$app['full_name'],
+                '{{call_title}}' => (string)$app['call_type'],
+            ];
+            $subject = strtr($subjectTpl, $vars);
+            $body = strtr($bodyTpl, $vars);
+            $sent = sendNotificationEmail((string)$app['email'], $subject, $body, null, [
+                'title' => $rawStatus === 'accepted' ? 'Candidature approuvée' : 'Suite à votre candidature',
+                'badge' => 'GDG Lomé · ' . (string)$app['call_type'],
+                'badgeColor' => $rawStatus === 'accepted' ? '#34A853' : '#EA4335',
+                'ctaLabel' => 'Découvrir GDG Lomé',
+                'ctaUrl' => publicSiteBaseUrl(),
+                'ctaColor' => $rawStatus === 'accepted' ? '#34A853' : '#4285F4',
+            ]);
+
+            try {
+                $pdo->prepare(
+                    'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
+                     VALUES (0, ?, ?, ?, ?, ?, NOW())'
+                )->execute([
+                    (string)$app['call_type'],
+                    (string)$app['email'],
+                    'email',
+                    $sent ? 'sent' : 'failed',
+                    safeSubstr("Candidature {$rawStatus} ({$app['call_type']}) : {$app['full_name']}", 0, 240),
+                ]);
+            } catch (Throwable $e) {
+                // non-blocking
+            }
+        }
+        jsonSuccess(['id' => $appId, 'status' => $rawStatus, 'email_sent' => (bool)$sent]);
+    };
+
+    if ($method === 'POST' && preg_match('#^/applications/([^/]+)/decision$#', $path, $m)) {
+        requirePermission($pdo, 'manage_calls');
+        $handleApplicationDecision($pdo, urldecode($m[1]), readJsonBody());
+    }
+    if ($method === 'PUT' && preg_match('#^/admin/applications/([^/]+)$#', $path, $m)) {
+        requirePermission($pdo, 'manage_calls');
+        $handleApplicationDecision($pdo, urldecode($m[1]), readJsonBody());
     }
 
-    // 14. Newsletter & MailerLite v2 API
+    // 14. Newsletter native Hostinger (illimitée) + MailerLite v2 optionnel
+    if ($method === 'POST' && $path === '/newsletter/subscribe') {
+        $b = readJsonBody();
+        $email = strtolower(trim((string)($b['email'] ?? '')));
+        $name = trim((string)($b['name'] ?? ''));
+        $source = trim((string)($b['source'] ?? 'website'));
+        if (!in_array($source, ['website', 'csv', 'manual', 'registration'], true)) {
+            $source = 'website';
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            jsonError('Veuillez saisir une adresse email valide.', 422);
+        }
+
+        $check = $pdo->prepare('SELECT * FROM newsletter_subscribers WHERE email = ? LIMIT 1');
+        $check->execute([$email]);
+        $existing = $check->fetch();
+
+        if ($existing) {
+            $isActive = !empty($existing['active']) && (($existing['status'] ?? 'active') !== 'unsubscribed');
+            if ($isActive) {
+                jsonSuccess([
+                    'subscribed' => true,
+                    'alreadySubscribed' => true,
+                    'id' => $existing['id'],
+                    'email' => $email,
+                    'message' => 'Vous êtes déjà inscrit(e) à notre newsletter.',
+                ]);
+            }
+            $token = trim((string)($existing['unsubscribe_token'] ?? ''));
+            if ($token === '') {
+                $token = bin2hex(random_bytes(24));
+            }
+            $newName = $name !== '' ? $name : (string)($existing['name'] ?? '');
+            try {
+                $upd = $pdo->prepare("UPDATE newsletter_subscribers SET active = 1, status = 'active', name = ?, unsubscribe_token = ?, subscribed_at = NOW() WHERE id = ?");
+                $upd->execute([$newName, $token, $existing['id']]);
+            } catch (Throwable $colErr) {
+                $upd = $pdo->prepare('UPDATE newsletter_subscribers SET active = 1, name = ?, subscribed_at = NOW() WHERE id = ?');
+                $upd->execute([$newName, $existing['id']]);
+            }
+            $subId = (string)$existing['id'];
+        } else {
+            $subId = 'sub-' . bin2hex(random_bytes(5));
+            $token = bin2hex(random_bytes(24));
+            try {
+                $ins = $pdo->prepare("INSERT INTO newsletter_subscribers (id, email, name, source, active, status, unsubscribe_token) VALUES (?,?,?,?,1,'active',?)");
+                $ins->execute([$subId, $email, $name, $source, $token]);
+            } catch (Throwable $colErr) {
+                $ins = $pdo->prepare('INSERT INTO newsletter_subscribers (id, email, name, source, active) VALUES (?,?,?,?,1)');
+                $ins->execute([$subId, $email, $name, $source]);
+            }
+        }
+
+        // Synchro MailerLite optionnelle (non bloquante)
+        $mailerliteSynced = false;
+        if (mailerliteConfigured()) {
+            try {
+                $ml = mailerliteUpsertSubscriber($email, $name);
+                $mailerliteSynced = !empty($ml['ok']);
+            } catch (Throwable $e) {
+                $mailerliteSynced = false;
+            }
+        }
+
+        // Email de bienvenue natif Hostinger avec lien de désinscription
+        $welcomeEmailSent = sendNewsletterWelcomeEmail($email, $name, $token);
+
+        jsonSuccess([
+            'subscribed' => true,
+            'alreadySubscribed' => false,
+            'id' => $subId,
+            'email' => $email,
+            'mailerliteSynced' => $mailerliteSynced,
+            'welcomeEmailSent' => $welcomeEmailSent,
+            'message' => 'Merci ! Vous êtes inscrit(e) à la newsletter GDG Lomé.',
+        ], 201);
+    }
+
+    if ($method === 'GET' && $path === '/newsletter/unsubscribe') {
+        $token = trim((string)($_GET['token'] ?? ''));
+        $found = false;
+        $unsubEmail = '';
+        if ($token !== '' && preg_match('/^[a-f0-9]{16,128}$/i', $token)) {
+            try {
+                $stmt = $pdo->prepare('SELECT id, email FROM newsletter_subscribers WHERE unsubscribe_token = ? LIMIT 1');
+                $stmt->execute([$token]);
+                $row = $stmt->fetch();
+                if ($row) {
+                    $found = true;
+                    $unsubEmail = (string)$row['email'];
+                    try {
+                        $pdo->prepare("UPDATE newsletter_subscribers SET active = 0, status = 'unsubscribed' WHERE id = ?")->execute([$row['id']]);
+                    } catch (Throwable $colErr) {
+                        $pdo->prepare('UPDATE newsletter_subscribers SET active = 0 WHERE id = ?')->execute([$row['id']]);
+                    }
+                }
+            } catch (Throwable $e) {
+                $found = false;
+            }
+        }
+
+        $siteUrl = htmlspecialchars(publicSiteBaseUrl(), ENT_QUOTES, 'UTF-8');
+        $safeEmail = htmlspecialchars($unsubEmail, ENT_QUOTES, 'UTF-8');
+        $title = $found ? 'Désinscription confirmée' : 'Lien de désinscription invalide';
+        $msg = $found
+            ? "L'adresse <strong>{$safeEmail}</strong> a bien été retirée de la newsletter GDG Lomé. Vous ne recevrez plus nos emails d'actualités."
+            : "Ce lien de désinscription est invalide ou a déjà expiré.";
+
+        http_response_code($found ? 200 : 404);
+        header('Content-Type: text/html; charset=UTF-8');
+        echo "<!doctype html><html lang='fr'><head><meta charset='UTF-8' /><meta name='viewport' content='width=device-width,initial-scale=1.0' />"
+            . "<title>{$title} · GDG Lomé</title></head>"
+            . "<body style='margin:0;padding:40px 16px;background:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Arial,sans-serif;color:#111827;'>"
+            . "<div style='max-width:480px;margin:0 auto;background:#FFFFFF;border:1px solid #E5E7EB;border-radius:16px;overflow:hidden;'>"
+            . "<div style='display:flex;height:4px;'><div style='flex:1;background:#4285F4;'></div><div style='flex:1;background:#EA4335;'></div><div style='flex:1;background:#F9AB00;'></div><div style='flex:1;background:#34A853;'></div></div>"
+            . "<div style='padding:28px 24px;'>"
+            . "<p style='margin:0 0 8px 0;font-size:12px;font-weight:700;text-transform:uppercase;color:#4285F4;'>GDG Lomé · Newsletter</p>"
+            . "<h1 style='margin:0 0 12px 0;font-size:20px;font-weight:800;color:#111827;'>{$title}</h1>"
+            . "<p style='margin:0 0 22px 0;font-size:14px;line-height:1.6;color:#4B5563;'>{$msg}</p>"
+            . "<a href='{$siteUrl}' style='display:inline-block;background:#4285F4;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:700;padding:10px 18px;border-radius:10px;'>Retourner sur le site GDG Lomé</a>"
+            . "</div></div></body></html>";
+        exit;
+    }
+
     if ($method === 'GET' && $path === '/admin/newsletter/subscribers') {
         requireAdminUser($pdo);
         $rows = $pdo->query('SELECT * FROM newsletter_subscribers ORDER BY subscribed_at DESC')->fetchAll();
-        jsonSuccess($rows);
+        $mapped = array_map(static function (array $r): array {
+            $active = !empty($r['active']) && (($r['status'] ?? 'active') !== 'unsubscribed');
+            return [
+                'id' => (string)$r['id'],
+                'email' => (string)$r['email'],
+                'name' => (string)($r['name'] ?? ''),
+                'source' => (string)($r['source'] ?? 'website'),
+                'active' => $active,
+                'status' => $active ? 'active' : 'unsubscribed',
+                'subscribedAt' => substr((string)($r['subscribed_at'] ?? ''), 0, 10),
+                'subscribed_at' => (string)($r['subscribed_at'] ?? ''),
+            ];
+        }, $rows);
+        jsonSuccess($mapped);
     }
+
     if ($method === 'POST' && $path === '/admin/newsletter/subscribers/import') {
         requirePermission($pdo, 'manage_newsletter');
         $b = readJsonBody();
         $list = is_array($b['subscribers'] ?? null) ? $b['subscribers'] : [];
         $added = 0;
-        $stmt = $pdo->prepare('INSERT IGNORE INTO newsletter_subscribers (id, email, name, source) VALUES (?,?,?,?)');
         foreach ($list as $item) {
             $email = strtolower(trim((string)($item['email'] ?? '')));
             if (!filter_var($email, FILTER_VALIDATE_EMAIL)) continue;
             $name = trim((string)($item['name'] ?? ''));
-            $stmt->execute(['sub-' . bin2hex(random_bytes(4)), $email, $name, 'csv']);
+            $token = bin2hex(random_bytes(24));
+            try {
+                $stmt = $pdo->prepare("INSERT IGNORE INTO newsletter_subscribers (id, email, name, source, active, status, unsubscribe_token) VALUES (?,?,?,?,1,'active',?)");
+                $stmt->execute(['sub-' . bin2hex(random_bytes(4)), $email, $name, 'csv', $token]);
+            } catch (Throwable $colErr) {
+                $stmt = $pdo->prepare('INSERT IGNORE INTO newsletter_subscribers (id, email, name, source) VALUES (?,?,?,?)');
+                $stmt->execute(['sub-' . bin2hex(random_bytes(4)), $email, $name, 'csv']);
+            }
             if ($stmt->rowCount() > 0) $added++;
             if (mailerliteConfigured()) {
-                mailerliteUpsertSubscriber($email, $name);
+                try {
+                    mailerliteUpsertSubscriber($email, $name);
+                } catch (Throwable $e) {
+                    // non-blocking
+                }
             }
         }
         jsonSuccess(['imported' => $added, 'mailerlite_synced' => mailerliteConfigured()]);
     }
+
     if ($method === 'DELETE' && preg_match('#^/admin/newsletter/subscribers/([^/]+)$#', $path, $m)) {
         requirePermission($pdo, 'manage_newsletter');
         requirePermission($pdo, 'can_delete');
@@ -1299,34 +1746,88 @@ try {
         $stmt->execute([$m[1]]);
         jsonSuccess(['deleted' => true]);
     }
+
     if ($method === 'GET' && $path === '/admin/newsletter/broadcasts') {
         requireAdminUser($pdo);
         $rows = $pdo->query('SELECT * FROM newsletter_broadcasts ORDER BY sent_at DESC')->fetchAll();
-        jsonSuccess($rows);
+        $mapped = array_map(static function (array $r): array {
+            return [
+                'id' => (string)$r['id'],
+                'subject' => (string)$r['subject'],
+                'body' => (string)$r['body'],
+                'posterUrl' => $r['poster_url'] ?: null,
+                'recipientCount' => (int)($r['recipient_count'] ?? 0),
+                'via' => (string)($r['via'] ?? 'native'),
+                'mailerliteCampaignId' => $r['mailerlite_campaign_id'] ?: null,
+                'sentAt' => substr((string)($r['sent_at'] ?? ''), 0, 16),
+            ];
+        }, $rows);
+        jsonSuccess($mapped);
     }
+
     if ($method === 'POST' && $path === '/admin/newsletter/broadcast') {
         requirePermission($pdo, 'manage_newsletter');
         $b = readJsonBody();
         $subject = trim((string)($b['subject'] ?? ''));
         $body = trim((string)($b['body'] ?? ''));
-        $posterUrl = trim((string)($b['posterUrl'] ?? ''));
+        $posterUrl = trim((string)($b['posterUrl'] ?? $b['poster_url'] ?? ''));
+        $syncMailerLite = array_key_exists('syncMailerLite', $b) ? (bool)$b['syncMailerLite'] : true;
         if ($subject === '' || $body === '') {
             jsonError('Objet et message requis.', 422);
         }
-        $count = (int)$pdo->query('SELECT COUNT(*) FROM newsletter_subscribers WHERE active = 1')->fetchColumn();
-        $via = 'local';
-        $campaignId = null;
-        if (mailerliteConfigured()) {
-            $ml = mailerliteCreateAndScheduleCampaign($subject, $body, $posterUrl ?: null);
-            if (!empty($ml['ok'])) {
-                $via = 'mailerlite';
-                $campaignId = (string)($ml['campaign_id'] ?? '');
+
+        $subs = $pdo->query('SELECT * FROM newsletter_subscribers WHERE active = 1')->fetchAll();
+        $sentCount = 0;
+        $failedCount = 0;
+        foreach ($subs as $sub) {
+            $email = trim((string)($sub['email'] ?? ''));
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) continue;
+            $token = ensureSubscriberUnsubscribeToken($pdo, $sub);
+            $ok = sendNotificationEmail($email, $subject, $body, $posterUrl !== '' ? $posterUrl : null, [
+                'title' => $subject,
+                'badge' => 'Newsletter GDG Lomé',
+                'badgeColor' => '#4285F4',
+                'ctaLabel' => 'Visiter GDG Lomé',
+                'ctaUrl' => publicSiteBaseUrl(),
+                'ctaColor' => '#4285F4',
+                'unsubscribeUrl' => buildUnsubscribeUrl($token),
+            ]);
+            if ($ok) {
+                $sentCount++;
+            } else {
+                $failedCount++;
             }
         }
+
+        $via = 'native';
+        $campaignId = null;
+        $mailerliteSynced = false;
+        if ($syncMailerLite && mailerliteConfigured()) {
+            try {
+                $ml = mailerliteCreateAndScheduleCampaign($subject, $body, $posterUrl ?: null);
+                if (!empty($ml['ok'])) {
+                    $via = 'native+mailerlite';
+                    $campaignId = (string)($ml['campaign_id'] ?? '');
+                    $mailerliteSynced = true;
+                }
+            } catch (Throwable $e) {
+                // non-blocking
+            }
+        }
+
         $id = 'bc-' . bin2hex(random_bytes(4));
+        $count = count($subs);
         $stmt = $pdo->prepare('INSERT INTO newsletter_broadcasts (id, subject, body, poster_url, recipient_count, via, mailerlite_campaign_id) VALUES (?,?,?,?,?,?,?)');
         $stmt->execute([$id, $subject, $body, $posterUrl ?: null, $count, $via, $campaignId]);
-        jsonSuccess(['id' => $id, 'via' => $via, 'recipients' => $count, 'campaign_id' => $campaignId], 201);
+        jsonSuccess([
+            'id' => $id,
+            'via' => $via,
+            'recipients' => $count,
+            'sent' => $sentCount,
+            'failed' => $failedCount,
+            'mailerlite_synced' => $mailerliteSynced,
+            'campaign_id' => $campaignId,
+        ], 201);
     }
 
 

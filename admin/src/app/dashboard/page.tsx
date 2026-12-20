@@ -110,7 +110,7 @@ const NAV_GROUPS: {
     title: "RECRUTEMENT & DIFFUSION",
     items: [
       { id: "calls", label: "Calls & Candidatures", icon: Megaphone, badge: true },
-      { id: "newsletter", label: "Newsletter (MailerLite)", icon: Mail },
+      { id: "newsletter", label: "Newsletter & Alertes", icon: Mail },
     ],
   },
   {
@@ -132,7 +132,7 @@ const TAB_LABELS: Record<SectionTab, string> = {
   volunteers: "Bénévoles & Équipe",
   goodies: "Boutique Goodies",
   calls: "Calls & Candidatures",
-  newsletter: "Newsletter · MailerLite",
+  newsletter: "Newsletter (Hostinger natif + MailerLite)",
   archives: "Archives DevFest",
   automations: "Automatisations & J-",
   users: "Utilisateurs Admin & Rôles",
@@ -219,6 +219,7 @@ export default function AdminDashboardPage() {
     registrationUrl: "https://gdg.community.dev/gdg-lome/",
     image: "",
     featured: true,
+    notifySubscribers: true,
   });
   const [evtSearch, setEvtSearch] = useState("");
   const [evtStatusFilter, setEvtStatusFilter] = useState("all");
@@ -412,13 +413,15 @@ export default function AdminDashboardPage() {
           Accept: "application/json",
           Authorization: "Bearer " + token,
         };
-        const [meRes, settingsRes, callsRes, appsRes, sponsorsRes, eventsRes] = await Promise.all([
+        const [meRes, settingsRes, callsRes, appsRes, sponsorsRes, eventsRes, subsRes, bcsRes] = await Promise.all([
           fetch(API_URL + "/auth/me", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/settings", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/calls", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/admin/applications", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/sponsors", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/events", { headers, cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/admin/newsletter/subscribers", { headers, cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/admin/newsletter/broadcasts", { headers, cache: "no-store" }).catch(() => null),
         ]);
 
         if (cancelled) return;
@@ -442,6 +445,8 @@ export default function AdminDashboardPage() {
         const appsJson = appsRes && appsRes.ok ? await appsRes.json().catch(() => null) : null;
         const sponsorsJson = sponsorsRes && sponsorsRes.ok ? await sponsorsRes.json().catch(() => null) : null;
         const eventsJson = eventsRes && eventsRes.ok ? await eventsRes.json().catch(() => null) : null;
+        const subsJson = subsRes && subsRes.ok ? await subsRes.json().catch(() => null) : null;
+        const bcsJson = bcsRes && bcsRes.ok ? await bcsRes.json().catch(() => null) : null;
 
         if (cancelled) return;
 
@@ -451,6 +456,8 @@ export default function AdminDashboardPage() {
           const remoteApps = Array.isArray(appsJson?.data) ? appsJson.data : null;
           const remoteSponsors = Array.isArray(sponsorsJson?.data) ? sponsorsJson.data : null;
           const remoteEvents = Array.isArray(eventsJson?.data) ? eventsJson.data : null;
+          const remoteSubs = Array.isArray(subsJson?.data) ? subsJson.data : null;
+          const remoteBcs = Array.isArray(bcsJson?.data) ? bcsJson.data : null;
 
           const nextSettings = remoteSettings
             ? {
@@ -492,6 +499,8 @@ export default function AdminDashboardPage() {
             calls: nextCalls,
             applications: remoteApps ?? prev.applications,
             sponsors: remoteSponsors && remoteSponsors.length > 0 ? remoteSponsors : prev.sponsors,
+            newsletterSubscribers: remoteSubs ?? prev.newsletterSubscribers,
+            newsletterBroadcasts: remoteBcs ?? prev.newsletterBroadcasts,
             events:
               remoteEvents && remoteEvents.length > 0
                 ? remoteEvents.map((raw: Record<string, unknown>, idx: number) => {
@@ -685,10 +694,11 @@ export default function AdminDashboardPage() {
       registrationUrl: "https://gdg.community.dev/gdg-lome/",
       image: "",
       featured: true,
+      notifySubscribers: true,
     });
   };
 
-  const handleSaveEvent = (e: React.FormEvent) => {
+  const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!evtForm.title.trim()) return;
     const slug = evtForm.title
@@ -697,6 +707,7 @@ export default function AdminDashboardPage() {
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/(^-|-$)/g, "");
+    const isEdit = Boolean(editingEvtId);
     const evt: AdminEvent = {
       id: editingEvtId || "evt-" + Date.now(),
       slug,
@@ -724,10 +735,48 @@ export default function AdminDashboardPage() {
         "https://devfest-beta.vercel.app/images/posters/build-with-ai-2027.svg",
       featured: evtForm.featured,
     };
-    const nextEvents = editingEvtId
+
+    let notificationsSent = 0;
+    if (API_URL) {
+      setApiSyncStatus("syncing");
+      try {
+        const res = await fetch(
+          isEdit ? API_URL + "/events/" + encodeURIComponent(evt.id) : API_URL + "/admin/events",
+          {
+            method: isEdit ? "PUT" : "POST",
+            headers: authHeaders(),
+            body: JSON.stringify({
+              ...evt,
+              notifySubscribers: !isEdit && evtForm.notifySubscribers,
+            }),
+          }
+        );
+        if (res.status === 401) {
+          localStorage.removeItem("gdg-admin-token");
+          router.replace("/");
+          return;
+        }
+        if (res.ok) {
+          const json = await res.json().catch(() => null);
+          notificationsSent = Number(json?.data?.notificationsSent ?? 0);
+          setApiSyncStatus("connected");
+        } else {
+          setApiSyncStatus("error");
+        }
+      } catch {
+        setApiSyncStatus("error");
+      }
+    }
+
+    const nextEvents = isEdit
       ? data.events.map((x) => (x.id === editingEvtId ? evt : x))
       : [evt, ...data.events];
-    persist({ ...data, events: nextEvents }, editingEvtId ? "Événement mis à jour." : "Événement créé.");
+    const msg = isEdit
+      ? "Événement mis à jour."
+      : notificationsSent > 0
+      ? "Événement créé · " + notificationsSent + " abonné(s) newsletter notifié(s) par email."
+      : "Événement créé.";
+    persist({ ...data, events: nextEvents }, msg);
     resetEvtForm();
   };
 
@@ -826,25 +875,33 @@ export default function AdminDashboardPage() {
     );
   };
 
-  // Newsletter Broadcast Handler
+  // Newsletter Broadcast Handler (Hostinger natif + MailerLite optionnel)
   const handleSendBroadcast = async (payload: {
     subject: string;
     body: string;
     posterUrl?: string;
   }) => {
-    const activeCount = data.newsletterSubscribers.filter((s) => s.active).length;
-    const via: "mailerlite" | "local" =
-      data.mailerLite.apiKey || API_URL ? "mailerlite" : "local";
+    let activeCount = data.newsletterSubscribers.filter((s) => s.active).length;
+    let via: "native" | "native+mailerlite" | "mailerlite" | "local" = API_URL ? "native" : "local";
     if (API_URL) {
-      const token = localStorage.getItem("gdg-admin-token") || "";
-      fetch(API_URL + "/admin/newsletter/broadcast", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: "Bearer " + token } : {}),
-        },
-        body: JSON.stringify(payload),
-      }).catch(() => {});
+      setApiSyncStatus("syncing");
+      try {
+        const res = await fetch(API_URL + "/admin/newsletter/broadcast", {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          const json = await res.json().catch(() => null);
+          if (json?.data?.via) via = json.data.via;
+          if (typeof json?.data?.recipients === "number") activeCount = json.data.recipients;
+          setApiSyncStatus("connected");
+        } else {
+          setApiSyncStatus("error");
+        }
+      } catch {
+        setApiSyncStatus("error");
+      }
     }
     const nextBc = {
       id: "bc-" + Date.now(),
@@ -855,9 +912,17 @@ export default function AdminDashboardPage() {
       sentAt: new Date().toISOString().slice(0, 16).replace("T", " "),
       via,
     };
+    const viaLabel =
+      via === "native+mailerlite"
+        ? "Hostinger natif + MailerLite"
+        : via === "native"
+        ? "Hostinger natif"
+        : via === "mailerlite"
+        ? "MailerLite"
+        : "Mode local";
     persist(
-      { ...data, newsletterBroadcasts: [...data.newsletterBroadcasts, nextBc] },
-      "Newsletter diffusée à " + activeCount + " abonnés (" + (via === "mailerlite" ? "MailerLite" : "Mode local") + ")."
+      { ...data, newsletterBroadcasts: [nextBc, ...data.newsletterBroadcasts] },
+      "Newsletter diffusée à " + activeCount + " abonné(s) (" + viaLabel + ")."
     );
   };
 
@@ -867,11 +932,72 @@ export default function AdminDashboardPage() {
     router.replace("/");
   };
 
+  const [liveRegs, setLiveRegs] = useState<typeof data.registrations | null>(null);
+
+  useEffect(() => {
+    if (!viewRegsEvtId || !API_URL) {
+      setLiveRegs(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(API_URL + "/admin/events/" + encodeURIComponent(viewRegsEvtId) + "/registrations", {
+      headers: authHeaders(),
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled && Array.isArray(json?.data)) {
+          setLiveRegs(json.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [viewRegsEvtId]);
+
+  const handleUpdateRegistrationStatus = async (
+    regId: string,
+    newStatus: "approved" | "rejected"
+  ) => {
+    if (API_URL) {
+      try {
+        const res = await fetch(API_URL + "/admin/registrations/" + encodeURIComponent(regId), {
+          method: "PUT",
+          headers: authHeaders(),
+          body: JSON.stringify({ status: newStatus }),
+        });
+        if (res.ok) {
+          setLiveRegs((prev) =>
+            prev ? prev.map((r) => (r.id === regId ? { ...r, status: newStatus } : r)) : prev
+          );
+          notify(
+            newStatus === "approved"
+              ? "Inscription approuvée · Email de confirmation envoyé au participant."
+              : "Inscription refusée · Email envoyé au participant."
+          );
+          return;
+        }
+      } catch {
+        // fall back to local update
+      }
+    }
+    persist(
+      {
+        ...data,
+        registrations: data.registrations.map((r) =>
+          r.id === regId ? { ...r, status: newStatus } : r
+        ),
+      },
+      newStatus === "approved" ? "Inscription approuvée." : "Inscription refusée."
+    );
+  };
+
   const regsModalEvent = viewRegsEvtId
     ? data.events.find((e) => e.id === viewRegsEvtId)
     : null;
   const regsModalList = viewRegsEvtId
-    ? data.registrations.filter((r) => r.eventId === viewRegsEvtId)
+    ? liveRegs ?? data.registrations.filter((r) => r.eventId === viewRegsEvtId)
     : [];
 
   return (
@@ -1567,6 +1693,22 @@ export default function AdminDashboardPage() {
                   />
                 </div>
 
+                {!editingEvtId && (
+                  <label className="flex items-center gap-2 rounded-xl border border-[#E8F0FE] bg-[#F8FAFC] px-3.5 py-2.5 text-xs font-semibold text-[#161519] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={evtForm.notifySubscribers}
+                      onChange={(e) =>
+                        setEvtForm({ ...evtForm, notifySubscribers: e.target.checked })
+                      }
+                      className="h-4 w-4 accent-[#4285F4]"
+                    />
+                    <span>
+                      Notifier automatiquement les abonnés newsletter par email (avec affiche)
+                    </span>
+                  </label>
+                )}
+
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-center">
                   <select
                     value={evtForm.registrationMode}
@@ -1747,6 +1889,7 @@ export default function AdminDashboardPage() {
                                     registrationUrl: ev.registrationUrl,
                                     image: ev.image,
                                     featured: Boolean(ev.featured),
+                                    notifySubscribers: false,
                                   });
                                 }}
                                 className="adm-btn-soft inline-flex items-center gap-1 rounded-lg border border-[#DFE4ED] bg-white px-2.5 py-1 text-[11px] font-semibold"
@@ -2703,6 +2846,13 @@ export default function AdminDashboardPage() {
                     subscribedAt: today,
                     active: true,
                   }));
+                if (API_URL && added.length > 0) {
+                  fetch(API_URL + "/admin/newsletter/subscribers/import", {
+                    method: "POST",
+                    headers: authHeaders(),
+                    body: JSON.stringify({ subscribers: added.map((a) => ({ email: a.email, name: a.name })) }),
+                  }).catch(() => {});
+                }
                 persist(
                   {
                     ...data,
@@ -2711,15 +2861,21 @@ export default function AdminDashboardPage() {
                   added.length + " nouveaux abonnés importés depuis le CSV (doublons ignorés)."
                 );
               }}
-              onDeleteSubscriber={(id) =>
+              onDeleteSubscriber={(id) => {
+                if (API_URL) {
+                  fetch(API_URL + "/admin/newsletter/subscribers/" + encodeURIComponent(id), {
+                    method: "DELETE",
+                    headers: authHeaders(),
+                  }).catch(() => {});
+                }
                 persist(
                   {
                     ...data,
                     newsletterSubscribers: data.newsletterSubscribers.filter((s) => s.id !== id),
                   },
                   "Abonné retiré."
-                )
-              }
+                );
+              }}
               onSendBroadcast={handleSendBroadcast}
               onUpdateMailerLite={(cfg: MailerLiteConfig) =>
                 persist({ ...data, mailerLite: cfg }, "Configuration MailerLite sauvegardée.")
@@ -2865,8 +3021,8 @@ export default function AdminDashboardPage() {
                     <tr>
                       <th className="px-3 py-2 font-bold">Nom</th>
                       <th className="px-3 py-2 font-bold">Email</th>
-                      <th className="px-3 py-2 font-bold">Téléphone</th>
-                      <th className="px-3 py-2 font-bold">Organisation</th>
+                      <th className="px-3 py-2 font-bold">Statut</th>
+                      <th className="px-3 py-2 font-bold text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#DFE4ED]">
@@ -2874,8 +3030,44 @@ export default function AdminDashboardPage() {
                       <tr key={r.id}>
                         <td className="px-3 py-2 font-bold">{r.fullName}</td>
                         <td className="px-3 py-2 text-[#4285F4]">{r.email}</td>
-                        <td className="px-3 py-2">{r.phone}</td>
-                        <td className="px-3 py-2">{r.organization || "—"}</td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={
+                              "inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold " +
+                              (r.status === "rejected"
+                                ? "bg-[#FCE8E6] text-[#C5221F]"
+                                : r.status === "pending"
+                                ? "bg-[#FEF7E0] text-[#B06000]"
+                                : "bg-[#E6F4EA] text-[#137333]")
+                            }
+                          >
+                            {r.status === "rejected"
+                              ? "Refusée"
+                              : r.status === "pending"
+                              ? "En attente"
+                              : "Approuvée"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right space-x-1.5 whitespace-nowrap">
+                          {r.status !== "approved" && (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateRegistrationStatus(r.id, "approved")}
+                              className="rounded-lg bg-[#34A853] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#2a8f46]"
+                            >
+                              Approuver
+                            </button>
+                          )}
+                          {r.status !== "rejected" && (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateRegistrationStatus(r.id, "rejected")}
+                              className="rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2.5 py-1 text-[11px] font-bold text-[#C5221F] hover:bg-[#FCE8E6]"
+                            >
+                              Refuser
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

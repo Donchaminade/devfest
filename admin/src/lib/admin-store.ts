@@ -77,6 +77,7 @@ export interface AdminEventRegistration {
   phone: string;
   organization: string;
   notes?: string;
+  status?: "pending" | "approved" | "rejected";
   createdAt: string;
 }
 
@@ -172,7 +173,8 @@ export interface NewsletterSubscriber {
   id: string;
   email: string;
   name: string;
-  source: "csv" | "manual" | "registration";
+  source: "website" | "csv" | "manual" | "registration";
+  status?: "active" | "unsubscribed";
   subscribedAt: string;
   active: boolean;
 }
@@ -184,7 +186,7 @@ export interface NewsletterBroadcast {
   posterUrl?: string;
   recipientCount: number;
   sentAt: string;
-  via: "mailerlite" | "local";
+  via: "native" | "native+mailerlite" | "mailerlite" | "local";
 }
 
 export interface MailerLiteConfig {

@@ -126,7 +126,7 @@ export function NewsletterChat({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-bold text-[#161519]">
-                Espace Diffusion Newsletter · MailerLite
+                Newsletter (Hostinger natif + MailerLite optionnel)
               </h2>
               <span className="inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] px-2.5 py-0.5 text-[11px] font-bold text-[#137333]">
                 <Users className="h-3 w-3" />
@@ -134,7 +134,7 @@ export function NewsletterChat({
               </span>
             </div>
             <p className="text-xs text-[#5F6368]">
-              Rédigez comme dans une messagerie et diffusez instantanément à toute la liste.
+              Base d&apos;abonnés illimitée sur Hostinger + diffusion native HTML avec affiche (synchro MailerLite optionnelle).
             </p>
           </div>
         </div>
@@ -166,7 +166,7 @@ export function NewsletterChat({
             className="adm-btn-soft inline-flex items-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-white px-3.5 py-2 text-xs font-bold text-[#161519] "
           >
             <Settings className="h-3.5 w-3.5 text-[#5F6368]" />
-            MailerLite API
+            MailerLite (optionnel)
           </button>
         </div>
       </div>
@@ -176,9 +176,9 @@ export function NewsletterChat({
         <div className="rounded-2xl border border-[#DFE4ED] bg-white p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-bold text-[#161519]">Configuration MailerLite v2</h3>
+              <h3 className="text-sm font-bold text-[#161519]">Synchronisation MailerLite v2 (optionnelle)</h3>
               <p className="text-xs text-[#5F6368]">
-                Connecté à <code>https://connect.mailerlite.com/api/</code> via l&apos;API PHP.
+                Les envois et automatisations fonctionnent en natif sur Hostinger sans limite. MailerLite peut rester connecté en parallèle pour vos campagnes.
               </p>
             </div>
             <button type="button" onClick={() => setShowConfig(false)} className="text-[#5F6368]">
@@ -328,7 +328,7 @@ export function NewsletterChat({
                   <span className="text-xs font-bold text-[#161519]">{bc.subject}</span>
                   <div className="flex items-center gap-1.5">
                     <span className="rounded-full bg-[#E6F4EA] px-2.5 py-0.5 text-[10px] font-bold text-[#137333]">
-                      {bc.via === "mailerlite" ? "MailerLite" : "Diffusion locale"} · {bc.recipientCount} destinataires
+                      {bc.via === "native+mailerlite" ? "Hostinger + MailerLite" : bc.via === "native" ? "Hostinger natif" : bc.via === "mailerlite" ? "MailerLite" : "Mode local"} · {bc.recipientCount} destinataires
                     </span>
                     <span className="text-[11px] text-[#5F6368]">{bc.sentAt}</span>
                   </div>
