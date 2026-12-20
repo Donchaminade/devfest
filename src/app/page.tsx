@@ -18,6 +18,12 @@ import { GeneralSponsorsShowcase } from "@/components/SponsorsShowcase";
 import { categoryColor, formatShortDateParts } from "@/lib/format";
 import { TunnelLines } from "@/components/TunnelDecor";
 import { BrandBars } from "@/components/apf/BrandBars";
+import {
+  HERO_SLIDES,
+  HeroCarouselControls,
+  HeroPhotoBackdrop,
+  useHeroCarousel,
+} from "@/components/HeroPhotoCarousel";
 import { EditionsCylinder } from "@/components/apf/EditionsCylinder";
 import { MazeGallery } from "@/components/apf/MazeGallery";
 import type { HomeCtaButton } from "@/lib/types";
@@ -153,6 +159,7 @@ function CtaLink({
 export default function HomePage() {
   const { settings, events, volunteers } = useSiteData();
   const countdown = useCountdown(DEVFEST_2027_TARGET);
+  const heroCarousel = useHeroCarousel(HERO_SLIDES.length);
 
   const ctas = settings.homeCtas && settings.homeCtas.length > 0
     ? settings.homeCtas
@@ -177,27 +184,24 @@ export default function HomePage() {
 
   return (
     <div className="animate-fade-up">
-      {/* 1. HERO — identique au Hero Africa Power Platform, couleurs GDG */}
+      {/* 1. HERO — centré, diaporama de photos GDG Lomé / DevFest en arrière-plan */}
       <section
         id="hero"
-        className="relative flex min-h-[calc(100svh-4.5rem)] items-center overflow-hidden bg-[var(--bg)] pb-24 pt-8 md:pb-12 md:pt-6 lg:min-h-[calc(100svh-5rem)] lg:pb-8 lg:pt-4"
+        className="hero-photo relative isolate flex min-h-[calc(100svh-4.5rem)] items-center overflow-hidden bg-[#0B1220] lg:min-h-[calc(100svh-5rem)]"
+        onMouseEnter={() => heroCarousel.setPaused(true)}
+        onMouseLeave={() => heroCarousel.setPaused(false)}
+        onFocusCapture={() => heroCarousel.setPaused(true)}
+        onBlurCapture={() => heroCarousel.setPaused(false)}
+        aria-roledescription="carousel"
       >
-        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-          <span className="apf-orb apf-orb-red" style={{ top: "-10%", left: "-8%" }} />
-          <span className="apf-orb apf-orb-blue" style={{ bottom: "-15%", right: "-6%" }} />
-          <span className="apf-orb apf-orb-yellow" style={{ top: "35%", left: "55%" }} />
-        </div>
-        <div className="pointer-events-none absolute inset-0 bg-hero-grid opacity-70" aria-hidden="true" />
+        <HeroPhotoBackdrop
+          slides={HERO_SLIDES}
+          index={heroCarousel.index}
+          reducedMotion={heroCarousel.reducedMotion}
+        />
 
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-24 top-1/2 hidden lg:block"
-        >
-          <BrandBars three className="h-[78vh] max-h-[760px] w-auto opacity-90" animated />
-        </div>
-
-        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-start px-4 py-16 sm:px-6 md:py-4 lg:px-8 lg:py-3">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--ink)]/[0.04] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.28em] text-[var(--ink)]">
+        <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-col items-center hero-photo-content px-4 pb-28 pt-10 text-center sm:px-6 sm:pb-28 sm:pt-12 md:pb-24 md:pt-12">
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 py-2 text-[10px] font-bold uppercase tracking-[0.22em] text-white sm:text-[11px] sm:tracking-[0.28em]">
             <span className="flex items-end gap-[3px]" aria-hidden="true">
               <i className="block h-2.5 w-[3px] -skew-x-[18deg] rounded-[1px] bg-[#F9AB00]" />
               <i className="block h-3 w-[3px] -skew-x-[18deg] rounded-[1px] bg-[#4285F4]" />
@@ -206,19 +210,19 @@ export default function HomePage() {
             ÉDITION 2027 · LOMÉ, TOGO
           </div>
 
-          <h1 className="hero-title hero-title-home mt-7 max-w-6xl md:mt-4">
-            DevFest &amp; GDG
-            <br />
-            Lomé <span className="text-[#4285F4]">2027</span>
+          <h1 className="hero-title hero-title-home hero-title-photo mt-6 max-w-5xl text-white md:mt-6">
+            DevFest &amp; GDG{" "}
+            <br className="hidden sm:block" />
+            Lomé <span className="text-[#8AB4F8]">2027</span>
           </h1>
 
-          <p className="mt-6 max-w-2xl text-base leading-relaxed md:mt-4 text-[var(--muted)] md:text-lg">
+          <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-white/85 md:mt-6 md:text-lg">
             Rejoignez la communauté Google Developer Group Lomé tout au long de l&apos;année :
             Build with AI, Cloud Study Jams, meetups Flutter &amp; Firebase et la grande conférence
             annuelle DevFest Lomé.
           </p>
 
-          <div className="mt-9 flex flex-wrap items-center gap-3 md:mt-5">
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3 md:mt-9">
             {heroPrimary && (
               <CtaLink
                 cta={heroPrimary}
@@ -238,7 +242,7 @@ export default function HomePage() {
             {heroSecondary && (
               <CtaLink
                 cta={heroSecondary}
-                className="gdg-btn-outline inline-flex items-center justify-center gap-2 rounded-full border px-7 py-3.5 text-sm font-bold tracking-wide"
+                className="inline-flex items-center justify-center gap-2 rounded-full border border-white/70 bg-white px-7 py-3.5 text-sm font-bold tracking-wide text-[#111111] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#F1F3F4]"
               >
                 {heroSecondary.label}
               </CtaLink>
@@ -247,7 +251,7 @@ export default function HomePage() {
             {heroTertiary && (
               <CtaLink
                 cta={heroTertiary}
-                className="inline-flex items-center gap-2 self-center px-2 text-sm font-bold text-[#4285F4] transition-[gap] hover:gap-3"
+                className="inline-flex items-center gap-2 self-center rounded-full px-3 py-2 text-sm font-bold text-white underline decoration-white/50 underline-offset-4 transition-[gap,color] hover:gap-3 hover:decoration-white"
               >
                 {heroTertiary.label}
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -255,8 +259,8 @@ export default function HomePage() {
             )}
           </div>
 
-          <div className="mt-12 w-full max-w-2xl md:mt-5">
-            <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] md:mb-2 text-[var(--muted)]">
+          <div className="mx-auto mt-9 w-full max-w-2xl md:mt-10">
+            <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] text-white/75">
               Le compte à rebours est lancé
             </p>
             <div className="grid grid-cols-4 gap-2 sm:gap-3" role="timer" aria-label="Compte à rebours DevFest Lomé 2027">
@@ -268,18 +272,18 @@ export default function HomePage() {
               ].map((item, i, arr) => (
                 <div
                   key={item.label}
-                  className="relative flex flex-col items-center rounded-2xl border border-[var(--border)] bg-white/75 px-2 py-4 sm:py-5 md:py-2.5"
+                  className="relative flex flex-col items-center rounded-2xl border border-white/80 bg-white px-2 py-4 shadow-[0_1px_2px_rgba(11,18,32,0.12)] sm:py-5"
                 >
-                  <span className="font-apf text-3xl font-bold tabular-nums text-[var(--title)] sm:text-5xl">
+                  <span className="font-apf text-3xl font-bold tabular-nums text-[#111111] sm:text-5xl">
                     {String(item.val).padStart(2, "0")}
                   </span>
-                  <span className="mt-1 text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--muted)] sm:text-[10px]">
+                  <span className="mt-1 text-[9px] font-bold uppercase tracking-[0.18em] text-[#5F6368] sm:text-[10px]">
                     {item.label}
                   </span>
                   {i < arr.length - 1 && (
                     <span
                       aria-hidden="true"
-                      className="absolute -right-2 top-1/2 hidden -translate-y-1/2 font-apf text-xl text-[#4285F4] sm:-right-2.5 sm:block"
+                      className="absolute -right-2 top-1/2 hidden -translate-y-1/2 font-apf text-xl text-[#8AB4F8] sm:-right-2.5 sm:block"
                     >
                       :
                     </span>
@@ -290,16 +294,15 @@ export default function HomePage() {
           </div>
         </div>
 
-        <a
-          href="#ambitions"
-          aria-label="Faire défiler vers la suite"
-          className="apf-scroll-hint"
-        >
-          <span />
-        </a>
+        <HeroCarouselControls
+          count={HERO_SLIDES.length}
+          index={heroCarousel.index}
+          onPrev={heroCarousel.prev}
+          onNext={heroCarousel.next}
+          onGoTo={heroCarousel.goTo}
+        />
       </section>
 
-      {/* 2. APF 2-CARD SPLIT: Ambitions 2027 + Retour DevFest 2026 */}
       <section id="ambitions" className="cadre py-12 md:py-16">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div className="card-surface rounded-[28px] p-7 md:p-9 flex flex-col justify-between">
