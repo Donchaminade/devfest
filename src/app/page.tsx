@@ -87,22 +87,56 @@ function useCountdown(targetMs: number) {
   };
 }
 
+function isCtaEnabled(cta: HomeCtaButton): boolean {
+  const v = cta.enabled as unknown;
+  if (typeof v === "boolean") return v;
+  if (typeof v === "number") return v !== 0;
+  if (typeof v === "string") return !["0", "false", "no", "off", ""].includes(v.trim().toLowerCase());
+  return v !== false && v !== null && v !== undefined;
+}
+
+const DISABLED_CTA_CLASSES =
+  " !opacity-50 !cursor-not-allowed select-none pointer-events-none !translate-y-0 hover:!translate-y-0";
+
 function CtaLink({
   cta,
   className,
   children,
+  forceDisabled = false,
+  disabledTitle,
 }: {
   cta: HomeCtaButton;
   className: string;
   children: React.ReactNode;
+  forceDisabled?: boolean;
+  disabledTitle?: string;
 }) {
-  const isExternal = cta.openInNewTab || /^https?:///i.test(cta.url);
+  const isExternal = cta.openInNewTab || /^https?:\/\//i.test(cta.url);
+  // CTA désactivé dans l'Admin : visible mais strictement incliquable
+  // (aucun lien, aucune navigation, aucune action au clic).
+  if (forceDisabled || !isCtaEnabled(cta)) {
+    return (
+      <button
+        type="button"
+        disabled
+        aria-disabled="true"
+        data-cta-id={cta.id}
+        data-cta-disabled="true"
+        title={disabledTitle || "Actuellement indisponible"}
+        tabIndex={-1}
+        className={className + DISABLED_CTA_CLASSES}
+      >
+        {children}
+      </button>
+    );
+  }
   if (isExternal) {
     return (
       <a
         href={cta.url}
         target={cta.openInNewTab ? "_blank" : undefined}
         rel={cta.openInNewTab ? "noopener noreferrer" : undefined}
+        data-cta-id={cta.id}
         className={className}
       >
         {children}
@@ -110,7 +144,7 @@ function CtaLink({
     );
   }
   return (
-    <Link href={cta.url || "/"} className={className}>
+    <Link href={cta.url || "/"} data-cta-id={cta.id} className={className}>
       {children}
     </Link>
   );
@@ -189,9 +223,15 @@ export default function HomePage() {
           </p>
 
           <div className="mt-9 flex flex-wrap items-center gap-3">
-            {heroPrimary && heroPrimary.enabled && settings.registrationActive && (
+            {heroPrimary && (
               <CtaLink
                 cta={heroPrimary}
+                forceDisabled={!settings.registrationActive}
+                disabledTitle={
+                  !settings.registrationActive
+                    ? settings.registrationClosedLabel || "Inscriptions bientôt ouvertes"
+                    : "Actuellement indisponible"
+                }
                 className="inline-flex items-center justify-center gap-2 rounded-full bg-[#4285F4] px-7 py-3.5 text-sm font-bold tracking-wide text-white transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#2b6ee0]"
               >
                 {heroPrimary.label}
@@ -199,13 +239,7 @@ export default function HomePage() {
               </CtaLink>
             )}
 
-            {heroPrimary && (!heroPrimary.enabled || !settings.registrationActive) && (
-              <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-6 py-3.5 text-sm font-semibold text-[var(--muted)]">
-                {settings.registrationClosedLabel}
-              </span>
-            )}
-
-            {heroSecondary && heroSecondary.enabled && (
+            {heroSecondary && (
               <CtaLink
                 cta={heroSecondary}
                 className="gdg-btn-outline inline-flex items-center justify-center gap-2 rounded-full border px-7 py-3.5 text-sm font-bold tracking-wide"
@@ -214,7 +248,7 @@ export default function HomePage() {
               </CtaLink>
             )}
 
-            {heroTertiary && heroTertiary.enabled && (
+            {heroTertiary && (
               <CtaLink
                 cta={heroTertiary}
                 className="inline-flex items-center gap-2 self-center px-2 text-sm font-bold text-[#4285F4] transition-[gap] hover:gap-3"
@@ -565,7 +599,7 @@ export default function HomePage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              {bannerPrimary && bannerPrimary.enabled && (
+              {bannerPrimary && (
                 <CtaLink
                   cta={bannerPrimary}
                   className="pill-cta bg-[#34A853] text-white hover:bg-[#2b9348]"
@@ -579,7 +613,7 @@ export default function HomePage() {
                   </span>
                 </CtaLink>
               )}
-              {bannerSecondary && bannerSecondary.enabled && (
+              {bannerSecondary && (
                 <CtaLink
                   cta={bannerSecondary}
                   className="rounded-full border border-white/25 bg-white/10 px-5 py-3 text-sm font-semibold text-white hover:bg-white/20 transition-colors"

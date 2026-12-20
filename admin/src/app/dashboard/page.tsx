@@ -1569,11 +1569,11 @@ export default function AdminDashboardPage() {
                             persist({ ...data, settings: { ...data.settings, homeCtas: next } }, "CTA mis à jour.");
                           }}
                           onLabel="ON · Activé (Visible)"
-                          offLabel="OFF · Désactivé (Masqué)"
+                          offLabel="OFF · Désactivé (Visible, non cliquable)"
                           ariaLabel={"Affichage du bouton " + cta.slot}
                         />
                         <StatusBadge positive={cta.enabled}>
-                            Statut actuel : {cta.enabled ? "Activé (Visible)" : "Désactivé (Masqué)"}
+                            Statut actuel : {cta.enabled ? "Activé (Visible)" : "Désactivé (Visible, non cliquable)"}
                           </StatusBadge>
                       </div>
                     </div>
