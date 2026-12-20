@@ -89,3 +89,18 @@ INSERT IGNORE INTO call_configs (type, title, subtitle, description, active, sta
 ('medias', 'Call for Médias', 'Couvrez nos événements tech, podcasts, presse et réseaux sociaux', 'Accréditations presse, accès coulisses, interviews des speakers et kits médias officiels pour les créateurs et rédactions.', 1, '2026-12-01T08:00', '2027-11-15T23:59', 'Les accréditations médias ne sont pas ouvertes pour le moment.', '#EA4335'),
 ('community-partners', 'Call for Community Partners', 'Clubs tech, associations étudiantes et communautés partenaires', 'Co-organisons des sessions, relayons les opportunités et renforçons l''écosystème numérique togolais ensemble.', 1, '2026-12-01T08:00', '2027-11-15T23:59', 'Les demandes de partenariat communautaire sont temporairement fermées.', '#4285F4');
 
+-- Admin Principal par defaut (le mot de passe .env se synchronise automatiquement au premier login)
+INSERT INTO admins (name, full_name, email, password_hash, role, permissions_json, active)
+VALUES (
+  'Chaminade Adjolou',
+  'Chaminade Adjolou',
+  'chaminade.don.adjolou@gmail.com',
+  '$2y$10$PlaceholderHashReplacedByEnvSyncOnFirstLogin000000000000',
+  'super_admin',
+  '{"manage_events":true,"manage_speakers":true,"manage_sponsors":true,"manage_gallery":true,"manage_volunteers":true,"manage_goodies":true,"manage_archives":true,"manage_calls":true,"manage_newsletter":true,"manage_settings":true,"manage_automations":true,"can_delete":true,"manage_admins":true}',
+  1
+)
+ON DUPLICATE KEY UPDATE
+  role = 'super_admin',
+  permissions_json = VALUES(permissions_json),
+  active = 1;

@@ -22,6 +22,7 @@ import {
   ChevronRight,
   Play,
   Plus,
+  Shield,
   ShoppingBag,
   Star,
   Tag,
@@ -54,6 +55,18 @@ import { SponsorsManager } from "@/components/SponsorsManager";
 import { CallsManager } from "@/components/CallsManager";
 import { NewsletterChat } from "@/components/NewsletterChat";
 import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
+import { AdminUsersManager } from "@/components/AdminUsersManager";
+import {
+  ADMIN_ROLE_META,
+  AdminUserProfile,
+  DEFAULT_SUPER_ADMIN_USER,
+  clearStoredAdminUser,
+  getStoredAdminUser,
+  getUserInitials,
+  hasPermission,
+  normalizeAdminUser,
+  saveStoredAdminUser,
+} from "@/lib/rbac";
 
 type SectionTab =
   | "overview"
@@ -67,7 +80,8 @@ type SectionTab =
   | "calls"
   | "newsletter"
   | "archives"
-  | "automations";
+  | "automations"
+  | "users";
 
 const NAV_GROUPS: {
   title: string;
@@ -103,6 +117,7 @@ const NAV_GROUPS: {
     title: "CONTRÔLE",
     items: [
       { id: "automations", label: "Automatisations & J-", icon: Bell },
+      { id: "users", label: "Utilisateurs & Rôles", icon: Shield },
     ],
   },
 ];
@@ -120,6 +135,7 @@ const TAB_LABELS: Record<SectionTab, string> = {
   newsletter: "Newsletter · MailerLite",
   archives: "Archives DevFest",
   automations: "Automatisations & J-",
+  users: "Utilisateurs Admin & Rôles",
 };
 
 const PAGE_SIZE = 6;
@@ -252,6 +268,37 @@ export default function AdminDashboardPage() {
   const [apiSyncStatus, setApiSyncStatus] = useState<"idle" | "syncing" | "connected" | "error">(
     API_URL ? "syncing" : "idle"
   );
+  const [currentUser, setCurrentUser] = useState<AdminUserProfile>(
+    () => getStoredAdminUser() ?? DEFAULT_SUPER_ADMIN_USER
+  );
+
+  const canAccessSection = (id: SectionTab, u: AdminUserProfile): boolean => {
+    if (id === "overview") return true;
+    if (u.role === "super_admin") return true;
+    if (id === "users") return false;
+    if (id === "ctas") return hasPermission(u, "manage_settings");
+    if (id === "automations") return hasPermission(u, "manage_automations");
+    if (u.role === "viewer") return true;
+    if (id === "events") return hasPermission(u, "manage_events");
+    if (id === "speakers") return hasPermission(u, "manage_speakers");
+    if (id === "sponsors") return hasPermission(u, "manage_sponsors");
+    if (id === "gallery") return hasPermission(u, "manage_gallery");
+    if (id === "volunteers") return hasPermission(u, "manage_volunteers");
+    if (id === "goodies") return hasPermission(u, "manage_goodies");
+    if (id === "archives") return hasPermission(u, "manage_archives");
+    if (id === "calls") return hasPermission(u, "manage_calls");
+    if (id === "newsletter") return hasPermission(u, "manage_newsletter");
+    return false;
+  };
+
+  const visibleNavGroups = useMemo(() => {
+    return NAV_GROUPS.map((grp) => ({
+      ...grp,
+      items: grp.items.filter((item) => canAccessSection(item.id, currentUser)),
+    })).filter((grp) => grp.items.length > 0);
+  }, [currentUser]);
+
+  const isReadOnlyUser = currentUser.role === "viewer";
 
   const authHeaders = () => {
     const token = typeof window !== "undefined" ? localStorage.getItem("gdg-admin-token") || "" : "";
@@ -365,7 +412,8 @@ export default function AdminDashboardPage() {
           Accept: "application/json",
           Authorization: "Bearer " + token,
         };
-        const [settingsRes, callsRes, appsRes, sponsorsRes, eventsRes] = await Promise.all([
+        const [meRes, settingsRes, callsRes, appsRes, sponsorsRes, eventsRes] = await Promise.all([
+          fetch(API_URL + "/auth/me", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/settings", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/calls", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/admin/applications", { headers, cache: "no-store" }).catch(() => null),
@@ -374,10 +422,19 @@ export default function AdminDashboardPage() {
         ]);
 
         if (cancelled) return;
-        if (appsRes && appsRes.status === 401) {
+        if ((meRes && (meRes.status === 401 || meRes.status === 403)) || (appsRes && appsRes.status === 401)) {
           localStorage.removeItem("gdg-admin-token");
+          clearStoredAdminUser();
           router.replace("/");
           return;
+        }
+        if (meRes && meRes.ok) {
+          const meJson = await meRes.json().catch(() => null);
+          if (meJson?.data?.user) {
+            const freshUser = normalizeAdminUser(meJson.data.user);
+            setCurrentUser(freshUser);
+            saveStoredAdminUser(freshUser);
+          }
         }
 
         const settingsJson = settingsRes && settingsRes.ok ? await settingsRes.json().catch(() => null) : null;
@@ -464,6 +521,10 @@ export default function AdminDashboardPage() {
   };
 
   const persist = (next: AdminDataBundle, msg?: string) => {
+    if (isReadOnlyUser) {
+      notify("Action bloquée : le rôle Lecteur est en consultation seule.");
+      return;
+    }
     const settingsChanged = next.settings !== data.settings;
     setData(next);
     saveLocalAdminData(next);
@@ -802,6 +863,7 @@ export default function AdminDashboardPage() {
 
   const handleLogout = () => {
     localStorage.removeItem("gdg-admin-token");
+    clearStoredAdminUser();
     router.replace("/");
   };
 
@@ -828,10 +890,10 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        <nav className="flex-1 min-h-0 overflow-hidden px-3 py-2 space-y-2">
-          {NAV_GROUPS.map((grp) => (
+        <nav className="flex-1 min-h-0 overflow-hidden px-3 py-1.5 space-y-1.5">
+          {visibleNavGroups.map((grp) => (
             <div key={grp.title}>
-              <p className="px-3 mb-0.5 text-[10px] font-bold uppercase tracking-[0.15em] text-white/40">
+              <p className="px-3 mb-0.5 text-[9.5px] font-bold uppercase tracking-[0.15em] text-white/40">
                 {grp.title}
               </p>
               <ul className="space-y-0.5">
@@ -844,15 +906,15 @@ export default function AdminDashboardPage() {
                         type="button"
                         onClick={() => setTab(item.id)}
                         className={
-                          "flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors " +
+                          "flex w-full items-center justify-between rounded-xl px-3 py-1 text-xs font-semibold transition-colors " +
                           (active
                             ? "bg-[#4285F4] text-white"
                             : "text-white/70 hover:bg-white/5 hover:text-white")
                         }
                       >
-                        <span className="flex items-center gap-2.5">
-                          <Icon className="h-4 w-4 shrink-0" />
-                          {item.label}
+                        <span className="flex items-center gap-2.5 truncate">
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{item.label}</span>
                         </span>
                         {item.badge && pendingAppsCount > 0 && (
                           <span className="rounded-full bg-[#EA4335] px-1.5 py-0.5 text-[10px] font-bold text-white">
@@ -868,22 +930,24 @@ export default function AdminDashboardPage() {
           ))}
         </nav>
 
-        <div className="shrink-0 border-t border-white/10 p-2.5 space-y-1.5">
-          <div className="flex items-center gap-3 px-1">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#4285F4]/20 text-xs font-bold text-[#8AB4F8] border border-[#4285F4]/30">
-              CA
+        <div className="shrink-0 border-t border-white/10 p-2 space-y-1">
+          <div className="flex items-center gap-2.5 px-1">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4285F4]/20 text-[11px] font-bold text-[#8AB4F8] border border-[#4285F4]/30">
+              {getUserInitials(currentUser.name)}
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-white truncate">Chaminade Adjolou</p>
-              <p className="text-[11px] text-slate-400 truncate">Organisateur · Admin</p>
+              <p className="text-xs font-semibold text-white truncate">{currentUser.name}</p>
+              <p className="text-[10.5px] text-slate-400 truncate">
+                {ADMIN_ROLE_META[currentUser.role].label}
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={handleLogout}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold text-white/70 hover:bg-white/5 hover:text-white"
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-1 text-xs font-semibold text-white/70 hover:bg-white/5 hover:text-white"
           >
-            <LogOut className="h-4 w-4" />
+            <LogOut className="h-3.5 w-3.5" />
             Déconnexion
           </button>
         </div>
@@ -903,7 +967,7 @@ export default function AdminDashboardPage() {
               </button>
             </div>
             <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-4">
-              {NAV_GROUPS.map((grp) => (
+              {visibleNavGroups.map((grp) => (
                 <div key={grp.title}>
                   <p className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-widest text-white/40">
                     {grp.title}
@@ -1020,6 +1084,14 @@ export default function AdminDashboardPage() {
         )}
 
         <main className="flex-1 p-4 sm:p-6 space-y-6 max-w-[1400px] w-full mx-auto">
+          {isReadOnlyUser && (
+            <div className="mb-4 flex items-center gap-2 rounded-xl border border-[#F9AB00]/40 bg-[#FEF7E0] px-4 py-2.5 text-xs font-semibold text-[#B06000]">
+              <Shield className="h-4 w-4 shrink-0" />
+              <span>
+                Mode Lecture seule ({ADMIN_ROLE_META[currentUser.role].label}) : vous pouvez consulter les données mais les modifications sont désactivées.
+              </span>
+            </div>
+          )}
           {/* TAB 1: VUE D'ENSEMBLE (Default SaaS Dashboard matching Chaminade's reference in GDG Google colors!) */}
           {tab === "overview" && (
             <div className="space-y-6">
@@ -2751,6 +2823,15 @@ export default function AdminDashboardPage() {
                 ))}
               </div>
             </div>
+          )}
+
+          {tab === "users" && currentUser.role === "super_admin" && (
+            <AdminUsersManager
+              currentUser={currentUser}
+              authHeaders={authHeaders}
+              onNotify={notify}
+              onUnauthorized={handleLogout}
+            />
           )}
         </main>
       </div>

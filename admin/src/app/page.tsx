@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, Eye, EyeOff, Lock, Mail, ShieldCheck } from "lucide-react";
 import { BirdMascot } from "@/components/BirdMascot";
 import { API_URL } from "@/lib/admin-store";
+import { DEFAULT_SUPER_ADMIN_USER, normalizeAdminUser, saveStoredAdminUser } from "@/lib/rbac";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -34,6 +35,9 @@ export default function AdminLoginPage() {
         }
         localStorage.setItem("gdg-admin-token", json.data.token);
         localStorage.setItem("gdg-admin-mode", "api");
+        if (json.data.user) {
+          saveStoredAdminUser(normalizeAdminUser(json.data.user));
+        }
       } else {
         await new Promise((r) => setTimeout(r, 550));
         if (!email.includes("@") || password.length < 4) {
@@ -41,6 +45,7 @@ export default function AdminLoginPage() {
         }
         localStorage.setItem("gdg-admin-token", "local-demo-session");
         localStorage.setItem("gdg-admin-mode", "local");
+        saveStoredAdminUser({ ...DEFAULT_SUPER_ADMIN_USER, email: email.trim().toLowerCase() });
       }
 
       setBtnState("success");
