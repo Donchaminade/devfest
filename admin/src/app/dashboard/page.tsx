@@ -217,15 +217,33 @@ export default function AdminDashboardPage() {
 
   // On short screens the nav scrolls internally: keep the active item in view.
   useEffect(() => {
-    const id = window.requestAnimationFrame(() => {
-      [desktopNavRef.current, mobileNavRef.current].forEach((nav) => {
-        const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-        if (nav && active && nav.scrollHeight > nav.clientHeight) {
-          active.scrollIntoView({ block: "nearest" });
-        }
+    let rafId = 0;
+    const revealActiveTab = () => {
+      window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        [desktopNavRef.current, mobileNavRef.current].forEach((nav) => {
+          const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+          if (nav && active && nav.clientHeight > 0 && nav.scrollHeight > nav.clientHeight) {
+            active.scrollIntoView({ block: "nearest" });
+          }
+        });
       });
+    };
+
+    revealActiveTab();
+
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(revealActiveTab) : null;
+    [desktopNavRef.current, mobileNavRef.current].forEach((nav) => {
+      if (nav) observer?.observe(nav);
     });
-    return () => window.cancelAnimationFrame(id);
+    window.addEventListener("resize", revealActiveTab);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener("resize", revealActiveTab);
+    };
   }, [tab, mobileMenu]);
   const [data, setData] = useState<AdminDataBundle>(INITIAL_ADMIN_DATA);
   const [toast, setToast] = useState("");
