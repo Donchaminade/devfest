@@ -26,7 +26,7 @@ export interface SponsoringValue {
 
 interface SponsoringManagerProps {
   value: SponsoringValue;
-  onSave: (value: SponsoringValue) => void;
+  onSave: (value: SponsoringValue) => void | Promise<boolean | void>;
 }
 
 const ACCENTS: { id: AdminSponsorAccent; label: string; hex: string }[] = [
@@ -65,7 +65,7 @@ export function SponsoringManager({ value, onSave }: SponsoringManagerProps) {
         .filter(Boolean),
     }));
 
-  const saveAll = (msg: string, overrides?: Partial<SponsoringValue>) => {
+  const saveAll = async (msg: string, overrides?: Partial<SponsoringValue>) => {
     const next: SponsoringValue = {
       sponsorDeckUrl: deckUrl.trim(),
       sponsorDeckEnabled: deckEnabled,
@@ -74,19 +74,21 @@ export function SponsoringManager({ value, onSave }: SponsoringManagerProps) {
     };
     setTiers(next.sponsorTiers);
     setPerksDraft(Object.fromEntries(next.sponsorTiers.map((t) => [t.id, t.perks.join("\n")])));
-    onSave(next);
-    flash(msg);
+    const res = await onSave(next);
+    if (res !== false) flash(msg);
   };
 
-  const toggleDeck = () => {
+  const toggleDeck = async () => {
     const nextEnabled = !deckEnabled;
     setDeckEnabled(nextEnabled);
-    onSave({
+    const res = await onSave({
       sponsorDeckUrl: deckUrl.trim(),
       sponsorDeckEnabled: nextEnabled,
       sponsorTiers: buildTiers(),
     });
-    flash(nextEnabled ? "Boutons du dossier affichés sur /partenariat." : "Boutons du dossier masqués sur /partenariat.");
+    if (res !== false) {
+      flash(nextEnabled ? "Boutons du dossier affichés sur /partenariat." : "Boutons du dossier masqués sur /partenariat.");
+    }
   };
 
   const updateTier = (id: string, patch: Partial<AdminSponsorTier>) =>

@@ -29,7 +29,7 @@ interface CallsManagerProps {
   onUpdateTemplates: (tpl: DecisionTemplates) => void;
   onDecideApplication: (app: AdminCallApplication, decision: "accepted" | "rejected") => void;
   sponsoring: SponsoringValue;
-  onUpdateSponsoring: (value: SponsoringValue) => void;
+  onUpdateSponsoring: (value: SponsoringValue) => void | Promise<boolean | void>;
 }
 
 const CALL_LABELS: Record<AdminCallType, string> = {

@@ -50,6 +50,7 @@ import { DataTableShell } from "@/components/DataTableShell";
 import { SpeakersManager } from "@/components/SpeakersManager";
 import { CallsManager } from "@/components/CallsManager";
 import { NewsletterChat } from "@/components/NewsletterChat";
+import type { SponsoringValue } from "@/components/SponsoringManager";
 
 type SectionTab =
   | "overview"
@@ -295,6 +296,41 @@ export default function AdminDashboardPage() {
     () => data.automations.filter((r) => r.enabled).length,
     [data.automations]
   );
+  const upcomingEvents = useMemo(() => {
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    const maxDays = period === "30j" ? 30 : period === "90j" ? 90 : null;
+    return data.events
+      .filter((ev) => {
+        if (ev.status !== "upcoming") return false;
+        if (maxDays === null) return true;
+        const evDate = new Date(ev.date + "T00:00:00");
+        if (Number.isNaN(evDate.getTime())) return false;
+        const diffDays = (evDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
+        return diffDays >= 0 && diffDays <= maxDays;
+      })
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [data.events, period]);
+  const periodLabel =
+    period === "30j"
+      ? "30 prochains jours"
+      : period === "90j"
+        ? "90 prochains jours"
+        : "Tout l'agenda";
+  const computeEventReadiness = (ev: AdminEvent): number => {
+    const checks = [
+      Boolean(ev.date && ev.startTime && ev.venue.trim()),
+      Boolean(ev.description.trim()),
+      Boolean(ev.image.trim()),
+      Boolean(
+        ev.registrationActive &&
+          (ev.registrationMode === "internal" || ev.registrationUrl.trim())
+      ),
+      data.speakers.some((s) => s.eventId === ev.id),
+      data.volunteers.some((v) => (v.eventIds || []).includes(ev.id)),
+    ];
+    return Math.round((checks.filter(Boolean).length / checks.length) * 100);
+  };
   const todayLabel = new Date()
     .toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
     .toUpperCase();
@@ -542,6 +578,32 @@ export default function AdminDashboardPage() {
       { ...data, newsletterBroadcasts: [...data.newsletterBroadcasts, nextBc] },
       "Newsletter diffusée à " + activeCount + " abonnés (" + (via === "mailerlite" ? "MailerLite" : "Mode local") + ")."
     );
+  };
+
+  const handleUpdateSponsoring = async (value: SponsoringValue): Promise<boolean> => {
+    const next = { ...data, settings: { ...data.settings, ...value } };
+    if (API_URL) {
+      try {
+        const token = localStorage.getItem("gdg-admin-token") || "";
+        const res = await fetch(API_URL + "/settings", {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: "Bearer " + token } : {}),
+          },
+          body: JSON.stringify(value),
+        });
+        if (!res.ok) {
+          persist(next, "Enregistré localement, mais échec de la synchronisation avec l'API.");
+          return false;
+        }
+      } catch {
+        persist(next, "Enregistré localement, mais API injoignable.");
+        return false;
+      }
+    }
+    persist(next, "Dossier de sponsoring et grille tarifaire mis à jour.");
+    return true;
   };
 
   const handleLogout = () => {
@@ -812,9 +874,9 @@ export default function AdminDashboardPage() {
                     </span>
                   </div>
                   <div className="mt-4">
-                    <p className="text-3xl font-bold tracking-tight">{data.events.length}</p>
+                    <p className="text-3xl font-bold tracking-tight">{upcomingEvents.length}</p>
                     <p className="text-[11px] text-slate-400 mt-1">
-                      Agenda 2027 · {data.events.filter((e) => e.featured).length} à la une
+                      {periodLabel} · {upcomingEvents.filter((e) => e.featured).length} à la une
                     </p>
                   </div>
                 </div>
@@ -936,44 +998,52 @@ export default function AdminDashboardPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {data.events.map((ev, idx) => {
-                          const pct = idx === 0 ? 85 : idx === 1 ? 65 : 50;
-                          return (
-                            <tr key={ev.id} className="hover:bg-slate-50/70">
-                              <td className="py-3 pr-3 font-semibold text-slate-900">
-                                {ev.title}
-                              </td>
-                              <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
-                                {ev.date}
-                              </td>
-                              <td className="py-3 px-3">
-                                <span
-                                  className={
-                                    "rounded-full px-2.5 py-0.5 text-[10px] font-bold " +
-                                    (ev.featured
-                                      ? "bg-[#E8F0FE] text-[#4285F4]"
-                                      : "bg-slate-100 text-slate-600")
-                                  }
-                                >
-                                  {ev.featured ? "À la une" : "Programmé"}
-                                </span>
-                              </td>
-                              <td className="py-3 pl-3 min-w-[140px]">
-                                <div className="flex items-center gap-2.5">
-                                  <div className="h-2 flex-1 rounded-full bg-slate-100 overflow-hidden">
-                                    <div
-                                      className="h-full rounded-full bg-[#4285F4]"
-                                      style={{ width: `${pct}%` }}
-                                    />
-                                  </div>
-                                  <span className="text-[11px] font-semibold text-slate-600 w-8 text-right">
-                                    {pct}%
+                        {upcomingEvents.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} className="py-6 text-center text-xs text-slate-400">
+                              Aucun événement à venir sur la période sélectionnée ({periodLabel.toLowerCase()}).
+                            </td>
+                          </tr>
+                        ) : (
+                          upcomingEvents.map((ev) => {
+                            const pct = computeEventReadiness(ev);
+                            return (
+                              <tr key={ev.id} className="hover:bg-slate-50/70">
+                                <td className="py-3 pr-3 font-semibold text-slate-900">
+                                  {ev.title}
+                                </td>
+                                <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
+                                  {ev.date}
+                                </td>
+                                <td className="py-3 px-3">
+                                  <span
+                                    className={
+                                      "rounded-full px-2.5 py-0.5 text-[10px] font-bold " +
+                                      (ev.featured
+                                        ? "bg-[#E8F0FE] text-[#4285F4]"
+                                        : "bg-slate-100 text-slate-600")
+                                    }
+                                  >
+                                    {ev.featured ? "À la une" : "Programmé"}
                                   </span>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
+                                </td>
+                                <td className="py-3 pl-3 min-w-[140px]">
+                                  <div className="flex items-center gap-2.5">
+                                    <div className="h-2 flex-1 rounded-full bg-slate-100 overflow-hidden">
+                                      <div
+                                        className="h-full rounded-full bg-[#4285F4]"
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                    </div>
+                                    <span className="text-[11px] font-semibold text-slate-600 w-8 text-right">
+                                      {pct}%
+                                    </span>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -2274,12 +2344,7 @@ export default function AdminDashboardPage() {
                 sponsorDeckEnabled: data.settings.sponsorDeckEnabled ?? true,
                 sponsorTiers: data.settings.sponsorTiers ?? DEFAULT_SPONSOR_TIERS,
               }}
-              onUpdateSponsoring={(value) =>
-                persist(
-                  { ...data, settings: { ...data.settings, ...value } },
-                  "Dossier de sponsoring et grille tarifaire mis à jour."
-                )
-              }
+              onUpdateSponsoring={handleUpdateSponsoring}
             />
           )}
 

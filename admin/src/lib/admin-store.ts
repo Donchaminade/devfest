@@ -325,8 +325,8 @@ export const DEFAULT_SPONSOR_DECK_URL =
 export function getSponsorDeckLinks(url: string): { viewUrl: string; downloadUrl: string } {
   const clean = (url || "").trim();
   const m =
-    clean.match(/drive\.google\.com\/file\/d\/([\w-]+)/) ||
-    clean.match(/drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([\w-]+)/);
+    clean.match(/drive\.google\.com\/file(?:\/u\/\d+)?\/d\/([\w-]+)/) ||
+    clean.match(/drive\.google\.com(?:\/u\/\d+)?\/(?:open|uc)\?(?:[^#]*&)?id=([\w-]+)/);
   if (m) {
     return {
       viewUrl: "https://drive.google.com/file/d/" + m[1] + "/view",

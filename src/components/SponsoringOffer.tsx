@@ -17,7 +17,7 @@ export const ACCENT_HEX: Record<SponsorAccent, string> = {
 };
 
 export function resolveSponsorTiers(settings: SiteSettings): SponsorTier[] {
-  return Array.isArray(settings.sponsorTiers) && settings.sponsorTiers.length > 0
+  return Array.isArray(settings.sponsorTiers)
     ? settings.sponsorTiers
     : DEFAULT_SPONSOR_TIERS;
 }
@@ -84,7 +84,7 @@ export function SponsorPricingGrid({
 }: {
   tiers: SponsorTier[];
   selectedTier: string;
-  onChoose: (tier: SponsorTier) => void;
+  onChoose?: (tier: SponsorTier) => void;
 }) {
   if (!tiers.length) return null;
   return (
@@ -95,14 +95,16 @@ export function SponsorPricingGrid({
           Grille des Packs &amp; Tarifs Sponsoring
         </h2>
         <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
-          Choisissez le pack qui correspond à vos objectifs : il sera automatiquement sélectionné dans le formulaire de partenariat juste en dessous. Un accompagnement sur mesure reste possible.
+          {onChoose
+            ? "Choisissez le pack qui correspond à vos objectifs : il sera automatiquement sélectionné dans le formulaire de partenariat juste en dessous. Un accompagnement sur mesure reste possible."
+            : "Découvrez nos niveaux de partenariat et leurs avantages. Un accompagnement sur mesure reste possible."}
         </p>
       </div>
 
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
         {tiers.map((tier) => {
           const accent = ACCENT_HEX[tier.accent] || ACCENT_HEX.blue;
-          const selected = selectedTier === tier.name;
+          const selected = Boolean(onChoose) && selectedTier === tier.name;
           return (
             <div
               key={tier.id}
@@ -145,25 +147,27 @@ export function SponsorPricingGrid({
                   </li>
                 ))}
               </ul>
-              <button
-                type="button"
-                onClick={() => onChoose(tier)}
-                aria-pressed={selected}
-                className={
-                  "mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold transition-colors " +
-                  (tier.highlighted || selected
-                    ? "text-white"
-                    : "border hover:border-[#4285F4]")
-                }
-                style={
-                  tier.highlighted || selected
-                    ? { backgroundColor: tier.highlighted ? "#4285F4" : accent }
-                    : { borderColor: "var(--border)", color: "var(--ink)" }
-                }
-              >
-                {selected && <CheckCircle2 className="h-4 w-4" />}
-                {selected ? "Pack sélectionné" : "Choisir ce pack"}
-              </button>
+              {onChoose && (
+                <button
+                  type="button"
+                  onClick={() => onChoose(tier)}
+                  aria-pressed={selected}
+                  className={
+                    "mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold transition-colors " +
+                    (tier.highlighted || selected
+                      ? "text-white"
+                      : "border hover:border-[#4285F4]")
+                  }
+                  style={
+                    tier.highlighted || selected
+                      ? { backgroundColor: tier.highlighted ? "#4285F4" : accent }
+                      : { borderColor: "var(--border)", color: "var(--ink)" }
+                  }
+                >
+                  {selected && <CheckCircle2 className="h-4 w-4" />}
+                  {selected ? "Pack sélectionné" : "Choisir ce pack"}
+                </button>
+              )}
             </div>
           );
         })}

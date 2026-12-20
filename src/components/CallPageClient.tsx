@@ -219,6 +219,7 @@ export function CallPageClient({ callType }: { callType: CallType }) {
   }, []);
 
   const chooseTier = (tier: SponsorTier) => {
+    if (status.status !== "open") return;
     setExtra((prev) => ({ ...prev, tier: tier.name }));
     setPackConfirmed(tier.name);
     if (confirmTimer.current) clearTimeout(confirmTimer.current);
@@ -275,8 +276,8 @@ export function CallPageClient({ callType }: { callType: CallType }) {
               <SponsorDeckBanner settings={settings} />
               <SponsorPricingGrid
                 tiers={sponsorTiers}
-                selectedTier={extra.tier || ""}
-                onChoose={chooseTier}
+                selectedTier={status.status === "open" ? extra.tier || "" : ""}
+                onChoose={status.status === "open" ? chooseTier : undefined}
               />
             </div>
           )}

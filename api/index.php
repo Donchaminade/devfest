@@ -152,10 +152,10 @@ function sanitizeSponsorTiers($value): array {
 }
 
 function sponsoringFromRow($row): array {
-    $tiers = is_array($row) && !empty($row['sponsor_tiers_json']) ? sanitizeSponsorTiers($row['sponsor_tiers_json']) : [];
-    if (!$tiers) $tiers = defaultSponsorTiers();
-    $url = is_array($row) ? trim((string)($row['sponsor_deck_url'] ?? '')) : '';
-    if ($url === '') $url = 'https://drive.google.com/file/d/1GDGLomeDossierSponsoring2027/view';
+    $hasTiers = is_array($row) && array_key_exists('sponsor_tiers_json', $row) && $row['sponsor_tiers_json'] !== null && $row['sponsor_tiers_json'] !== '';
+    $tiers = $hasTiers ? sanitizeSponsorTiers($row['sponsor_tiers_json']) : defaultSponsorTiers();
+    $hasUrl = is_array($row) && array_key_exists('sponsor_deck_url', $row) && $row['sponsor_deck_url'] !== null;
+    $url = $hasUrl ? trim((string)$row['sponsor_deck_url']) : 'https://drive.google.com/file/d/1GDGLomeDossierSponsoring2027/view';
     return [
         'sponsorDeckUrl' => $url,
         'sponsorDeckEnabled' => is_array($row) && array_key_exists('sponsor_deck_enabled', $row) && $row['sponsor_deck_enabled'] !== null ? (bool)$row['sponsor_deck_enabled'] : true,
@@ -268,21 +268,37 @@ try {
         if ($method === 'PUT') {
             requireAdmin();
             $b = readJsonBody();
-            $stmt = $pdo->prepare(
-                'INSERT INTO site_settings (id, registration_url, registration_label, registration_active, registration_closed_label)
-                 VALUES (1, ?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE
-                   registration_url = VALUES(registration_url),
-                   registration_label = VALUES(registration_label),
-                   registration_active = VALUES(registration_active),
-                   registration_closed_label = VALUES(registration_closed_label)'
+            $ensureRow = $pdo->prepare(
+                'INSERT IGNORE INTO site_settings (id, registration_url, registration_label, registration_active, registration_closed_label)
+                 VALUES (1, ?, ?, ?, ?)'
             );
-            $stmt->execute([
-                trim((string)($b['registrationUrl'] ?? '')),
-                trim((string)($b['registrationLabel'] ?? "S'inscrire maintenant")),
-                !empty($b['registrationActive']) ? 1 : 0,
-                trim((string)($b['registrationClosedLabel'] ?? 'Inscriptions bientôt ouvertes')),
+            $ensureRow->execute([
+                'https://gdg.community.dev/gdg-lome/',
+                "S'inscrire maintenant",
+                1,
+                'Inscriptions bientôt ouvertes',
             ]);
+            if (
+                array_key_exists('registrationUrl', $b) ||
+                array_key_exists('registrationLabel', $b) ||
+                array_key_exists('registrationActive', $b) ||
+                array_key_exists('registrationClosedLabel', $b)
+            ) {
+                $stmt = $pdo->prepare(
+                    'UPDATE site_settings
+                     SET registration_url = COALESCE(?, registration_url),
+                         registration_label = COALESCE(?, registration_label),
+                         registration_active = COALESCE(?, registration_active),
+                         registration_closed_label = COALESCE(?, registration_closed_label)
+                     WHERE id = 1'
+                );
+                $stmt->execute([
+                    array_key_exists('registrationUrl', $b) ? trim((string)$b['registrationUrl']) : null,
+                    array_key_exists('registrationLabel', $b) ? trim((string)$b['registrationLabel']) : null,
+                    array_key_exists('registrationActive', $b) ? (!empty($b['registrationActive']) ? 1 : 0) : null,
+                    array_key_exists('registrationClosedLabel', $b) ? trim((string)$b['registrationClosedLabel']) : null,
+                ]);
+            }
             if (array_key_exists('volunteerRoles', $b) || array_key_exists('volunteerCellules', $b)) {
                 ensureVolunteerTaxonomyColumns($pdo);
                 $tax = $pdo->prepare('UPDATE site_settings SET volunteer_roles_json = COALESCE(?, volunteer_roles_json), volunteer_cellules_json = COALESCE(?, volunteer_cellules_json) WHERE id = 1');
