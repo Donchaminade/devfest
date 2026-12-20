@@ -142,60 +142,64 @@ export default function HomePage() {
 
   return (
     <div className="animate-fade-up">
-      {/* 1. HERO — Uniform Africa Power Platform architecture (BrandBars SVG + 84px grid + TunnelLines + Unbounded H1) */}
-      <section className="relative overflow-hidden border-b border-[var(--border)]">
-        <div className="pointer-events-none absolute inset-0 bg-hero-grid opacity-80" aria-hidden="true" />
-        <TunnelLines />
+      {/* 1. HERO — identique au Hero Africa Power Platform, couleurs GDG */}
+      <section
+        id="hero"
+        className="relative flex min-h-[calc(100svh-4.5rem)] items-center overflow-hidden bg-[var(--bg)] pb-24 pt-8 md:pt-12 lg:min-h-[calc(100svh-5rem)]"
+      >
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          <span className="apf-orb apf-orb-red" style={{ top: "-10%", left: "-8%" }} />
+          <span className="apf-orb apf-orb-blue" style={{ bottom: "-15%", right: "-6%" }} />
+          <span className="apf-orb apf-orb-yellow" style={{ top: "35%", left: "55%" }} />
+        </div>
+        <div className="pointer-events-none absolute inset-0 bg-hero-grid opacity-70" aria-hidden="true" />
+
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-12 top-1/2 hidden -translate-y-1/2 lg:block"
+          className="pointer-events-none absolute -right-24 top-1/2 hidden lg:block"
         >
-          <BrandBars className="h-[68vh] max-h-[620px] w-auto opacity-90" animated />
+          <BrandBars three className="h-[78vh] max-h-[760px] w-auto opacity-90" animated />
         </div>
 
-        <div className="cadre relative z-10 pt-10 pb-14 md:pt-16 md:pb-20">
-          <div className="inline-flex items-center gap-2.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--ink)] shadow-xs">
-            <img
-              src="/images/logos/gdg-mark.png"
-              alt="GDG Lomé"
-              loading="eager"
-              className="h-4 w-auto"
-            />
-            <span>ÉDITION 2027 · LOMÉ, TOGO</span>
+        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-start px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--ink)]/[0.04] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.28em] text-[var(--ink)]">
+            <span className="flex items-end gap-[3px]" aria-hidden="true">
+              <i className="block h-2.5 w-[3px] -skew-x-[18deg] rounded-[1px] bg-[#F9AB00]" />
+              <i className="block h-3 w-[3px] -skew-x-[18deg] rounded-[1px] bg-[#4285F4]" />
+              <i className="block h-2 w-[3px] -skew-x-[18deg] rounded-[1px] bg-[#EA4335]" />
+            </span>
+            ÉDITION 2027 · LOMÉ, TOGO
           </div>
 
-          <h1 className="hero-title mt-6 max-w-4xl">
+          <h1 className="hero-title mt-7 max-w-5xl">
             DevFest &amp; GDG
             <br />
             Lomé <span className="text-[#4285F4]">2027</span>
           </h1>
 
-          <p className="mt-5 max-w-2xl text-lg md:text-xl font-bold text-[var(--title)] leading-snug">
+          <p className="mt-6 max-w-2xl font-apf text-lg font-semibold leading-snug text-[var(--title)] md:text-2xl">
             Destination Lomé — Ensemble, construisons l&apos;avenir technologique du Togo.
           </p>
 
-          <p className="mt-3 max-w-xl text-sm md:text-base text-[var(--muted)] leading-relaxed">
+          <p className="mt-4 max-w-2xl text-base leading-relaxed text-[var(--muted)] md:text-lg">
             Rejoignez la communauté Google Developer Group Lomé tout au long de l&apos;année :
             Build with AI, Cloud Study Jams, meetups Flutter &amp; Firebase et la grande conférence
             annuelle DevFest Lomé.
           </p>
 
-          {/* Admin-controlled Home Hero CTA buttons (individually toggleable ON/OFF + editable URL) */}
-          <div className="mt-8 flex flex-wrap items-center gap-3.5">
+          <div className="mt-9 flex flex-wrap items-center gap-3">
             {heroPrimary && heroPrimary.enabled && settings.registrationActive && (
               <CtaLink
                 cta={heroPrimary}
-                className="pill-cta bg-[#4285F4] text-white hover:bg-[#2b6ee0]"
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#4285F4] px-7 py-3.5 text-sm font-bold tracking-wide text-white transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#2b6ee0]"
               >
-                <span>{heroPrimary.label}</span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#4285F4]">
-                  <ArrowUpRight className="h-4 w-4" />
-                </span>
+                {heroPrimary.label}
+                <ArrowRight className="h-3.5 w-3.5" />
               </CtaLink>
             )}
 
             {heroPrimary && (!heroPrimary.enabled || !settings.registrationActive) && (
-              <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-5 py-3 text-sm font-semibold text-[var(--muted)]">
+              <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-6 py-3.5 text-sm font-semibold text-[var(--muted)]">
                 {settings.registrationClosedLabel}
               </span>
             )}
@@ -203,60 +207,69 @@ export default function HomePage() {
             {heroSecondary && heroSecondary.enabled && (
               <CtaLink
                 cta={heroSecondary}
-                className="pill-cta border border-[var(--border)] bg-[var(--surface)] text-[var(--title)] hover:border-[#4285F4]"
+                className="inline-flex items-center justify-center gap-2 rounded-full border border-[var(--ink)]/15 bg-[var(--surface)]/70 px-7 py-3.5 text-sm font-bold tracking-wide text-[var(--title)] transition-all duration-300 hover:bg-[var(--ink)] hover:text-[var(--surface)]"
               >
-                <span>{heroSecondary.label}</span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1D1D1B] text-white">
-                  <ArrowRight className="h-4 w-4" />
-                </span>
+                {heroSecondary.label}
               </CtaLink>
             )}
 
             {heroTertiary && heroTertiary.enabled && (
               <CtaLink
                 cta={heroTertiary}
-                className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-bold text-[#4285F4] hover:underline"
+                className="inline-flex items-center gap-2 self-center px-2 text-sm font-bold text-[#4285F4] transition-[gap] hover:gap-3"
               >
                 {heroTertiary.label}
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-3.5 w-3.5" />
               </CtaLink>
             )}
           </div>
 
-          {/* 4-column Countdown */}
-          <div className="mt-10 max-w-xl">
-            <p className="etiquette text-[var(--muted)] mb-3">
-              CAP SUR DEVFEST LOMÉ 2027 · COMPTE À REBOURS
+          <div className="mt-12 w-full max-w-2xl">
+            <p className="mb-3 text-xs font-bold uppercase tracking-[0.28em] text-[var(--muted)]">
+              Le compte à rebours est lancé
             </p>
-            <div className="grid grid-cols-4 gap-2.5 sm:gap-3.5">
+            <div className="grid grid-cols-4 gap-2 sm:gap-3" role="timer" aria-label="Compte à rebours DevFest Lomé 2027">
               {[
-                { val: countdown.days, label: "Jours", color: "#4285F4" },
-                { val: countdown.hours, label: "Heures", color: "#EA4335" },
-                { val: countdown.mins, label: "Min", color: "#F9AB00" },
-                { val: countdown.secs, label: "Sec", color: "#34A853" },
-              ].map((item) => (
+                { val: countdown.days, label: "Jours" },
+                { val: countdown.hours, label: "Heures" },
+                { val: countdown.mins, label: "Minutes" },
+                { val: countdown.secs, label: "Secondes" },
+              ].map((item, i, arr) => (
                 <div
                   key={item.label}
-                  className="card-surface rounded-2xl px-3 py-3.5 text-center"
+                  className="relative flex flex-col items-center rounded-2xl border border-[var(--border)] bg-white/75 px-2 py-4 sm:py-5"
                 >
-                  <p className="font-apf text-2xl sm:text-3xl font-extrabold text-[var(--title)]">
+                  <span className="font-apf text-3xl font-bold tabular-nums text-[var(--title)] sm:text-5xl">
                     {String(item.val).padStart(2, "0")}
-                  </p>
-                  <p
-                    className="etiquette mt-1 text-[10px] font-bold"
-                    style={{ color: item.color }}
-                  >
+                  </span>
+                  <span className="mt-1 text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--muted)] sm:text-[10px]">
                     {item.label}
-                  </p>
+                  </span>
+                  {i < arr.length - 1 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -right-2 top-1/2 hidden -translate-y-1/2 font-apf text-xl text-[#4285F4] sm:-right-2.5 sm:block"
+                    >
+                      :
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
           </div>
         </div>
+
+        <a
+          href="#ambitions"
+          aria-label="Faire défiler vers la suite"
+          className="apf-scroll-hint"
+        >
+          <span />
+        </a>
       </section>
 
       {/* 2. APF 2-CARD SPLIT: Ambitions 2027 + Retour DevFest 2026 */}
-      <section className="cadre py-12 md:py-16">
+      <section id="ambitions" className="cadre py-12 md:py-16">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div className="card-surface rounded-[28px] p-7 md:p-9 flex flex-col justify-between">
             <div>

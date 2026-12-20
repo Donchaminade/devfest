@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS site_settings (
   registration_label VARCHAR(120) NOT NULL DEFAULT 'S''inscrire maintenant',
   registration_active TINYINT(1) NOT NULL DEFAULT 1,
   registration_closed_label VARCHAR(120) NOT NULL DEFAULT 'Inscriptions bientôt ouvertes',
+  volunteer_roles_json JSON NULL,
+  volunteer_cellules_json JSON NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -105,6 +107,8 @@ CREATE TABLE IF NOT EXISTS volunteers (
   is_example TINYINT(1) NOT NULL DEFAULT 0,
   photo VARCHAR(500) NOT NULL DEFAULT '',
   cellule VARCHAR(80) NOT NULL DEFAULT 'Organisation',
+  roles_json JSON NULL,
+  cellules_json JSON NULL,
   editions_json JSON NULL,
   bio TEXT NOT NULL,
   contribution TEXT NOT NULL,
@@ -164,3 +168,9 @@ CREATE TABLE IF NOT EXISTS gallery_photos (
   sort_order INT NOT NULL DEFAULT 0,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
+
+-- Migration douce pour les bases deja creees.
+-- ALTER TABLE volunteers ADD COLUMN roles_json JSON NULL;
+-- ALTER TABLE volunteers ADD COLUMN cellules_json JSON NULL;
+-- ALTER TABLE site_settings ADD COLUMN volunteer_roles_json JSON NULL;
+-- ALTER TABLE site_settings ADD COLUMN volunteer_cellules_json JSON NULL;

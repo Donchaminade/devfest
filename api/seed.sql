@@ -43,3 +43,14 @@ VALUES
 (6, 'Rappel événement J-1', 'event_j_minus', 1, 1, 'email', 'info@gdglome.org', '[J-1] Demain : {{event_title}}', 'Rappel J-1 : {{event_title}} démarre demain à {{start_time}} ({{venue}}).', NULL, 1),
 (7, 'Rappel Jour J', 'event_j_minus', 1, 0, 'email', 'info@gdglome.org', '[JOUR J] C''est aujourd''hui : {{event_title}}', 'Jour J ! {{event_title}} a lieu aujourd''hui à {{venue}} dès {{start_time}}.', NULL, 1)
 ON DUPLICATE KEY UPDATE name = VALUES(name);
+
+UPDATE site_settings SET
+  volunteer_roles_json = '["Organisateur","Co-Organisateur","Lead Cellule","Bénévole","Speaker / Mentor","Média & Photo"]',
+  volunteer_cellules_json = '["Organisation","Technique & Dev","Communication & Design","Logistique","Partenariats & Sponsors","Accueil & Check-in","Contenu & Speakers"]'
+WHERE id = 1;
+
+UPDATE volunteers SET roles_json = '["Organisateur","Speaker / Mentor"]', cellules_json = '["Organisation","Contenu & Speakers"]' WHERE id = 'vol-seti-afanou';
+UPDATE volunteers SET roles_json = '["Co-Organisateur","Lead Cellule"]', cellules_json = '["Technique & Dev","Organisation"]' WHERE id = 'vol-chaminade-adjolou';
+UPDATE volunteers SET roles_json = '["Co-Organisateur"]', cellules_json = '["Organisation"]' WHERE id = 'vol-bienvenu-agbavon';
+UPDATE volunteers SET roles_json = '["Co-Organisateur","Média & Photo"]', cellules_json = '["Communication & Design"]' WHERE id = 'vol-julien-kolou';
+UPDATE volunteers SET roles_json = '["Co-Organisateur"]', cellules_json = '["Partenariats & Sponsors"]' WHERE id = 'vol-irene-amedji';

@@ -627,6 +627,8 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
     badge: "Responsable",
     photo: "/images/leads/seti-afanou.webp",
     cellule: "Organisation",
+    roles: ["Organisateur", "Speaker / Mentor"],
+    cellules: ["Organisation", "Contenu & Speakers"],
     editions: ["DevFest 2026", "DevFest 2023", "Build with AI"],
     bio: "Software engineering consultant spécialisé IA & Data, fondateur de Digital Inspiration. Plus de 12 ans d'expérience en Java, Android/Kotlin, Cloud et IA. Organisateur historique de GDG Lomé.",
     contribution:
@@ -650,6 +652,8 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
     badge: "Co-Lead",
     photo: "/images/leads/chaminade-adjolou.webp",
     cellule: "Technique & Web",
+    roles: ["Co-Organisateur", "Lead Cellule"],
+    cellules: ["Technique & Dev", "Organisation"],
     editions: ["DevFest 2026", "Build with AI", "Cloud Study Jam"],
     bio: "Ingénieur Logiciel, Community Lead & Builder, Build Ambassador Togo et Co-Lead GDG Lomé. Passionné par les plateformes web modernes, le mobile et l'impact communautaire.",
     contribution:
@@ -673,6 +677,8 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
     badge: "Co-Lead",
     photo: "/images/leads/bienvenu-agbavon.webp",
     cellule: "Organisation",
+    roles: ["Co-Organisateur"],
+    cellules: ["Organisation"],
     editions: ["DevFest 2026", "DevFest 2023"],
     bio: "Développeur Mobile Senior spécialisé Android, Kotlin et Flutter. Acteur engagé du partage technique au sein de la communauté GDG Lomé.",
     contribution:
@@ -694,6 +700,8 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
     badge: "Co-Lead",
     photo: "/images/leads/julien-kolou.webp",
     cellule: "Communication & Design",
+    roles: ["Co-Organisateur", "Média & Photo"],
+    cellules: ["Communication & Design"],
     editions: ["DevFest 2026", "DevFest 2023", "Cloud Study Jam"],
     bio: "Software Engineer, DevOps Consultant et Tech Content Creator. Contribue à rendre les sujets Cloud, DevOps et carrières tech accessibles au plus grand nombre au Togo.",
     contribution:
@@ -715,6 +723,8 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
     badge: "Co-Lead",
     photo: "/images/leads/irene-amedji.webp",
     cellule: "Partenariats",
+    roles: ["Co-Organisateur"],
+    cellules: ["Partenariats & Sponsors"],
     editions: ["DevFest 2026", "DevFest 2023"],
     bio: "Software Engineer, IT Community & Project Manager, MBA en Systèmes d'Information et Management. Passionnée par la gouvernance de projets tech et l'inclusion.",
     contribution:
@@ -737,6 +747,8 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
     isExample: true,
     photo: "/images/gallery/devfest-2026-04.webp",
     cellule: "Logistique",
+    roles: ["Bénévole", "Lead Cellule"],
+    cellules: ["Logistique"],
     editions: ["DevFest 2026"],
     bio: "Fiche modèle illustrant le rôle d'un bénévole de la cellule Logistique. Remplacez ce profil depuis l'espace d'administration par les vrais membres de l'équipe logistique.",
     contribution:
@@ -756,6 +768,8 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
     isExample: true,
     photo: "/images/gallery/devfest-2026-03.webp",
     cellule: "Accueil & Protocole",
+    roles: ["Bénévole"],
+    cellules: ["Accueil & Check-in"],
     editions: ["DevFest 2026", "DevFest 2023"],
     bio: "Fiche modèle illustrant le rôle d'un bénévole Accueil & Protocole. Éditable ou supprimable directement depuis l'interface d'administration.",
     contribution:
@@ -775,6 +789,8 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
     isExample: true,
     photo: "/images/gallery/devfest-2026-06.webp",
     cellule: "Photo & Vidéo",
+    roles: ["Bénévole", "Média & Photo"],
+    cellules: ["Communication & Design"],
     editions: ["DevFest 2026"],
     bio: "Fiche modèle illustrant le rôle d'un bénévole Photo & Vidéo. Remplacez-le par les photographes et vidéastes qui immortalisent chaque édition.",
     contribution:
