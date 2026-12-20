@@ -3388,6 +3388,19 @@ try {
         jsonSuccess($result);
     }
 
+    if ($path === '/admin/ai/regenerate-all-emails' && $method === 'POST') {
+        $admin = requireAdminUser($pdo);
+        $role = normalizeAdminRole((string)($admin['role'] ?? 'viewer'));
+        $perms = is_array($admin['permissions'] ?? null) ? $admin['permissions'] : [];
+        if ($role !== 'super_admin' && empty($perms['manage_settings']) && empty($perms['manage_automations'])) {
+            jsonError('Permission insuffisante pour régénérer les automatisations.', 403);
+        }
+        $body = readJsonBody();
+        $tone = trim((string)($body['tone'] ?? 'variante'));
+        $result = xaiRegenerateAllAutomations($pdo, $tone);
+        jsonSuccess($result);
+    }
+
     if ($path === '/admin/ai/summarize-orders' && $method === 'POST') {
         requireAdminUser($pdo);
         $result = xaiSummarizeOrders($pdo);
