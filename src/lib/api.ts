@@ -16,6 +16,7 @@ import type {
   EventItem,
   EventRegistrationPayload,
   GoodieItem,
+  LostFoundItem,
   SiteSettings,
   SpeakerItem,
   SponsorCategoryTier,
@@ -501,5 +502,49 @@ export async function subscribeToNewsletter(payload: {
       ok: false,
       message: "Connexion interrompue. Vérifiez votre réseau et réessayez.",
     };
+  }
+}
+
+export function resolvePublicMediaUrl(url: string): string {
+  const trimmed = String(url || "").trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("data:")) return trimmed;
+  if (trimmed.startsWith("/uploads/") && API_BASE) {
+    return `${API_BASE}${trimmed}`;
+  }
+  return trimmed;
+}
+
+export async function fetchLostFoundItems(): Promise<LostFoundItem[]> {
+  if (!API_BASE) return [];
+  try {
+    const res = await fetch(`${API_BASE}/lost-found`, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    const rows = Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
+    return rows.map((raw: LooseRecord, idx: number): LostFoundItem => {
+      const imgs = asStringList(raw.images ?? raw.images_json).map(resolvePublicMediaUrl).filter(Boolean);
+      return {
+        id: Number(raw.id ?? idx + 1),
+        type: asString(raw.type) === "found" ? "found" : "lost",
+        eventSlug: raw.eventSlug ?? raw.event_slug ? asString(raw.eventSlug ?? raw.event_slug) : null,
+        eventTitle: asString(raw.eventTitle ?? raw.event_title, "Événement GDG Lomé"),
+        personName: raw.personName ?? raw.person_name ? asString(raw.personName ?? raw.person_name) : null,
+        itemTitle: asString(raw.itemTitle ?? raw.item_title, "Objet"),
+        description: raw.description ? asString(raw.description) : null,
+        locationHint: raw.locationHint ?? raw.location_hint ? asString(raw.locationHint ?? raw.location_hint) : null,
+        images: imgs,
+        status: asString(raw.status) === "resolved" ? "resolved" : "open",
+        contactNote: raw.contactNote ?? raw.contact_note ? asString(raw.contactNote ?? raw.contact_note) : null,
+        notifiedCount: Number(raw.notifiedCount ?? raw.notified_count ?? 0),
+        createdAt: asString(raw.createdAt ?? raw.created_at),
+        updatedAt: asString(raw.updatedAt ?? raw.updated_at),
+      };
+    });
+  } catch {
+    return [];
   }
 }

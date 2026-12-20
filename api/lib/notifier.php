@@ -2,11 +2,11 @@
 declare(strict_types=1);
 
 function safeStrlen(string $s): int {
-    return function_exists('mb_strlen') ? safeStrlen($s, 'UTF-8') : strlen($s);
+    return function_exists('mb_strlen') ? mb_strlen($s, 'UTF-8') : strlen($s);
 }
 
 function safeSubstr(string $s, int $start, int $len): string {
-    return function_exists('mb_substr') ? safeSubstr($s, $start, $len, 'UTF-8') : substr($s, $start, $len);
+    return function_exists('mb_substr') ? mb_substr($s, $start, $len, 'UTF-8') : substr($s, $start, $len);
 }
 
 function publicSiteBaseUrl(): string {
@@ -87,19 +87,28 @@ function buildGdgEmailHtml(array $opts): string {
         }
     }
 
-    $ctaBlock = '';
+    $extraHtml = (string)($opts['extraHtml'] ?? '');
+
+    $ctaButtons = [];
     $ctaLabel = trim((string)($opts['ctaLabel'] ?? ''));
     $ctaUrl = trim((string)($opts['ctaUrl'] ?? ''));
     if ($ctaLabel !== '' && $ctaUrl !== '') {
         $safeCtaLabel = htmlspecialchars($ctaLabel, ENT_QUOTES, 'UTF-8');
         $safeCtaUrl = htmlspecialchars($ctaUrl, ENT_QUOTES, 'UTF-8');
-        $ctaBg = htmlspecialchars((string)($opts['ctaColor'] ?? '#4285F4'), ENT_QUOTES, 'UTF-8');
-        $ctaBlock = "<div style='margin:24px 0 8px 0;'>"
-            . "<a href='{$safeCtaUrl}' target='_blank' rel='noopener noreferrer' "
-            . "style='display:inline-block;background:{$ctaBg};color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:700;padding:12px 22px;border-radius:10px;'>"
-            . "{$safeCtaLabel}"
-            . "</a>"
-            . "</div>";
+        $ctaColor = htmlspecialchars((string)($opts['ctaColor'] ?? '#4285F4'), ENT_QUOTES, 'UTF-8');
+        $ctaButtons[] = "<a href='{$safeCtaUrl}' style='display:inline-block;background:{$ctaColor};color:#FFFFFF;font-size:14px;font-weight:700;text-decoration:none;padding:12px 20px;border-radius:10px;margin:0 8px 8px 0;'>{$safeCtaLabel}</a>";
+    }
+    $secCtaLabel = trim((string)($opts['secondaryCtaLabel'] ?? ''));
+    $secCtaUrl = trim((string)($opts['secondaryCtaUrl'] ?? ''));
+    if ($secCtaLabel !== '' && $secCtaUrl !== '') {
+        $safeSecLabel = htmlspecialchars($secCtaLabel, ENT_QUOTES, 'UTF-8');
+        $safeSecUrl = htmlspecialchars($secCtaUrl, ENT_QUOTES, 'UTF-8');
+        $secColor = htmlspecialchars((string)($opts['secondaryCtaColor'] ?? '#34A853'), ENT_QUOTES, 'UTF-8');
+        $ctaButtons[] = "<a href='{$safeSecUrl}' style='display:inline-block;background:{$secColor};color:#FFFFFF;font-size:14px;font-weight:700;text-decoration:none;padding:12px 20px;border-radius:10px;margin:0 8px 8px 0;'>{$safeSecLabel}</a>";
+    }
+    $ctaBlock = '';
+    if (!empty($ctaButtons)) {
+        $ctaBlock = "<div style='margin:24px 0 8px 0;'>" . implode('', $ctaButtons) . "</div>";
     }
 
     $unsubscribeBlock = '';
@@ -127,6 +136,7 @@ function buildGdgEmailHtml(array $opts): string {
         . $posterBlock
         . $metaBlock
         . "<div style='font-size:15px;line-height:1.65;color:#1F2937;'>{$bodyHtml}</div>"
+        . $extraHtml
         . $ctaBlock
         . "</div>"
         . "<div style='padding:16px 24px;background:#F9FAFB;border-top:1px solid #E5E7EB;font-size:12px;line-height:1.5;color:#6B7280;'>"
@@ -181,6 +191,10 @@ function sendNotificationEmail(string $to, string $subject, string $body, ?strin
         'ctaLabel' => $extra['ctaLabel'] ?? '',
         'ctaUrl' => $extra['ctaUrl'] ?? '',
         'ctaColor' => $extra['ctaColor'] ?? '#4285F4',
+        'secondaryCtaLabel' => $extra['secondaryCtaLabel'] ?? '',
+        'secondaryCtaUrl' => $extra['secondaryCtaUrl'] ?? '',
+        'secondaryCtaColor' => $extra['secondaryCtaColor'] ?? '#34A853',
+        'extraHtml' => $extra['extraHtml'] ?? '',
         'unsubscribeUrl' => $extra['unsubscribeUrl'] ?? '',
     ];
     $html = buildGdgEmailHtml($opts);
@@ -478,4 +492,163 @@ function renderTemplate(string $tpl, array $vars): string {
         $tpl = str_replace('{{' . $k . '}}', (string)$v, $tpl);
     }
     return $tpl;
+}
+
+/**
+ * Automatisation : Alerte Objets perdus & trouvés envoyée à tous les abonnés newsletter actifs.
+ */
+function sendLostFoundAlertToSubscribers(PDO $pdo, array $item): array {
+    try {
+        $stmt = $pdo->query("SELECT * FROM newsletter_subscribers WHERE active = 1");
+        $subscribers = $stmt->fetchAll();
+    } catch (Throwable $e) {
+        return ['total' => 0, 'sent' => 0, 'failed' => 0];
+    }
+
+    $type = ((string)($item['type'] ?? 'lost')) === 'found' ? 'found' : 'lost';
+    $eventTitle = trim((string)($item['eventTitle'] ?? $item['event_title'] ?? 'Événement GDG Lomé'));
+    $eventSlug = trim((string)($item['eventSlug'] ?? $item['event_slug'] ?? ''));
+    $personName = trim((string)($item['personName'] ?? $item['person_name'] ?? ''));
+    $itemTitle = trim((string)($item['itemTitle'] ?? $item['item_title'] ?? 'Objet'));
+    $description = trim((string)($item['description'] ?? ''));
+    $locationHint = trim((string)($item['locationHint'] ?? $item['location_hint'] ?? ''));
+    $contactNote = trim((string)($item['contactNote'] ?? $item['contact_note'] ?? ''));
+    $itemId = isset($item['id']) ? (int)$item['id'] : 0;
+
+    $rawImages = $item['images'] ?? [];
+    if (is_string($rawImages)) {
+        $decoded = json_decode($rawImages, true);
+        $rawImages = is_array($decoded) ? $decoded : [];
+    }
+    $resolvedImages = [];
+    if (is_array($rawImages)) {
+        foreach ($rawImages as $img) {
+            $u = resolvePublicAssetUrl(is_string($img) ? $img : null);
+            if ($u !== null) {
+                $resolvedImages[] = $u;
+            }
+        }
+    }
+
+    if ($type === 'lost') {
+        $who = $personName !== '' ? $personName : 'un participant';
+        $subject = "[Objet perdu] {$itemTitle} — {$eventTitle} · GDG Lomé";
+        $badge = 'Objet perdu · Alerte Communauté';
+        $badgeColor = '#EA4335';
+        $headline = "Objet perdu lors de {$eventTitle}";
+        $body = "Bonjour,
+
+"
+            . "Lors de l'événement {$eventTitle}, {$who} a perdu {$itemTitle}. "
+            . "Prière de nous envoyer un message si vous l'avez aperçu chez quelqu'un ou si vous-même l'avez pris par erreur."
+            . ($description !== '' ? "
+
+Détails : {$description}" : '');
+        $waText = "Bonjour GDG Lomé, j'ai une information concernant l'objet perdu « {$itemTitle} » ({$eventTitle}).";
+    } else {
+        $subject = "[Objet trouvé / égaré] {$itemTitle} — {$eventTitle} · GDG Lomé";
+        $badge = 'Objet trouvé / égaré · GDG Lomé';
+        $badgeColor = '#34A853';
+        $headline = "Objet égaré retrouvé lors de {$eventTitle}";
+        $body = "Bonjour,
+
+"
+            . "Lors de l'événement {$eventTitle}, un objet égaré a été retrouvé : {$itemTitle}. "
+            . "Si cet objet vous appartient ou si vous reconnaissez son propriétaire, prière de nous contacter rapidement."
+            . ($description !== '' ? "
+
+Détails : {$description}" : '');
+        $waText = "Bonjour GDG Lomé, je vous contacte au sujet de l'objet retrouvé « {$itemTitle} » ({$eventTitle}).";
+    }
+
+    $posterUrl = $resolvedImages[0] ?? null;
+    $extraImagesHtml = '';
+    if (count($resolvedImages) > 1) {
+        $extraImagesHtml = "<div style='margin:18px 0 6px 0;'>"
+            . "<p style='margin:0 0 10px 0;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#4B5563;'>Autres photos de l'objet</p>"
+            . "<table role='presentation' cellpadding='0' cellspacing='0' style='width:100%;border-collapse:separate;border-spacing:8px 8px;'><tr>";
+        $additional = array_slice($resolvedImages, 1);
+        foreach ($additional as $idx => $imgUrl) {
+            $safeImg = htmlspecialchars($imgUrl, ENT_QUOTES, 'UTF-8');
+            $safeAlt = htmlspecialchars($itemTitle . ' — photo ' . ($idx + 2), ENT_QUOTES, 'UTF-8');
+            $extraImagesHtml .= "<td style='width:50%;vertical-align:top;padding:0;'>"
+                . "<img src='{$safeImg}' alt='{$safeAlt}' style='width:100%;max-height:200px;object-fit:cover;border-radius:10px;border:1px solid #E5E7EB;display:block;' />"
+                . "</td>";
+            if (($idx + 1) % 2 === 0 && ($idx + 1) < count($additional)) {
+                $extraImagesHtml .= "</tr><tr>";
+            }
+        }
+        $extraImagesHtml .= "</tr></table></div>";
+    }
+
+    $meta = ['Événement' => $eventTitle, 'Objet' => $itemTitle];
+    if ($personName !== '') {
+        $meta[$type === 'lost' ? 'Signalé par' : 'Contact / Déclarant'] = $personName;
+    }
+    if ($locationHint !== '') {
+        $meta['Lieu / Précision'] = $locationHint;
+    }
+    if ($contactNote !== '') {
+        $meta['Note de contact'] = $contactNote;
+    }
+
+    $pageUrl = publicSiteBaseUrl() . '/objets-perdus';
+    $whatsappUrl = 'https://wa.me/22899181625?text=' . rawurlencode($waText);
+
+    $sent = 0;
+    $failed = 0;
+    foreach ($subscribers as $sub) {
+        $email = trim((string)($sub['email'] ?? ''));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            continue;
+        }
+        $token = ensureSubscriberUnsubscribeToken($pdo, $sub);
+        $unsubUrl = buildUnsubscribeUrl($token);
+        $ok = sendNotificationEmail($email, $subject, $body, $posterUrl, [
+            'title' => $headline,
+            'badge' => $badge,
+            'badgeColor' => $badgeColor,
+            'meta' => $meta,
+            'extraHtml' => $extraImagesHtml,
+            'ctaLabel' => 'Voir la fiche sur GDG Lomé',
+            'ctaUrl' => $pageUrl,
+            'ctaColor' => '#4285F4',
+            'secondaryCtaLabel' => 'Envoyer un message sur WhatsApp',
+            'secondaryCtaUrl' => $whatsappUrl,
+            'secondaryCtaColor' => '#34A853',
+            'unsubscribeUrl' => $unsubUrl,
+        ]);
+        if ($ok) {
+            $sent++;
+        } else {
+            $failed++;
+        }
+    }
+
+    if ($itemId > 0 && $sent > 0) {
+        try {
+            $upd = $pdo->prepare('UPDATE lost_found_items SET notified_count = notified_count + ? WHERE id = ?');
+            $upd->execute([$sent, $itemId]);
+        } catch (Throwable $e) {
+            // non-blocking
+        }
+    }
+
+    try {
+        $log = $pdo->prepare(
+            'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
+             VALUES (0, ?, ?, ?, ?, ?, NOW())'
+        );
+        $log->execute([
+            $eventSlug !== '' ? $eventSlug : 'objets-perdus',
+            'newsletter_subscribers (' . count($subscribers) . ')',
+            'email',
+            ($failed > 0 && $sent === 0) ? 'failed' : 'sent',
+            safeSubstr("Alerte objet " . ($type === 'lost' ? 'perdu' : 'trouvé') . " '{$itemTitle}' ({$eventTitle}) : {$sent}/" . count($subscribers) . " envoyé(s)", 0, 240),
+        ]);
+    } catch (Throwable $e) {
+        // non-blocking
+    }
+
+    return ['total' => count($subscribers), 'sent' => $sent, 'failed' => $failed];
 }

@@ -94,6 +94,14 @@ export function Footer() {
                 Communauté &amp; Bénévoles
               </Link>
             </li>
+            <li>
+              <Link
+                href="/objets-perdus"
+                className="hover:text-white transition-colors"
+              >
+                Objets perdus &amp; trouvés
+              </Link>
+            </li>
           </ul>
         </div>
 
