@@ -1,0 +1,13 @@
+node_modules
+.next
+out
+.env
+.env.local
+.DS_Store
+api/.env
+api/uploads/*
+!api/uploads/.htaccess
+!api/uploads/.gitkeep
+admin/node_modules
+admin/.next
+admin/.env.local

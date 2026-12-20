@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+:root {
+  --gdg-blue: #4285F4;
+  --gdg-red: #EA4335;
+  --gdg-yellow: #F9AB00;
+  --gdg-green: #34A853;
+  --bg: #F5F7FD;
+  --surface: #FFFFFF;
+  --ink: #161519;
+  --muted: #5F6368;
+  --border: #DFE4ED;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-barlow), system-ui, -apple-system, sans-serif;
+  overflow-x: clip;
+}
+
+.kpi-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(17, 16, 19, 0.04), 0 6px 18px rgba(17, 16, 19, 0.04);
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: #4285F4;
+}
+
+@keyframes waveShift {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.btn-wave::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.28), transparent);
+  animation: waveShift 1.1s linear infinite;
+}
