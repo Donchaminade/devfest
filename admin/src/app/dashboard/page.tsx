@@ -1489,44 +1489,96 @@ export default function AdminDashboardPage() {
                 <div className="grid gap-3 md:grid-cols-3">
                   <div>
                     <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
-                      Rôles (multi-sélection)
+                      Rôles (plusieurs possibles)
                     </label>
                     <select
-                      multiple
-                      value={volForm.roles}
-                      onChange={(e) =>
-                        setVolForm({
-                          ...volForm,
-                          roles: Array.from(e.target.selectedOptions).map((o) => o.value),
-                        })
-                      }
-                      className="w-full h-24 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-2 text-xs"
+                      value=""
+                      aria-label="Rôles (plusieurs possibles)"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val) return;
+                        setVolForm((prev) =>
+                          prev.roles.includes(val) ? prev : { ...prev, roles: [...prev.roles, val] }
+                        );
+                      }}
+                      className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs text-[#202124] focus:border-[#4285F4] focus:outline-none"
                     >
-                      {roleOptions.map((r) => (
-                        <option key={r} value={r}>{r}</option>
-                      ))}
+                      <option value="">Choisir un rôle...</option>
+                      {roleOptions
+                        .filter((r) => !volForm.roles.includes(r))
+                        .map((r) => (
+                          <option key={r} value={r}>{r}</option>
+                        ))}
                     </select>
+                    {volForm.roles.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {volForm.roles.map((item) => (
+                          <span
+                            key={item}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#4285F4]/25 bg-[#4285F4]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#1A5FC4]"
+                          >
+                            {item}
+                            <button
+                              type="button"
+                              aria-label={`Retirer le rôle ${item}`}
+                              onClick={() =>
+                                setVolForm((prev) => ({ ...prev, roles: prev.roles.filter((x) => x !== item) }))
+                              }
+                              className="ml-0.5 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full text-[13px] leading-none hover:bg-black/10"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
-                      Cellules (multi-sélection)
+                      Cellules (plusieurs possibles)
                     </label>
                     <select
-                      multiple
-                      value={volForm.cellules}
-                      onChange={(e) =>
-                        setVolForm({
-                          ...volForm,
-                          cellules: Array.from(e.target.selectedOptions).map((o) => o.value),
-                        })
-                      }
-                      className="w-full h-24 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-2 text-xs"
+                      value=""
+                      aria-label="Cellules (plusieurs possibles)"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val) return;
+                        setVolForm((prev) =>
+                          prev.cellules.includes(val) ? prev : { ...prev, cellules: [...prev.cellules, val] }
+                        );
+                      }}
+                      className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs text-[#202124] focus:border-[#4285F4] focus:outline-none"
                     >
-                      {celluleOptions.map((c) => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
+                      <option value="">Choisir une cellule...</option>
+                      {celluleOptions
+                        .filter((c) => !volForm.cellules.includes(c))
+                        .map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
                     </select>
+                    {volForm.cellules.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {volForm.cellules.map((item) => (
+                          <span
+                            key={item}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#34A853]/30 bg-[#34A853]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#1E7E34]"
+                          >
+                            {item}
+                            <button
+                              type="button"
+                              aria-label={`Retirer la cellule ${item}`}
+                              onClick={() =>
+                                setVolForm((prev) => ({ ...prev, cellules: prev.cellules.filter((x) => x !== item) }))
+                              }
+                              className="ml-0.5 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full text-[13px] leading-none hover:bg-black/10"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -1534,23 +1586,53 @@ export default function AdminDashboardPage() {
                       Événements encadrés (Agenda)
                     </label>
                     <select
-                      multiple
-                      value={volForm.eventIds}
-                      onChange={(e) =>
-                        setVolForm({
-                          ...volForm,
-                          eventIds: Array.from(e.target.selectedOptions).map((o) => o.value),
-                        })
-                      }
-                      className="w-full h-24 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-2 text-xs"
+                      value=""
+                      aria-label="Événements encadrés (Agenda)"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val) return;
+                        setVolForm((prev) =>
+                          prev.eventIds.includes(val) ? prev : { ...prev, eventIds: [...prev.eventIds, val] }
+                        );
+                      }}
+                      className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs text-[#202124] focus:border-[#4285F4] focus:outline-none"
                     >
-                      {data.events.map((ev) => (
-                        <option key={ev.id} value={ev.id}>
-                          {ev.title} ({ev.date})
-                        </option>
-                      ))}
+                      <option value="">Choisir un événement...</option>
+                      {data.events
+                        .filter((ev) => !volForm.eventIds.includes(ev.id))
+                        .map((ev) => (
+                          <option key={ev.id} value={ev.id}>
+                            {ev.title} ({ev.date})
+                          </option>
+                        ))}
                     </select>
+                    {volForm.eventIds.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {volForm.eventIds.map((item) => (
+                          <span
+                            key={item}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#F9AB00]/40 bg-[#F9AB00]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#8A5A00]"
+                          >
+                            {(() => {
+                              const ev = data.events.find((e) => e.id === item);
+                              return ev ? `${ev.title} (${ev.date})` : "Événement supprimé";
+                            })()}
+                            <button
+                              type="button"
+                              aria-label={"Retirer cet événement"}
+                              onClick={() =>
+                                setVolForm((prev) => ({ ...prev, eventIds: prev.eventIds.filter((x) => x !== item) }))
+                              }
+                              className="ml-0.5 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full text-[13px] leading-none hover:bg-black/10"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
+
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
