@@ -3239,68 +3239,30 @@ try {
         }
 
         $cfg = xaiLoadConfig($pdo);
+
+        // 1. Couche FAQ locale instantanée AVANT tout appel API xAI (0 token consommé)
+        $faqReply = xaiMatchLocalFaq($pdo, $message);
+        if ($faqReply !== null) {
+            jsonSuccess([
+                'reply' => (string)xaiStripSensitiveFields($faqReply),
+                'model' => 'faq-local',
+                'mode' => 'faq',
+            ]);
+        }
+
+        // 2. Si chatbot désactivé ou clé absente, fallback local assaini
         if (!$cfg['enabled'] || !$cfg['chatbotEnabled'] || !$cfg['hasApiKey']) {
             jsonSuccess([
-                'reply' => xaiBuildFallbackReply($pdo, $message),
+                'reply' => (string)xaiStripSensitiveFields(xaiBuildFallbackReply($pdo, $message)),
                 'model' => 'fallback-local',
                 'mode' => 'fallback',
             ]);
         }
 
-        $context = xaiBuildPublicContext($pdo);
-        $systemPrompt = "Tu es l'assistant officiel de GDG Lomé (Google Developer Group Lomé, Togo) et du DevFest Lomé. "
-            . "Réponds toujours en français clair, chaleureux, concis et utile (3 à 6 lignes max sauf si on te demande un programme détaillé). "
-            . "Appuie-toi uniquement sur le contexte temps réel ci-dessous pour les dates, lieux, tarifs et pages du site. "
-            . "Si une information n'est pas dans le contexte, dis-le honnêtement et invite la personne à écrire à info@gdglome.org.\n\n"
-            . "CONTEXTE TEMPS RÉEL GDG LOMÉ :\n" . $context;
-
-        if ($cfg['systemPromptExtra'] !== '') {
-            $systemPrompt .= "\n\nCONSIGNES SUPPLÉMENTAIRES DE L'ÉQUIPE :\n" . $cfg['systemPromptExtra'];
-        }
-
-        $messages = [
-            ['role' => 'system', 'content' => $systemPrompt],
-        ];
-
-        $rawHistory = $body['history'] ?? [];
-        if (is_array($rawHistory)) {
-            $trimmedHistory = array_slice($rawHistory, -8);
-            foreach ($trimmedHistory as $turn) {
-                if (!is_array($turn)) continue;
-                $role = strtolower(trim((string)($turn['role'] ?? '')));
-                $content = trim((string)($turn['content'] ?? ''));
-                if (!in_array($role, ['user', 'assistant'], true) || $content === '') continue;
-                if (function_exists('mb_substr')) {
-                    $content = mb_substr($content, 0, 1000, 'UTF-8');
-                } else {
-                    $content = substr($content, 0, 1000);
-                }
-                $messages[] = ['role' => $role, 'content' => $content];
-            }
-        }
-        $messages[] = ['role' => 'user', 'content' => $message];
-
-        $res = xaiChatCompletion($messages, [
-            'apiKey' => $cfg['effectiveApiKey'],
-            'model' => $cfg['model'],
-            'timeout' => 25,
-            'temperature' => 0.45,
-            'max_tokens' => 600,
-        ]);
-
-        if (!$res['ok']) {
-            jsonSuccess([
-                'reply' => xaiBuildFallbackReply($pdo, $message),
-                'model' => 'fallback-local',
-                'mode' => 'fallback',
-            ]);
-        }
-
-        jsonSuccess([
-            'reply' => $res['content'],
-            'model' => $res['model'],
-            'mode' => 'xai',
-        ]);
+        // 3. Appel xAI Grok avec prompt système strict + whitelist de fonctions lecture seule (0 SQL direct)
+        $rawHistory = is_array($body['history'] ?? null) ? $body['history'] : [];
+        $result = xaiPublicChatWithTools($pdo, $message, $rawHistory, $cfg);
+        jsonSuccess($result);
     }
 
     if ($path === '/admin/ai/settings' && $method === 'GET') {

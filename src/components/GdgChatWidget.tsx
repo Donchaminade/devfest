@@ -8,6 +8,7 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  mode?: "faq" | "xai" | "fallback";
 }
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
@@ -103,7 +104,7 @@ export function GdgChatWidget() {
         const reply = buildLocalFallbackReply(text);
         setMessages((prev) => [
           ...prev,
-          { id: "a-" + Date.now(), role: "assistant", content: reply },
+          { id: "a-" + Date.now(), role: "assistant", content: reply, mode: "faq" },
         ]);
         return;
       }
@@ -127,15 +128,19 @@ export function GdgChatWidget() {
           ? json.data.reply.trim()
           : buildLocalFallbackReply(text);
 
+      const modeRaw = json?.data?.mode;
+      const mode: "faq" | "xai" | "fallback" =
+        modeRaw === "faq" || modeRaw === "xai" ? modeRaw : "fallback";
+
       setMessages((prev) => [
         ...prev,
-        { id: "a-" + Date.now(), role: "assistant", content: replyText },
+        { id: "a-" + Date.now(), role: "assistant", content: replyText, mode },
       ]);
     } catch {
       const fallback = buildLocalFallbackReply(text);
       setMessages((prev) => [
         ...prev,
-        { id: "a-" + Date.now(), role: "assistant", content: fallback },
+        { id: "a-" + Date.now(), role: "assistant", content: fallback, mode: "fallback" },
       ]);
     } finally {
       setLoading(false);
@@ -231,14 +236,36 @@ export function GdgChatWidget() {
                   key={msg.id}
                   className={isUser ? "flex justify-end" : "flex justify-start"}
                 >
-                  <div
-                    className={
-                      isUser
-                        ? "max-w-[85%] rounded-2xl rounded-br-sm bg-[#111827] px-3.5 py-2.5 text-[13px] leading-relaxed text-white"
-                        : "max-w-[88%] rounded-2xl rounded-bl-sm border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#111827] whitespace-pre-line"
-                    }
-                  >
-                    {msg.content}
+                  <div className={isUser ? "max-w-[85%]" : "max-w-[88%] space-y-1"}>
+                    <div
+                      className={
+                        isUser
+                          ? "rounded-2xl rounded-br-sm bg-[#111827] px-3.5 py-2.5 text-[13px] leading-relaxed text-white"
+                          : "rounded-2xl rounded-bl-sm border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#111827] whitespace-pre-line"
+                      }
+                    >
+                      {msg.content}
+                    </div>
+                    {!isUser && msg.mode && (
+                      <div className="flex items-center pl-1">
+                        <span
+                          className={
+                            "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold " +
+                            (msg.mode === "faq"
+                              ? "bg-[#E6F4EA] text-[#137333]"
+                              : msg.mode === "xai"
+                              ? "bg-[#E8F0FE] text-[#1967D2]"
+                              : "bg-[#F1F5F9] text-[#5F6368]")
+                          }
+                        >
+                          {msg.mode === "faq"
+                            ? "FAQ instantanée"
+                            : msg.mode === "xai"
+                            ? "Grok IA"
+                            : "Assistant local"}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
