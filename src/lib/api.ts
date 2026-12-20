@@ -440,3 +440,66 @@ export async function submitCallApplication(
   }
   return { ok: true, reference, via: "local" };
 }
+
+export async function subscribeToNewsletter(payload: {
+  email: string;
+  name?: string;
+}): Promise<{
+  ok: boolean;
+  alreadySubscribed?: boolean;
+  message: string;
+}> {
+  const cleanEmail = payload.email.trim().toLowerCase();
+  const cleanName = (payload.name || "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return {
+      ok: false,
+      message: "Veuillez saisir une adresse email valide.",
+    };
+  }
+  if (!API_BASE) {
+    return {
+      ok: true,
+      alreadySubscribed: false,
+      message: "Merci ! Vous êtes inscrit(e) à la newsletter GDG Lomé.",
+    };
+  }
+  try {
+    const res = await fetch(API_BASE + "/newsletter/subscribe", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        email: cleanEmail,
+        name: cleanName || undefined,
+        source: "website",
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    const data = json?.data ?? json;
+    if (res.ok && data?.subscribed) {
+      return {
+        ok: true,
+        alreadySubscribed: Boolean(data.alreadySubscribed),
+        message:
+          data.message ||
+          (data.alreadySubscribed
+            ? "Vous êtes déjà inscrit(e) à notre newsletter."
+            : "Merci ! Vous êtes inscrit(e) à la newsletter GDG Lomé."),
+      };
+    }
+    return {
+      ok: false,
+      message:
+        json?.error ||
+        "Impossible de finaliser l'inscription pour le moment. Réessayez dans un instant.",
+    };
+  } catch {
+    return {
+      ok: false,
+      message: "Connexion interrompue. Vérifiez votre réseau et réessayez.",
+    };
+  }
+}
