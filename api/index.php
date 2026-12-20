@@ -350,9 +350,10 @@ try {
 
     $pdo = getDb();
 
-    // 2. Auth
+    // 2. Auth & RBAC
     if ($method === 'POST' && $path === '/auth/login') {
         checkRateLimit($pdo, 'admin_login', 5, 900); // max 5 attempts per 15 min
+        ensureAdminRbacColumns($pdo);
         $body = readJsonBody();
         $email = strtolower(trim((string)($body['email'] ?? '')));
         $password = (string)($body['password'] ?? '');
@@ -362,49 +363,230 @@ try {
             jsonError('Email et mot de passe requis.', 400);
         }
 
-        // Check admins table first, then fallback to .env admin credentials
-        $stmt = $pdo->prepare('SELECT id, email, password_hash, full_name, role FROM admins WHERE email = ? LIMIT 1');
+        // Check admins table first, then fallback to .env owner credentials
+        $stmt = $pdo->prepare('SELECT * FROM admins WHERE email = ? LIMIT 1');
         $stmt->execute([$email]);
         $admin = $stmt->fetch();
 
-        $valid = false;
-        $userData = null;
+        $userPayload = null;
+        $jwtClaims = null;
 
         if ($admin && password_verify($password, (string)$admin['password_hash'])) {
-            $valid = true;
-            $userData = [
-                'sub' => (string)$admin['id'],
-                'email' => (string)$admin['email'],
-                'name' => (string)$admin['full_name'],
-                'role' => (string)$admin['role'],
+            if (!(bool)($admin['active'] ?? 1)) {
+                jsonError("Ce compte administrateur est suspendu. Contactez l'Admin Principal.", 403);
+            }
+            $pdo->prepare('UPDATE admins SET last_login_at = NOW() WHERE id = ?')->execute([(int)$admin['id']]);
+            $admin['last_login_at'] = gmdate('Y-m-d H:i:s');
+            $userPayload = formatAdminUserRow($admin);
+            $jwtClaims = [
+                'sub' => (string)$userPayload['id'],
+                'email' => $userPayload['email'],
+                'name' => $userPayload['name'],
+                'role' => $userPayload['role'],
             ];
         } else {
-            $envEmail = strtolower(envVal('ADMIN_EMAIL'));
+            $envEmail = strtolower(trim(envVal('ADMIN_EMAIL')));
             $envHash = envVal('ADMIN_PASSWORD_HASH');
             if ($envEmail !== '' && $envHash !== '' && hash_equals($envEmail, $email) && password_verify($password, $envHash)) {
-                $valid = true;
-                $userData = [
-                    'sub' => 'env-admin',
-                    'email' => $envEmail,
-                    'name' => 'Admin GDG Lomé',
-                    'role' => 'admin',
+                if ($admin) {
+                    if (!(bool)($admin['active'] ?? 1)) {
+                        jsonError("Ce compte administrateur est suspendu. Contactez l'Admin Principal.", 403);
+                    }
+                    $pdo->prepare("UPDATE admins SET role = 'super_admin', password_hash = ?, last_login_at = NOW() WHERE id = ?")
+                        ->execute([$envHash, (int)$admin['id']]);
+                    $stmt->execute([$email]);
+                    $fresh = $stmt->fetch();
+                    $userPayload = formatAdminUserRow($fresh ?: $admin);
+                } else {
+                    $defaultPermsJson = json_encode(roleDefaultPermissions('super_admin'), JSON_UNESCAPED_UNICODE);
+                    $ownerName = 'Chaminade Adjolou';
+                    try {
+                        $ins = $pdo->prepare(
+                            "INSERT INTO admins (name, full_name, email, password_hash, role, permissions_json, active, last_login_at)
+                             VALUES (?, ?, ?, ?, 'super_admin', ?, 1, NOW())"
+                        );
+                        $ins->execute([$ownerName, $ownerName, $envEmail, $envHash, $defaultPermsJson]);
+                        $newId = (int)$pdo->lastInsertId();
+                        $userPayload = [
+                            'id' => $newId,
+                            'name' => $ownerName,
+                            'email' => $envEmail,
+                            'role' => 'super_admin',
+                            'permissions' => roleDefaultPermissions('super_admin'),
+                            'active' => true,
+                            'lastLoginAt' => gmdate('Y-m-d H:i:s'),
+                            'createdBy' => null,
+                            'createdAt' => gmdate('Y-m-d H:i:s'),
+                            'updatedAt' => gmdate('Y-m-d H:i:s'),
+                        ];
+                    } catch (Throwable $e) {
+                        $userPayload = [
+                            'id' => 'env-admin',
+                            'name' => $ownerName,
+                            'email' => $envEmail,
+                            'role' => 'super_admin',
+                            'permissions' => roleDefaultPermissions('super_admin'),
+                            'active' => true,
+                            'lastLoginAt' => gmdate('Y-m-d H:i:s'),
+                            'createdBy' => null,
+                            'createdAt' => null,
+                            'updatedAt' => null,
+                        ];
+                    }
+                }
+                $jwtClaims = [
+                    'sub' => (string)$userPayload['id'],
+                    'email' => $userPayload['email'],
+                    'name' => $userPayload['name'],
+                    'role' => $userPayload['role'],
                 ];
             }
         }
 
-        if (!$valid || $userData === null) {
+        if ($userPayload === null || $jwtClaims === null) {
             recordAttempt($pdo, 'admin_login');
             jsonError('Identifiants invalides.', 401);
         }
 
         clearAttempts($pdo, 'admin_login');
-        $token = issueJwt($userData);
-        jsonSuccess(['token' => $token, 'user' => $userData]);
+        $token = issueJwt($jwtClaims);
+        jsonSuccess(['token' => $token, 'user' => $userPayload]);
     }
 
     if ($method === 'GET' && $path === '/auth/me') {
-        $claims = requireAdmin();
-        jsonSuccess(['user' => $claims]);
+        $user = requireAdminUser($pdo);
+        jsonSuccess(['user' => $user]);
+    }
+
+    // 2b. Admin Users & Roles Management (Super Admin only)
+    if ($path === '/admin/users') {
+        $currentAdmin = requireSuperAdmin($pdo);
+        ensureAdminRbacColumns($pdo);
+
+        if ($method === 'GET') {
+            $rows = $pdo->query('SELECT * FROM admins ORDER BY FIELD(role, "super_admin", "admin", "organizer", "content_editor", "moderator", "viewer"), created_at ASC')->fetchAll();
+            $users = array_map('formatAdminUserRow', $rows);
+            jsonSuccess($users);
+        }
+
+        if ($method === 'POST') {
+            $b = readJsonBody();
+            $name = trim((string)($b['name'] ?? ''));
+            $email = strtolower(trim((string)($b['email'] ?? '')));
+            $password = (string)($b['password'] ?? '');
+            $role = normalizeAdminRole((string)($b['role'] ?? 'organizer'));
+            $active = array_key_exists('active', $b) ? ((bool)$b['active'] ? 1 : 0) : 1;
+
+            if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                jsonError('Nom complet et adresse email valide requis.', 400);
+            }
+            if (strlen($password) < 8) {
+                jsonError('Le mot de passe doit contenir au moins 8 caractères.', 400);
+            }
+
+            $exists = $pdo->prepare('SELECT id FROM admins WHERE email = ? LIMIT 1');
+            $exists->execute([$email]);
+            if ($exists->fetch()) {
+                jsonError('Un compte administrateur existe déjà avec cette adresse email.', 409);
+            }
+
+            $permissions = resolveAdminPermissions($role, $b['permissions'] ?? null);
+            $permsJson = json_encode($permissions, JSON_UNESCAPED_UNICODE);
+            $hash = password_hash($password, PASSWORD_BCRYPT);
+            $createdBy = is_int($currentAdmin['id']) ? $currentAdmin['id'] : null;
+
+            $stmt = $pdo->prepare(
+                'INSERT INTO admins (name, full_name, email, password_hash, role, permissions_json, active, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $stmt->execute([$name, $name, $email, $hash, $role, $permsJson, $active, $createdBy]);
+            $newId = (int)$pdo->lastInsertId();
+
+            $rowStmt = $pdo->prepare('SELECT * FROM admins WHERE id = ? LIMIT 1');
+            $rowStmt->execute([$newId]);
+            $createdRow = $rowStmt->fetch();
+            jsonSuccess($createdRow ? formatAdminUserRow($createdRow) : ['id' => $newId], 201);
+        }
+    }
+
+    if (preg_match('#^/admin/users/(\d+)$#', $path, $m)) {
+        $currentAdmin = requireSuperAdmin($pdo);
+        ensureAdminRbacColumns($pdo);
+        $targetId = (int)$m[1];
+
+        $targetStmt = $pdo->prepare('SELECT * FROM admins WHERE id = ? LIMIT 1');
+        $targetStmt->execute([$targetId]);
+        $target = $targetStmt->fetch();
+        if (!$target) {
+            jsonError('Utilisateur administrateur introuvable.', 404);
+        }
+        $targetRole = normalizeAdminRole((string)$target['role']);
+        $targetActive = (bool)($target['active'] ?? 1);
+        $isSelf = is_int($currentAdmin['id']) && $currentAdmin['id'] === $targetId;
+
+        if ($method === 'PUT') {
+            $b = readJsonBody();
+            $name = trim((string)($b['name'] ?? ($target['name'] ?: $target['full_name'])));
+            $email = strtolower(trim((string)($b['email'] ?? $target['email'])));
+            $nextRole = array_key_exists('role', $b) ? normalizeAdminRole((string)$b['role']) : $targetRole;
+            $nextActive = array_key_exists('active', $b) ? (bool)$b['active'] : $targetActive;
+            $password = (string)($b['password'] ?? '');
+
+            if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                jsonError('Nom complet et adresse email valide requis.', 400);
+            }
+
+            if ($isSelf && !$nextActive) {
+                jsonError('Vous ne pouvez pas suspendre votre propre compte Admin Principal.', 400);
+            }
+            if ($targetRole === 'super_admin' && $targetActive && ($nextRole !== 'super_admin' || !$nextActive)) {
+                if (countActiveSuperAdmins($pdo) <= 1) {
+                    jsonError("Impossible de rétrograder ou suspendre le dernier Admin Principal actif.", 400);
+                }
+            }
+
+            $dup = $pdo->prepare('SELECT id FROM admins WHERE email = ? AND id <> ? LIMIT 1');
+            $dup->execute([$email, $targetId]);
+            if ($dup->fetch()) {
+                jsonError('Cette adresse email est déjà utilisée par un autre administrateur.', 409);
+            }
+
+            $rawPerms = array_key_exists('permissions', $b) ? $b['permissions'] : ($target['permissions_json'] ?? null);
+            $permissions = resolveAdminPermissions($nextRole, $rawPerms);
+            $permsJson = json_encode($permissions, JSON_UNESCAPED_UNICODE);
+
+            if ($password !== '') {
+                if (strlen($password) < 8) {
+                    jsonError('Le nouveau mot de passe doit contenir au moins 8 caractères.', 400);
+                }
+                $hash = password_hash($password, PASSWORD_BCRYPT);
+                $upd = $pdo->prepare(
+                    'UPDATE admins SET name=?, full_name=?, email=?, password_hash=?, role=?, permissions_json=?, active=? WHERE id=?'
+                );
+                $upd->execute([$name, $name, $email, $hash, $nextRole, $permsJson, $nextActive ? 1 : 0, $targetId]);
+            } else {
+                $upd = $pdo->prepare(
+                    'UPDATE admins SET name=?, full_name=?, email=?, role=?, permissions_json=?, active=? WHERE id=?'
+                );
+                $upd->execute([$name, $name, $email, $nextRole, $permsJson, $nextActive ? 1 : 0, $targetId]);
+            }
+
+            $targetStmt->execute([$targetId]);
+            $updated = $targetStmt->fetch();
+            jsonSuccess($updated ? formatAdminUserRow($updated) : ['updated' => true]);
+        }
+
+        if ($method === 'DELETE') {
+            if ($isSelf) {
+                jsonError('Vous ne pouvez pas supprimer votre propre compte Admin Principal.', 400);
+            }
+            if ($targetRole === 'super_admin' && $targetActive && countActiveSuperAdmins($pdo) <= 1) {
+                jsonError("Impossible de supprimer le dernier Admin Principal actif.", 400);
+            }
+            $del = $pdo->prepare('DELETE FROM admins WHERE id = ?');
+            $del->execute([$targetId]);
+            jsonSuccess(['deleted' => true]);
+        }
     }
 
     // 3. Site Settings (Global Registration CTA toggle + URL + Label)
@@ -431,7 +613,7 @@ try {
             ] + sponsoringFromRow($row));
         }
         if ($method === 'PUT') {
-            requireAdmin();
+            requirePermission($pdo, 'manage_settings');
             $b = readJsonBody();
             $stmt = $pdo->prepare(
                 'INSERT INTO site_settings (id, registration_url, registration_label, registration_active, registration_closed_label)
@@ -530,7 +712,7 @@ try {
             jsonSuccess($rows);
         }
         if ($method === 'POST') {
-            requireAdmin();
+            requirePermission($pdo, 'manage_events');
             $b = readJsonBody();
             $id = trim((string)($b['id'] ?? ('evt-' . bin2hex(random_bytes(5)))));
             $slug = trim((string)($b['slug'] ?? strtolower(preg_replace('/[^a-z0-9]+/i', '-', (string)($b['title'] ?? $id)))));
@@ -567,7 +749,7 @@ try {
             jsonSuccess(mapEventRow($row, $speakersByEvent[(string)($row['id'] ?? '')] ?? []));
         }
         if ($method === 'PUT') {
-            requireAdmin();
+            requirePermission($pdo, 'manage_events');
             $b = readJsonBody();
             $stmt = $pdo->prepare(
                 'UPDATE events SET title=?, subtitle=?, category=?, event_date=?, start_time=?, end_time=?, venue=?, format=?, description=?, themes_json=?, image=?, featured=?, status=?, registration_url=?, registration_label=?, registration_active=?, price_label=? WHERE id=? OR slug=?'
@@ -585,7 +767,8 @@ try {
             jsonSuccess(['updated' => true]);
         }
         if ($method === 'DELETE') {
-            requireAdmin();
+            requirePermission($pdo, 'manage_events');
+            requirePermission($pdo, 'can_delete');
             $stmt = $pdo->prepare('DELETE FROM events WHERE id = ? OR slug = ?');
             $stmt->execute([$key, $key]);
             jsonSuccess(['deleted' => true]);
@@ -599,7 +782,7 @@ try {
             jsonSuccess($rows);
         }
         if ($method === 'POST') {
-            requireAdmin();
+            requirePermission($pdo, 'manage_goodies');
             $b = readJsonBody();
             $id = trim((string)($b['id'] ?? ('gd-' . bin2hex(random_bytes(4)))));
             $stmt = $pdo->prepare(
@@ -619,7 +802,7 @@ try {
     if (preg_match('#^/goodies/([^/]+)$#', $path, $m)) {
         $id = urldecode($m[1]);
         if ($method === 'PUT') {
-            requireAdmin();
+            requirePermission($pdo, 'manage_goodies');
             $b = readJsonBody();
             $stmt = $pdo->prepare(
                 'UPDATE goodies SET name=?, category=?, description=?, price=?, price_label=?, status=?, sizes_json=?, image=?, edition=? WHERE id=?'
@@ -633,7 +816,8 @@ try {
             jsonSuccess(['updated' => true]);
         }
         if ($method === 'DELETE') {
-            requireAdmin();
+            requirePermission($pdo, 'manage_goodies');
+            requirePermission($pdo, 'can_delete');
             $stmt = $pdo->prepare('DELETE FROM goodies WHERE id = ?');
             $stmt->execute([$id]);
             jsonSuccess(['deleted' => true]);
@@ -656,7 +840,7 @@ try {
             jsonSuccess($rows);
         }
         if ($method === 'POST') {
-            requireAdmin();
+            requirePermission($pdo, 'manage_volunteers');
             $b = readJsonBody();
             $id = trim((string)($b['id'] ?? ('vol-' . bin2hex(random_bytes(4)))));
             $slug = trim((string)($b['slug'] ?? strtolower(preg_replace('/[^a-z0-9]+/i', '-', (string)($b['name'] ?? $id)))));
@@ -688,7 +872,7 @@ try {
             jsonSuccess(mapVolunteerRow($row));
         }
         if ($method === 'PUT') {
-            requireAdmin();
+            requirePermission($pdo, 'manage_volunteers');
             $b = readJsonBody();
             ensureVolunteerTaxonomyColumns($pdo);
             [$role, $cellule, $roles, $cellules] = volunteerListsFromBody($b);
@@ -705,7 +889,8 @@ try {
             jsonSuccess(['updated' => true]);
         }
         if ($method === 'DELETE') {
-            requireAdmin();
+            requirePermission($pdo, 'manage_volunteers');
+            requirePermission($pdo, 'can_delete');
             $stmt = $pdo->prepare('DELETE FROM volunteers WHERE id = ? OR slug = ?');
             $stmt->execute([$key, $key]);
             jsonSuccess(['deleted' => true]);
@@ -719,7 +904,7 @@ try {
             jsonSuccess($rows);
         }
         if ($method === 'POST') {
-            requireAdmin();
+            requirePermission($pdo, 'manage_archives');
             $b = readJsonBody();
             $year = (int)($b['year'] ?? 0);
             if ($year < 2011 || $year > 2100) jsonError('Année invalide.', 400);
@@ -784,7 +969,7 @@ try {
             jsonSuccess(['id' => $id, 'alertsFired' => $alerts], 201);
         }
         if ($method === 'GET') {
-            requireAdmin();
+            requireAdminUser($pdo);
             $rows = $pdo->query('SELECT * FROM inquiries ORDER BY created_at DESC LIMIT 200')->fetchAll();
             jsonSuccess($rows);
         }
@@ -792,7 +977,7 @@ try {
 
     // 9. Automations & Alerts CRUD + Logs + Manual Reminder Trigger
     if ($path === '/automations') {
-        requireAdmin();
+        requirePermission($pdo, 'manage_automations');
         if ($method === 'GET') {
             jsonSuccess($pdo->query('SELECT * FROM automation_rules ORDER BY id ASC')->fetchAll());
         }
@@ -817,7 +1002,7 @@ try {
     }
 
     if (preg_match('#^/automations/(\d+)$#', $path, $m)) {
-        requireAdmin();
+        requirePermission($pdo, 'manage_automations');
         $ruleId = (int)$m[1];
         if ($method === 'PUT') {
             $b = readJsonBody();
@@ -839,6 +1024,7 @@ try {
             jsonSuccess(['updated' => true]);
         }
         if ($method === 'DELETE') {
+            requirePermission($pdo, 'can_delete');
             $stmt = $pdo->prepare('DELETE FROM automation_rules WHERE id = ?');
             $stmt->execute([$ruleId]);
             jsonSuccess(['deleted' => true]);
@@ -846,7 +1032,7 @@ try {
     }
 
     if ($method === 'GET' && $path === '/automations/logs') {
-        requireAdmin();
+        requirePermission($pdo, 'manage_automations');
         $rows = $pdo->query('SELECT * FROM automation_logs ORDER BY sent_at DESC LIMIT 100')->fetchAll();
         jsonSuccess($rows);
     }
@@ -857,13 +1043,16 @@ try {
         if ($provided !== '' && $cronKey !== '' && hash_equals($cronKey, $provided)) {
             jsonSuccess(['fired' => runEventReminders($pdo)]);
         }
-        requireAdmin();
+        requirePermission($pdo, 'manage_automations');
         jsonSuccess(['fired' => runEventReminders($pdo)]);
     }
 
     // 10. Authenticated Secure Image Upload
     if ($method === 'POST' && $path === '/upload') {
-        requireAdmin();
+        $uploader = requireAdminUser($pdo);
+        if ($uploader['role'] === 'viewer') {
+            jsonError('Accès refusé : le rôle Lecteur ne peut pas téléverser de fichiers.', 403);
+        }
         if (empty($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
             jsonError('Fichier manquant ou erreur d upload.', 400);
         }
@@ -901,7 +1090,7 @@ try {
         jsonSuccess($rows);
     }
     if ($method === 'POST' && $path === '/admin/speakers') {
-        requireAdmin();
+        requirePermission($pdo, 'manage_speakers');
         $b = readJsonBody();
         $id = trim((string)($b['id'] ?? ('spk-' . bin2hex(random_bytes(4)))));
         $stmt = $pdo->prepare('REPLACE INTO event_speakers (id, event_id, name, role, company, topic, time_slot, bio, photo) VALUES (?,?,?,?,?,?,?,?,?)');
@@ -919,7 +1108,8 @@ try {
         jsonSuccess(['id' => $id], 201);
     }
     if ($method === 'DELETE' && preg_match('#^/admin/speakers/([^/]+)$#', $path, $m)) {
-        requireAdmin();
+        requirePermission($pdo, 'manage_speakers');
+        requirePermission($pdo, 'can_delete');
         $stmt = $pdo->prepare('DELETE FROM event_speakers WHERE id = ?');
         $stmt->execute([$m[1]]);
         jsonSuccess(['deleted' => true]);
@@ -948,7 +1138,7 @@ try {
         jsonSuccess(['reference' => $ref], 201);
     }
     if ($method === 'GET' && preg_match('#^/admin/events/([^/]+)/registrations$#', $path, $m)) {
-        requireAdmin();
+        requireAdminUser($pdo);
         $stmt = $pdo->prepare('SELECT * FROM event_registrations WHERE event_id = ? ORDER BY created_at DESC');
         $stmt->execute([$m[1]]);
         jsonSuccess($stmt->fetchAll());
@@ -964,7 +1154,7 @@ try {
         jsonSuccess($rows);
     }
     if ($method === 'PUT' && (preg_match('#^/admin/calls/([^/]+)$#', $path, $m) || preg_match('#^/calls/([^/]+)$#', $path, $m))) {
-        requireAdmin();
+        requirePermission($pdo, 'manage_calls');
         $type = $m[1];
         $b = readJsonBody();
         $isActive = array_key_exists('active', $b) ? !empty($b['active']) : !empty($b['enabled']);
@@ -1036,7 +1226,7 @@ try {
         jsonSuccess(['reference' => $ref], 201);
     }
     if ($method === 'GET' && $path === '/admin/applications') {
-        requireAdmin();
+        requireAdminUser($pdo);
         $rows = $pdo->query('SELECT id, call_type AS callType, full_name AS fullName, email, phone, organization, role_or_title AS roleOrTitle, details, links, extra_json, status, decided_at AS decidedAt, created_at AS createdAt FROM call_applications ORDER BY created_at DESC')->fetchAll();
         foreach ($rows as &$r) {
             $r['extra'] = !empty($r['extra_json']) ? json_decode((string)$r['extra_json'], true) : [];
@@ -1046,7 +1236,7 @@ try {
         jsonSuccess($rows);
     }
     if ($method === 'POST' && preg_match('#^/applications/([^/]+)/decision$#', $path, $m)) {
-        requireAdmin();
+        requirePermission($pdo, 'manage_calls');
         $appId = $m[1];
         $b = readJsonBody();
         $decision = (string)($b['decision'] ?? '');
@@ -1080,12 +1270,12 @@ try {
 
     // 14. Newsletter & MailerLite v2 API
     if ($method === 'GET' && $path === '/admin/newsletter/subscribers') {
-        requireAdmin();
+        requireAdminUser($pdo);
         $rows = $pdo->query('SELECT * FROM newsletter_subscribers ORDER BY subscribed_at DESC')->fetchAll();
         jsonSuccess($rows);
     }
     if ($method === 'POST' && $path === '/admin/newsletter/subscribers/import') {
-        requireAdmin();
+        requirePermission($pdo, 'manage_newsletter');
         $b = readJsonBody();
         $list = is_array($b['subscribers'] ?? null) ? $b['subscribers'] : [];
         $added = 0;
@@ -1103,18 +1293,19 @@ try {
         jsonSuccess(['imported' => $added, 'mailerlite_synced' => mailerliteConfigured()]);
     }
     if ($method === 'DELETE' && preg_match('#^/admin/newsletter/subscribers/([^/]+)$#', $path, $m)) {
-        requireAdmin();
+        requirePermission($pdo, 'manage_newsletter');
+        requirePermission($pdo, 'can_delete');
         $stmt = $pdo->prepare('DELETE FROM newsletter_subscribers WHERE id = ?');
         $stmt->execute([$m[1]]);
         jsonSuccess(['deleted' => true]);
     }
     if ($method === 'GET' && $path === '/admin/newsletter/broadcasts') {
-        requireAdmin();
+        requireAdminUser($pdo);
         $rows = $pdo->query('SELECT * FROM newsletter_broadcasts ORDER BY sent_at DESC')->fetchAll();
         jsonSuccess($rows);
     }
     if ($method === 'POST' && $path === '/admin/newsletter/broadcast') {
-        requireAdmin();
+        requirePermission($pdo, 'manage_newsletter');
         $b = readJsonBody();
         $subject = trim((string)($b['subject'] ?? ''));
         $body = trim((string)($b['body'] ?? ''));
@@ -1170,7 +1361,7 @@ try {
         jsonSuccess($items);
     }
     if ($method === 'POST' && ($path === '/sponsors' || $path === '/admin/sponsors')) {
-        requireAdmin();
+        requirePermission($pdo, 'manage_sponsors');
         $b = readJsonBody();
         $name = trim((string)($b['name'] ?? ''));
         if ($name === '') {
@@ -1201,7 +1392,7 @@ try {
         jsonSuccess(['id' => $id], 201);
     }
     if ($method === 'PUT' && (preg_match('#^/sponsors/([^/]+)$#', $path, $m) || preg_match('#^/admin/sponsors/([^/]+)$#', $path, $m))) {
-        requireAdmin();
+        requirePermission($pdo, 'manage_sponsors');
         $id = $m[1];
         $b = readJsonBody();
         $name = trim((string)($b['name'] ?? ''));
@@ -1232,7 +1423,8 @@ try {
         jsonSuccess(['id' => $id, 'updated' => true]);
     }
     if ($method === 'DELETE' && (preg_match('#^/sponsors/([^/]+)$#', $path, $m) || preg_match('#^/admin/sponsors/([^/]+)$#', $path, $m))) {
-        requireAdmin();
+        requirePermission($pdo, 'manage_sponsors');
+        requirePermission($pdo, 'can_delete');
         $stmt = $pdo->prepare('DELETE FROM sponsors WHERE id = ?');
         $stmt->execute([$m[1]]);
         jsonSuccess(['deleted' => true]);
