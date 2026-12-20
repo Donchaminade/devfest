@@ -436,7 +436,7 @@ try {
         if ($method === 'PUT') {
             $b = readJsonBody();
             $stmt = $pdo->prepare(
-                'UPDATE automation_rules SET name=?, enabled=?, days_before=?, channel=?, target=?, template_subject=?, template_body=? WHERE id=?'
+                'UPDATE automation_rules SET name=?, enabled=?, days_before=?, channel=?, target=?, template_subject=?, template_body=?, poster_url=?, require_poster=? WHERE id=?'
             );
             $stmt->execute([
                 (string)($b['name'] ?? ''),
@@ -446,6 +446,8 @@ try {
                 (string)($b['target'] ?? ''),
                 (string)($b['template_subject'] ?? ''),
                 (string)($b['template_body'] ?? ''),
+                $b['poster_url'] ?? null,
+                !empty($b['require_poster']) ? 1 : 0,
                 $ruleId,
             ]);
             jsonSuccess(['updated' => true]);
@@ -498,101 +500,3 @@ try {
         if (!is_dir($dir)) {
             mkdir($dir, 0755, true);
         }
-        $filename = date('YmdHis') . '-' . bin2hex(random_bytes(8)) . '.' . $ext;
-        $dest = $dir . '/' . $filename;
-        if (!move_uploaded_file($file['tmp_name'], $dest)) {
-            jsonError('Impossible de sauvegarder le fichier.', 500);
-        }
-        $baseUrl = rtrim(envVal('BASE_URL', ''), '/');
-        $publicUrl = ($baseUrl ? $baseUrl : '') . '/' . trim(envVal('UPLOAD_DIR', 'uploads'), '/') . '/' . $filename;
-        jsonSuccess(['url' => $publicUrl, 'filename' => $filename], 201);
-    }
-
-    jsonError('Endpoint introuvable.', 404);
-} catch (Throwable $e) {
-    error_log('GDG API Error: ' . $e->getMessage());
-    jsonError('Erreur interne du serveur.', 500);
-}
-
-function mapEventRow(array $r): array {
-    return [
-        'id' => $r['id'],
-        'slug' => $r['slug'],
-        'title' => $r['title'],
-        'subtitle' => $r['subtitle'],
-        'category' => $r['category'],
-        'date' => $r['event_date'],
-        'endDate' => $r['end_date'],
-        'startTime' => $r['start_time'],
-        'endTime' => $r['end_time'],
-        'venue' => $r['venue'],
-        'address' => $r['address'],
-        'format' => $r['format'],
-        'description' => $r['description'],
-        'themes' => json_decode((string)($r['themes_json'] ?? '[]'), true) ?: [],
-        'capacity' => $r['capacity'] !== null ? (int)$r['capacity'] : null,
-        'registered' => (int)$r['registered'],
-        'image' => $r['image'],
-        'featured' => (bool)$r['featured'],
-        'status' => $r['status'],
-        'registrationUrl' => $r['registration_url'],
-        'registrationLabel' => $r['registration_label'],
-        'registrationActive' => (bool)$r['registration_active'],
-        'whatsappMessage' => $r['whatsapp_message'],
-        'priceLabel' => $r['price_label'],
-        'program' => json_decode((string)($r['program_json'] ?? '[]'), true) ?: [],
-    ];
-}
-
-function mapGoodieRow(array $r): array {
-    return [
-        'id' => $r['id'],
-        'name' => $r['name'],
-        'category' => $r['category'],
-        'description' => $r['description'],
-        'price' => $r['price'] !== null ? (int)$r['price'] : null,
-        'priceLabel' => $r['price_label'],
-        'status' => $r['status'],
-        'sizes' => json_decode((string)($r['sizes_json'] ?? '[]'), true) ?: [],
-        'image' => $r['image'],
-        'edition' => $r['edition'],
-    ];
-}
-
-function mapVolunteerRow(array $r): array {
-    return [
-        'id' => $r['id'],
-        'slug' => $r['slug'],
-        'name' => $r['name'],
-        'role' => $r['role'],
-        'badge' => $r['badge'],
-        'isExample' => (bool)$r['is_example'],
-        'photo' => $r['photo'],
-        'cellule' => $r['cellule'],
-        'editions' => json_decode((string)($r['editions_json'] ?? '[]'), true) ?: [],
-        'bio' => $r['bio'],
-        'contribution' => $r['contribution'],
-        'missions' => json_decode((string)($r['missions_json'] ?? '[]'), true) ?: [],
-        'socials' => json_decode((string)($r['socials_json'] ?? '{}'), true) ?: [],
-    ];
-}
-
-function mapArchiveRow(array $r): array {
-    return [
-        'year' => (int)$r['year'],
-        'title' => $r['title'],
-        'theme' => $r['theme'],
-        'dates' => $r['dates'],
-        'venues' => json_decode((string)($r['venues_json'] ?? '[]'), true) ?: [],
-        'summary' => $r['summary'],
-        'attendees' => $r['attendees'],
-        'sessionsCount' => (int)$r['sessions_count'],
-        'speakersCount' => (int)$r['speakers_count'],
-        'coverImage' => $r['cover_image'],
-        'highlights' => json_decode((string)($r['highlights_json'] ?? '[]'), true) ?: [],
-        'days' => json_decode((string)($r['days_json'] ?? '[]'), true) ?: [],
-        'speakers' => json_decode((string)($r['speakers_json'] ?? '[]'), true) ?: [],
-        'gallery' => json_decode((string)($r['gallery_json'] ?? '[]'), true) ?: [],
-        'sponsors' => json_decode((string)($r['sponsors_json'] ?? '[]'), true) ?: [],
-    ];
-}

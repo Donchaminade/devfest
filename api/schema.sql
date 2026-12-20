@@ -135,6 +135,8 @@ CREATE TABLE IF NOT EXISTS automation_rules (
   target VARCHAR(320) NOT NULL,
   template_subject VARCHAR(220) NOT NULL,
   template_body TEXT NOT NULL,
+  poster_url VARCHAR(500) NULL,
+  require_poster TINYINT(1) NOT NULL DEFAULT 0,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -144,7 +146,7 @@ CREATE TABLE IF NOT EXISTS automation_logs (
   event_slug VARCHAR(160) NULL,
   recipient VARCHAR(320) NOT NULL,
   channel VARCHAR(40) NOT NULL,
-  status ENUM('sent', 'failed') NOT NULL DEFAULT 'sent',
+  status ENUM('sent', 'failed', 'skipped_no_poster') NOT NULL DEFAULT 'sent',
   payload_summary VARCHAR(255) NULL,
   sent_at DATETIME NOT NULL,
   INDEX idx_rule_event (rule_id, event_slug)
