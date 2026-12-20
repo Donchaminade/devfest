@@ -37,12 +37,28 @@ export interface HomeCtaButton {
   openInNewTab: boolean;
 }
 
+export type SponsorAccent = "blue" | "green" | "yellow" | "red";
+
+export interface SponsorTier {
+  id: string;
+  name: string;
+  price: string;
+  subtitle: string;
+  badge?: string;
+  accent: SponsorAccent;
+  highlighted?: boolean;
+  perks: string[];
+}
+
 export interface SiteSettings {
   registrationUrl: string;
   registrationLabel: string;
   registrationActive: boolean;
   registrationClosedLabel: string;
   whatsappCommunityUrl?: string;
+  sponsorDeckUrl?: string;
+  sponsorDeckEnabled?: boolean;
+  sponsorTiers?: SponsorTier[];
   homeCtas?: HomeCtaButton[];
   calls?: CallConfig[];
 }

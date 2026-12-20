@@ -18,9 +18,12 @@ import {
   Menu,
   Mic,
   MousePointerClick,
+  ChevronRight,
+  Play,
   Plus,
   ShoppingBag,
   Star,
+  Tag,
   Trash2,
   Upload,
   Users,
@@ -33,6 +36,8 @@ import {
   AdminDataBundle,
   AdminEvent,
   AdminSpeaker,
+  DEFAULT_SPONSOR_DECK_URL,
+  DEFAULT_SPONSOR_TIERS,
   DEFAULT_VOLUNTEER_CELLULES,
   DEFAULT_VOLUNTEER_ROLES,
   DecisionTemplates,
@@ -242,6 +247,57 @@ export default function AdminDashboardPage() {
     : DEFAULT_VOLUNTEER_CELLULES;
 
   const pendingAppsCount = data.applications.filter((a) => a.status === "pending").length;
+
+  const [period, setPeriod] = useState<"30j" | "90j" | "all">("all");
+
+  const handleExport = () => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "gdg-lome-admin-backup.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    notify("Sauvegarde JSON exportée.");
+  };
+
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        persist({ ...INITIAL_ADMIN_DATA, ...parsed }, "Configuration importée avec succès.");
+      } catch {
+        notify("Fichier JSON invalide.");
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const pendingPostersCount = useMemo(
+    () =>
+      data.automations.filter(
+        (r) => r.trigger_type === "event_j_minus" && r.require_poster && !r.poster_url
+      ).length,
+    [data.automations]
+  );
+  const activeCtasCount = useMemo(
+    () => (data.settings.homeCtas || []).filter((c) => c.enabled).length,
+    [data.settings.homeCtas]
+  );
+  const promoGoodiesCount = useMemo(
+    () => data.goodies.filter((g) => g.onPromo && g.promoPriceLabel).length,
+    [data.goodies]
+  );
+  const activeRulesCount = useMemo(
+    () => data.automations.filter((r) => r.enabled).length,
+    [data.automations]
+  );
+  const todayLabel = new Date()
+    .toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+    .toUpperCase();
 
   // Filtered tables
   const filteredEvents = useMemo(() => {
@@ -668,107 +724,326 @@ export default function AdminDashboardPage() {
         )}
 
         <main className="flex-1 p-4 sm:p-6 space-y-6 max-w-[1400px] w-full mx-auto">
-          {/* OVERVIEW */}
+          {/* TAB 1: VUE D'ENSEMBLE (Default SaaS Dashboard matching Chaminade's reference in GDG Google colors!) */}
           {tab === "overview" && (
             <div className="space-y-6">
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <div className="rounded-2xl bg-[#111318] text-white p-5 space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-white/50">
-                    Événements 2027
+              {/* Top Greeting + Quick Actions */}
+              <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                    {todayLabel}
                   </p>
-                  <p className="text-3xl font-extrabold">{data.events.length}</p>
-                  <p className="text-xs text-[#8AB4F8]">
-                    {data.events.filter((e) => e.status === "upcoming").length} à venir · {data.registrations.length} inscrits internes
-                  </p>
-                </div>
-                <div className="kpi-card rounded-2xl p-5 space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#5F6368]">
-                    Candidatures Calls
-                  </p>
-                  <p className="text-3xl font-extrabold text-[#161519]">{data.applications.length}</p>
-                  <p className="text-xs font-semibold text-[#EA4335]">
-                    {pendingAppsCount} en attente de décision
+                  <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight mt-1">
+                    Bonjour, Chaminade
+                  </h1>
+                  <p className="text-sm text-slate-500 mt-1">
+                    Situation consolidée de la plateforme GDG Lomé &amp; DevFest.
                   </p>
                 </div>
-                <div className="kpi-card rounded-2xl p-5 space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#5F6368]">
-                    Abonnés Newsletter
-                  </p>
-                  <p className="text-3xl font-extrabold text-[#161519]">
-                    {data.newsletterSubscribers.length}
-                  </p>
-                  <p className="text-xs font-semibold text-[#34A853]">
-                    {data.newsletterBroadcasts.length} diffusions envoyées
-                  </p>
-                </div>
-                <div className="kpi-card rounded-2xl p-5 space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#5F6368]">
-                    Communauté &amp; Contenu
-                  </p>
-                  <p className="text-3xl font-extrabold text-[#161519]">
-                    {data.volunteers.length + data.speakers.length}
-                  </p>
-                  <p className="text-xs font-semibold text-[#4285F4]">
-                    {data.volunteers.length} bénévoles · {data.speakers.length} speakers · {data.gallery.length} photos
-                  </p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setTab("events")}
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 hover:border-[#4285F4] cursor-pointer shadow-2xs"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-[#4285F4]" />
+                    Nouvel événement
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("ctas")}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#4285F4] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2b6ee0] cursor-pointer shadow-xs"
+                  >
+                    <MousePointerClick className="h-3.5 w-3.5" />
+                    Gérer les CTA
+                  </button>
                 </div>
               </div>
 
-              <div className="grid gap-6 lg:grid-cols-12">
-                <div className="lg:col-span-8 rounded-2xl border border-[#DFE4ED] bg-white p-5 space-y-4">
-                  <h2 className="text-sm font-bold text-[#161519]">État des modules GDG Lomé</h2>
-                  <div className="space-y-3">
-                    {[
-                      { label: "Calls ouverts sur /nous-rejoindre", pct: Math.round((data.calls.filter((c) => c.active).length / Math.max(1, data.calls.length)) * 100), color: "#4285F4" },
-                      { label: "Speakers assignés aux événements", pct: 100, color: "#34A853" },
-                      { label: "Galerie photos publiées", pct: 92, color: "#F9AB00" },
-                      { label: "Rappels J-7 / J-3 / J-1 configurés", pct: 85, color: "#EA4335" },
-                    ].map((row) => (
-                      <div key={row.label} className="space-y-1.5">
-                        <div className="flex justify-between text-xs font-semibold">
-                          <span>{row.label}</span>
-                          <span>{row.pct}%</span>
-                        </div>
-                        <div className="h-2 rounded-full bg-[#F1F3F6] overflow-hidden">
-                          <div className="h-full rounded-full" style={{ width: row.pct + "%", backgroundColor: row.color }} />
-                        </div>
-                      </div>
-                    ))}
+              {/* Filter Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+                  {[
+                    { id: "30j" as const, label: "30 jours" },
+                    { id: "90j" as const, label: "90 jours" },
+                    { id: "all" as const, label: "Depuis le début" },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setPeriod(p.id)}
+                      className={
+                        "rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer " +
+                        (period === p.id
+                          ? "bg-white text-slate-900 shadow-2xs"
+                          : "text-slate-500 hover:text-slate-800")
+                      }
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExport}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#4285F4] cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Export JSON
+                  </button>
+                  <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#4285F4] cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    Import
+                    <input type="file" accept="application/json" onChange={handleImport} className="hidden" />
+                  </label>
+                </div>
+              </div>
+
+              {/* 4x2 KPI Grid — Card 1 Dark Contrast Hero (#111318) + Cards 2-8 Crisp White */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                {/* Card 1: Dark Contrast Hero */}
+                <div className="rounded-2xl bg-[#111318] text-white p-5 flex flex-col justify-between shadow-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs font-medium text-slate-400">Prochains événements</p>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-[#8AB4F8]">
+                      <Calendar className="h-4 w-4" />
+                    </span>
+                  </div>
+                  <div className="mt-4">
+                    <p className="text-3xl font-bold tracking-tight">{data.events.length}</p>
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      Agenda 2027 · {data.events.filter((e) => e.featured).length} à la une
+                    </p>
                   </div>
                 </div>
 
-                <div className="lg:col-span-4 rounded-2xl border border-[#DFE4ED] bg-white p-5 space-y-3">
-                  <h2 className="text-sm font-bold text-[#161519]">À traiter rapidement</h2>
-                  <div className="space-y-2.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setTab("calls")}
-                      className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-3 text-left hover:border-[#4285F4]"
+                {[
+                  {
+                    label: "Boutons CTA actifs",
+                    value: `${activeCtasCount} / ${(data.settings.homeCtas || []).length}`,
+                    sub: "Pilotés sur la page d'accueil",
+                    icon: MousePointerClick,
+                    bg: "#E8F0FE",
+                    color: "#4285F4",
+                  },
+                  {
+                    label: "Photos en Galerie",
+                    value: String((data.gallery || []).length),
+                    sub: "DevFest 2026, I/O Extended, 2025",
+                    icon: ImageIcon,
+                    bg: "#E6F4EA",
+                    color: "#34A853",
+                  },
+                  {
+                    label: "Affiches J- en attente",
+                    value: String(pendingPostersCount),
+                    sub: "Rappels en pause sans affiche",
+                    icon: Bell,
+                    bg: "#FEF7E0",
+                    color: "#F9AB00",
+                  },
+                  {
+                    label: "Bénévoles & Leads",
+                    value: String(data.volunteers.length),
+                    sub: "Fiches actives sur /benevoles",
+                    icon: Users,
+                    bg: "#E8F0FE",
+                    color: "#4285F4",
+                  },
+                  {
+                    label: "Articles Boutique",
+                    value: String(data.goodies.length),
+                    sub: `${promoGoodiesCount} article(s) en promo`,
+                    icon: ShoppingBag,
+                    bg: "#E6F4EA",
+                    color: "#34A853",
+                  },
+                  {
+                    label: "Règles Automatisations",
+                    value: String(activeRulesCount),
+                    sub: "J-7, J-3, J-1, Jour J & alertes",
+                    icon: Play,
+                    bg: "#FCE8E6",
+                    color: "#EA4335",
+                  },
+                  {
+                    label: "Archives DevFest",
+                    value: String(data.archives.length),
+                    sub: "Éditions 2026 & 2023 publiées",
+                    icon: Archive,
+                    bg: "#FEF7E0",
+                    color: "#F9AB00",
+                  },
+                ].map((kpi) => {
+                  const Icon = kpi.icon;
+                  return (
+                    <div
+                      key={kpi.label}
+                      className="rounded-2xl border border-slate-200/80 bg-white p-5 flex flex-col justify-between"
                     >
-                      <p className="font-bold text-[#161519]">{pendingAppsCount} candidatures en attente</p>
-                      <p className="text-[#5F6368] mt-0.5">Retenir ou recaler en 1 clic avec email auto</p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTab("newsletter")}
-                      className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-3 text-left hover:border-[#4285F4]"
-                    >
-                      <p className="font-bold text-[#161519]">Diffuser une newsletter MailerLite</p>
-                      <p className="text-[#5F6368] mt-0.5">{data.newsletterSubscribers.length} abonnés prêts à recevoir</p>
-                    </button>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs font-medium text-slate-500">{kpi.label}</p>
+                        <span
+                          className="flex h-9 w-9 items-center justify-center rounded-xl"
+                          style={{ backgroundColor: kpi.bg, color: kpi.color }}
+                        >
+                          <Icon className="h-4 w-4" />
+                        </span>
+                      </div>
+                      <div className="mt-4">
+                        <p className="text-2xl font-bold text-slate-900 tracking-tight">
+                          {kpi.value}
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-1">{kpi.sub}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Bottom 2-column split (2/3 Left Progress Table + 1/3 Right "À traiter") */}
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
+                {/* Left 2/3: Events Progress Table */}
+                <div className="xl:col-span-2 rounded-2xl border border-slate-200/80 bg-white p-5">
+                  <div className="flex items-center justify-between gap-2 mb-4">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900">
+                        Prochains événements &amp; préparation
+                      </h2>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Suivi des rendez-vous publiés sur le site public
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setTab("events")}
-                      className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-3 text-left hover:border-[#4285F4]"
+                      className="text-xs font-semibold text-[#4285F4] hover:underline cursor-pointer"
                     >
-                      <p className="font-bold text-[#161519]">Vérifier les inscriptions internes</p>
-                      <p className="text-[#5F6368] mt-0.5">{data.registrations.length} participants enregistrés</p>
+                      Tout voir
                     </button>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wider text-slate-400">
+                          <th className="py-2.5 pr-3 font-semibold">Événement</th>
+                          <th className="py-2.5 px-3 font-semibold">Date</th>
+                          <th className="py-2.5 px-3 font-semibold">Statut</th>
+                          <th className="py-2.5 pl-3 font-semibold">Préparation</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {data.events.map((ev, idx) => {
+                          const pct = idx === 0 ? 85 : idx === 1 ? 65 : 50;
+                          return (
+                            <tr key={ev.id} className="hover:bg-slate-50/70">
+                              <td className="py-3 pr-3 font-semibold text-slate-900">
+                                {ev.title}
+                              </td>
+                              <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
+                                {ev.date}
+                              </td>
+                              <td className="py-3 px-3">
+                                <span
+                                  className={
+                                    "rounded-full px-2.5 py-0.5 text-[10px] font-bold " +
+                                    (ev.featured
+                                      ? "bg-[#E8F0FE] text-[#4285F4]"
+                                      : "bg-slate-100 text-slate-600")
+                                  }
+                                >
+                                  {ev.featured ? "À la une" : "Programmé"}
+                                </span>
+                              </td>
+                              <td className="py-3 pl-3 min-w-[140px]">
+                                <div className="flex items-center gap-2.5">
+                                  <div className="h-2 flex-1 rounded-full bg-slate-100 overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full bg-[#4285F4]"
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-[11px] font-semibold text-slate-600 w-8 text-right">
+                                    {pct}%
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Right 1/3: "À traiter" Actionable Checklist */}
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-5 flex flex-col">
+                  <h2 className="text-sm font-bold text-slate-900">À traiter</h2>
+                  <p className="text-xs text-slate-400 mt-0.5 mb-4">
+                    Actions rapides avant publication ou envoi
+                  </p>
+
+                  <div className="space-y-2.5 flex-1">
+                    {[
+                      {
+                        title: `${pendingPostersCount} affiche(s) J- à uploader`,
+                        sub: "Les rappels attendent l'affiche avant envoi",
+                        icon: Bell,
+                        target: "automations" as SectionTab,
+                      },
+                      {
+                        title: `${activeCtasCount} boutons CTA actifs sur l'accueil`,
+                        sub: "Activer, désactiver ou changer les liens",
+                        icon: MousePointerClick,
+                        target: "ctas" as SectionTab,
+                      },
+                      {
+                        title: "Enrichir la Galerie Photos",
+                        sub: `${(data.gallery || []).length} photos publiées · Ajouter des clichés`,
+                        icon: ImageIcon,
+                        target: "gallery" as SectionTab,
+                      },
+                      {
+                        title: "Vérifier les promos Boutique",
+                        sub: `${promoGoodiesCount} article(s) en promotion active`,
+                        icon: Tag,
+                        target: "goodies" as SectionTab,
+                      },
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.title}
+                          type="button"
+                          onClick={() => setTab(item.target)}
+                          className="w-full flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-left hover:border-[#4285F4]/40 hover:bg-[#E8F0FE]/30 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111318] text-white">
+                              <Icon className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-900 truncate">
+                                {item.title}
+                              </p>
+                              <p className="text-[11px] text-slate-500 truncate">
+                                {item.sub}
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
             </div>
           )}
+
 
           {/* CTAS */}
           {tab === "ctas" && (
@@ -1993,6 +2268,18 @@ export default function AdminDashboardPage() {
                 )
               }
               onDecideApplication={handleDecideApplication}
+              sponsoring={{
+                sponsorDeckUrl:
+                  data.settings.sponsorDeckUrl ?? DEFAULT_SPONSOR_DECK_URL,
+                sponsorDeckEnabled: data.settings.sponsorDeckEnabled ?? true,
+                sponsorTiers: data.settings.sponsorTiers ?? DEFAULT_SPONSOR_TIERS,
+              }}
+              onUpdateSponsoring={(value) =>
+                persist(
+                  { ...data, settings: { ...data.settings, ...value } },
+                  "Dossier de sponsoring et grille tarifaire mis à jour."
+                )
+              }
             />
           )}
 
