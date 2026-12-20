@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -100,6 +100,8 @@ export function NewsletterChat({
   const [testEmailsInput, setTestEmailsInput] = useState(DEFAULT_NEWSLETTER_TEST_EMAILS.join(", "));
   const [testSending, setTestSending] = useState(false);
   const [testResult, setTestResult] = useState<NewsletterTestResult | null>(null);
+  const testSendingRef = useRef(false);
+  const testRequestIdRef = useRef(0);
 
   useEffect(() => {
     try {
@@ -111,6 +113,7 @@ export function NewsletterChat({
   }, []);
 
   const updateTestEmails = (value: string) => {
+    testRequestIdRef.current += 1;
     setTestEmailsInput(value);
     setTestResult(null);
     try {
@@ -127,7 +130,9 @@ export function NewsletterChat({
     parsedTestEmails.valid.length <= MAX_NEWSLETTER_TEST_EMAILS;
 
   const handleSendTest = async () => {
-    if (!canSend || !testEmailsOk || testSending) return;
+    if (!canSend || !testEmailsOk || testSendingRef.current) return;
+    testSendingRef.current = true;
+    const requestId = ++testRequestIdRef.current;
     setTestSending(true);
     setTestResult(null);
     try {
@@ -137,8 +142,11 @@ export function NewsletterChat({
         posterUrl: posterUrl.trim() || undefined,
         testEmails: parsedTestEmails.valid,
       });
-      setTestResult(res);
+      if (testRequestIdRef.current === requestId) {
+        setTestResult(res);
+      }
     } finally {
+      testSendingRef.current = false;
       setTestSending(false);
     }
   };
@@ -576,7 +584,11 @@ export function NewsletterChat({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setShowTestPanel(false)}
+                    onClick={() => {
+                      testRequestIdRef.current += 1;
+                      setShowTestPanel(false);
+                      setTestResult(null);
+                    }}
                     aria-label="Fermer l'envoi de test"
                     className="shrink-0 rounded-lg p-1 text-[#5F6368] hover:bg-[#F1F3F6]"
                   >
@@ -595,12 +607,6 @@ export function NewsletterChat({
                   spellCheck={false}
                   value={testEmailsInput}
                   onChange={(e) => updateTestEmails(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      void handleSendTest();
-                    }
-                  }}
                   placeholder="adresse1@exemple.com, adresse2@exemple.com"
                   className="w-full resize-none rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-medium leading-relaxed text-[#111827] placeholder:font-normal placeholder:text-[#9AA0A6] outline-none transition-colors focus:border-[#4285F4]"
                 />
@@ -686,6 +692,7 @@ export function NewsletterChat({
               <button
                 type="button"
                 onClick={() => {
+                  testRequestIdRef.current += 1;
                   setShowTestPanel((v) => !v);
                   setTestResult(null);
                 }}
