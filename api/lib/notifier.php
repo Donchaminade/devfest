@@ -149,13 +149,14 @@ function buildGdgEmailHtml(array $opts): string {
 
 /**
  * Client SMTP natif (zéro dépendance) — SSL implicite (465) ou STARTTLS (587).
+ * Réutilise une session SMTP authentifiée sur plusieurs envois au sein de la même requête.
  * Retourne [code, texte] de la dernière réponse lue.
  */
 function smtpReadResponse($fp): array {
     $code = 0;
     $text = '';
     while (!feof($fp)) {
-        $line = fgets($fp, 2048);
+        $line = @fgets($fp, 2048);
         if ($line === false) {
             break;
         }
@@ -172,9 +173,22 @@ function smtpReadResponse($fp): array {
     return [$code, trim($text)];
 }
 
+function smtpWriteAll($fp, string $data): bool {
+    $len = strlen($data);
+    $written = 0;
+    while ($written < $len) {
+        $n = @fwrite($fp, substr($data, $written));
+        if ($n === false || $n === 0) {
+            return false;
+        }
+        $written += $n;
+    }
+    return true;
+}
+
 function smtpCommand($fp, ?string $command, array $expectedCodes): array {
     if ($command !== null) {
-        if (@fwrite($fp, $command . "\r\n") === false) {
+        if (!smtpWriteAll($fp, $command . "\r\n")) {
             return [0, 'write failed', false];
         }
     }
@@ -211,11 +225,52 @@ function smtpLogFailure(string $stage, int $code, string $text): void {
     error_log("[GDG SMTP] échec à l'étape {$stage} (code {$code}) : {$safe}");
 }
 
-function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null): bool {
-    $to = trim($to);
-    if (!filter_var($to, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $to)) {
-        return false;
+function &smtpSessionState(): array {
+    static $state = [
+        'fp' => null,
+        'configKey' => '',
+        'sentInSession' => 0,
+        'consecutiveConnectFailures' => 0,
+        'connectFailedKey' => '',
+        'authFailedKey' => '',
+        'shutdownRegistered' => false,
+    ];
+    return $state;
+}
+
+function smtpDropSocket(bool $graceful = true): void {
+    $state = &smtpSessionState();
+    $fp = $state['fp'];
+    $state['fp'] = null;
+    $state['configKey'] = '';
+    $state['sentInSession'] = 0;
+    if (is_resource($fp)) {
+        if ($graceful && !feof($fp)) {
+            @stream_set_timeout($fp, 3);
+            if (@fwrite($fp, "QUIT\r\n") !== false) {
+                @smtpReadResponse($fp);
+            }
+        }
+        @fclose($fp);
     }
+}
+
+function smtpCloseSession(bool $graceful = true): void {
+    smtpDropSocket($graceful);
+    $state = &smtpSessionState();
+    $state['consecutiveConnectFailures'] = 0;
+    $state['connectFailedKey'] = '';
+    $state['authFailedKey'] = '';
+}
+
+function smtpResetOrDrop($fp): void {
+    [, , $resetOk] = smtpCommand($fp, 'RSET', [250]);
+    if (!$resetOk) {
+        smtpDropSocket(false);
+    }
+}
+
+function smtpLoadConfig(): array {
     $host = trim(envVal('SMTP_HOST'));
     $port = (int)envVal('SMTP_PORT', '465');
     $encryption = strtolower(trim(envVal('SMTP_ENCRYPTION', $port === 587 ? 'tls' : 'ssl')));
@@ -224,6 +279,49 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
     $fromEmail = smtpFromEmail();
     $fromName = trim(envVal('SMTP_FROM_NAME', 'GDG Lomé')) ?: 'GDG Lomé';
     $timeout = max(5, (int)envVal('SMTP_TIMEOUT', '20'));
+    $maxPerSession = max(1, (int)envVal('SMTP_MAX_PER_SESSION', '50'));
+    $configKey = hash('sha256', implode("\0", [$host, (string)$port, $encryption, $user, $pass]));
+
+    return [
+        'host' => $host,
+        'port' => $port,
+        'encryption' => $encryption,
+        'user' => $user,
+        'pass' => $pass,
+        'fromEmail' => $fromEmail,
+        'fromName' => $fromName,
+        'timeout' => $timeout,
+        'maxPerSession' => $maxPerSession,
+        'configKey' => $configKey,
+    ];
+}
+
+function smtpGetSession(array $cfg) {
+    $state = &smtpSessionState();
+    if (!$state['shutdownRegistered']) {
+        register_shutdown_function('smtpCloseSession');
+        $state['shutdownRegistered'] = true;
+    }
+
+    if ($state['authFailedKey'] === $cfg['configKey']) {
+        return null;
+    }
+    if ($state['connectFailedKey'] === $cfg['configKey'] && $state['consecutiveConnectFailures'] >= 2) {
+        return null;
+    }
+
+    if ($state['fp'] !== null) {
+        $alive = is_resource($state['fp']) && !feof($state['fp']);
+        if ($alive && $state['configKey'] === $cfg['configKey'] && $state['sentInSession'] < $cfg['maxPerSession']) {
+            return $state['fp'];
+        }
+        smtpDropSocket($alive);
+    }
+
+    $host = $cfg['host'];
+    $port = $cfg['port'];
+    $encryption = $cfg['encryption'];
+    $timeout = $cfg['timeout'];
 
     $implicitSsl = ($encryption === 'ssl' || $encryption === 'smtps');
     $remote = ($implicitSsl ? 'ssl://' : 'tcp://') . $host . ':' . $port;
@@ -240,28 +338,34 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
     $fp = @stream_socket_client($remote, $errno, $errstr, $timeout, STREAM_CLIENT_CONNECT, $context);
     if ($fp === false) {
         smtpLogFailure('connexion', $errno, $errstr);
-        return false;
+        if ($state['connectFailedKey'] !== $cfg['configKey']) {
+            $state['consecutiveConnectFailures'] = 0;
+            $state['connectFailedKey'] = $cfg['configKey'];
+        }
+        $state['consecutiveConnectFailures']++;
+        return null;
     }
     stream_set_timeout($fp, $timeout);
 
-    $ok = false;
     $stage = 'bannière';
+    $lastCode = 0;
+    $authFailed = false;
     try {
-        [, $text, $good] = smtpCommand($fp, null, [220]);
+        [$lastCode, $text, $good] = smtpCommand($fp, null, [220]);
         if (!$good) {
             throw new RuntimeException($text);
         }
 
         $ehloName = 'gdglome.org';
         $stage = 'EHLO';
-        [, $text, $good] = smtpCommand($fp, "EHLO {$ehloName}", [250]);
+        [$lastCode, $text, $good] = smtpCommand($fp, "EHLO {$ehloName}", [250]);
         if (!$good) {
             throw new RuntimeException($text);
         }
 
         if (!$implicitSsl && $encryption !== 'none') {
             $stage = 'STARTTLS';
-            [, $text, $good] = smtpCommand($fp, 'STARTTLS', [220]);
+            [$lastCode, $text, $good] = smtpCommand($fp, 'STARTTLS', [220]);
             if (!$good) {
                 throw new RuntimeException($text);
             }
@@ -273,93 +377,163 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
                 $crypto |= STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT;
             }
             if (@stream_socket_enable_crypto($fp, true, $crypto) !== true) {
+                $lastCode = 0;
                 throw new RuntimeException('négociation TLS échouée');
             }
             $stage = 'EHLO (après STARTTLS)';
-            [, $text, $good] = smtpCommand($fp, "EHLO {$ehloName}", [250]);
+            [$lastCode, $text, $good] = smtpCommand($fp, "EHLO {$ehloName}", [250]);
             if (!$good) {
                 throw new RuntimeException($text);
             }
         }
 
         $stage = 'AUTH LOGIN';
-        [, $text, $good] = smtpCommand($fp, 'AUTH LOGIN', [334]);
+        [$lastCode, $text, $good] = smtpCommand($fp, 'AUTH LOGIN', [334]);
         if (!$good) {
+            $authFailed = ($lastCode >= 500 && $lastCode < 600);
             throw new RuntimeException($text);
         }
         $stage = 'AUTH utilisateur';
-        [, $text, $good] = smtpCommand($fp, base64_encode($user), [334]);
+        [$lastCode, $text, $good] = smtpCommand($fp, base64_encode($cfg['user']), [334]);
         if (!$good) {
+            $authFailed = ($lastCode >= 500 && $lastCode < 600);
             throw new RuntimeException($text);
         }
         $stage = 'AUTH mot de passe';
-        [$code, , $good] = smtpCommand($fp, base64_encode($pass), [235]);
+        [$lastCode, , $good] = smtpCommand($fp, base64_encode($cfg['pass']), [235]);
         if (!$good) {
-            throw new RuntimeException('authentification refusée (code ' . $code . ')');
+            $authFailed = ($lastCode >= 500 && $lastCode < 600);
+            throw new RuntimeException('authentification refusée (code ' . $lastCode . ')');
         }
-
-        $stage = 'MAIL FROM';
-        [, $text, $good] = smtpCommand($fp, "MAIL FROM:<{$fromEmail}>", [250]);
-        if (!$good) {
-            throw new RuntimeException($text);
-        }
-        $stage = 'RCPT TO';
-        [, $text, $good] = smtpCommand($fp, "RCPT TO:<{$to}>", [250, 251]);
-        if (!$good) {
-            throw new RuntimeException($text);
-        }
-        $stage = 'DATA';
-        [, $text, $good] = smtpCommand($fp, 'DATA', [354]);
-        if (!$good) {
-            throw new RuntimeException($text);
-        }
-
-        $domain = substr(strrchr($fromEmail, '@') ?: '@gdglome.org', 1);
-        $headers = [
-            'Date: ' . date('r'),
-            'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $domain . '>',
-            'From: ' . smtpEncodeHeader($fromName) . " <{$fromEmail}>",
-            'Reply-To: <' . $fromEmail . '>',
-            "To: <{$to}>",
-            'Subject: ' . smtpEncodeHeader($subject),
-            'MIME-Version: 1.0',
-            'Content-Type: text/html; charset=UTF-8',
-            'Content-Transfer-Encoding: base64',
-            'X-Mailer: GDG Lome Notifier',
-        ];
-        if ($unsubscribeUrl !== null && trim($unsubscribeUrl) !== '') {
-            $unsub = trim(preg_replace('/[\r\n<>]+/', '', $unsubscribeUrl) ?? '');
-            if ($unsub !== '') {
-                $headers[] = "List-Unsubscribe: <{$unsub}>";
+    } catch (Throwable $e) {
+        smtpLogFailure($stage, $lastCode, $e->getMessage());
+        if ($authFailed) {
+            $state['authFailedKey'] = $cfg['configKey'];
+        } else {
+            if ($state['connectFailedKey'] !== $cfg['configKey']) {
+                $state['consecutiveConnectFailures'] = 0;
+                $state['connectFailedKey'] = $cfg['configKey'];
             }
+            $state['consecutiveConnectFailures']++;
+        }
+        @fwrite($fp, "QUIT\r\n");
+        @fclose($fp);
+        return null;
+    }
+
+    $state['fp'] = $fp;
+    $state['configKey'] = $cfg['configKey'];
+    $state['sentInSession'] = 0;
+    $state['consecutiveConnectFailures'] = 0;
+    $state['connectFailedKey'] = '';
+    return $fp;
+}
+
+function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null): bool {
+    $to = trim($to);
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $to)) {
+        return false;
+    }
+    $cfg = smtpLoadConfig();
+    $fromEmail = $cfg['fromEmail'];
+    $fromName = $cfg['fromName'];
+
+    $domain = substr(strrchr($fromEmail, '@') ?: '@gdglome.org', 1);
+    $headers = [
+        'Date: ' . date('r'),
+        'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $domain . '>',
+        'From: ' . smtpEncodeHeader($fromName) . " <{$fromEmail}>",
+        'Reply-To: <' . $fromEmail . '>',
+        "To: <{$to}>",
+        'Subject: ' . smtpEncodeHeader($subject),
+        'MIME-Version: 1.0',
+        'Content-Type: text/html; charset=UTF-8',
+        'Content-Transfer-Encoding: base64',
+        'X-Mailer: GDG Lome Notifier',
+    ];
+    if ($unsubscribeUrl !== null && trim($unsubscribeUrl) !== '') {
+        $unsub = trim(preg_replace('/[\r\n<>]+/', '', $unsubscribeUrl) ?? '');
+        if ($unsub !== '') {
+            $headers[] = "List-Unsubscribe: <{$unsub}>";
+        }
+    }
+
+    $body = chunk_split(base64_encode($html), 76, "\r\n");
+    $message = implode("\r\n", $headers) . "\r\n\r\n" . $body;
+    $message = preg_replace('/\r\n|\r|\n/', "\r\n", $message) ?? $message;
+    // Dot-stuffing : une ligne commençant par « . » est doublée.
+    $message = preg_replace('/^\./m', '..', $message) ?? $message;
+    $message = rtrim($message, "\r\n") . "\r\n.\r\n";
+
+    $state = &smtpSessionState();
+    for ($attempt = 0; $attempt < 2; $attempt++) {
+        $reused = ($state['fp'] !== null && $state['configKey'] === $cfg['configKey'] && $state['sentInSession'] < $cfg['maxPerSession']);
+        $fp = smtpGetSession($cfg);
+        if ($fp === null) {
+            return false;
         }
 
-        $body = chunk_split(base64_encode($html), 76, "\r\n");
-        $message = implode("\r\n", $headers) . "\r\n\r\n" . $body;
-        $message = preg_replace('/\r\n|\r|\n/', "\r\n", $message) ?? $message;
-        // Dot-stuffing : une ligne commençant par « . » est doublée.
-        $message = preg_replace('/^\./m', '..', $message) ?? $message;
-        $message = rtrim($message, "\r\n") . "\r\n.\r\n";
+        [$code, $text, $good] = smtpCommand($fp, "MAIL FROM:<{$fromEmail}>", [250]);
+        if (!$good) {
+            if ($code === 0 || $code === 421) {
+                smtpDropSocket(false);
+                if ($reused && $attempt === 0) {
+                    continue;
+                }
+            } else {
+                smtpResetOrDrop($fp);
+            }
+            smtpLogFailure('MAIL FROM', $code, $text);
+            return false;
+        }
 
-        $stage = 'envoi du message';
-        if (@fwrite($fp, $message) === false) {
-            throw new RuntimeException('écriture impossible');
+        [$code, $text, $good] = smtpCommand($fp, "RCPT TO:<{$to}>", [250, 251]);
+        if (!$good) {
+            if ($code === 0 || $code === 421) {
+                smtpDropSocket(false);
+                if ($reused && $attempt === 0) {
+                    continue;
+                }
+            } else {
+                smtpResetOrDrop($fp);
+            }
+            smtpLogFailure('RCPT TO', $code, $text);
+            return false;
+        }
+
+        [$code, $text, $good] = smtpCommand($fp, 'DATA', [354]);
+        if (!$good) {
+            if ($code === 0 || $code === 421) {
+                smtpDropSocket(false);
+                if ($reused && $attempt === 0) {
+                    continue;
+                }
+            } else {
+                smtpResetOrDrop($fp);
+            }
+            smtpLogFailure('DATA', $code, $text);
+            return false;
+        }
+
+        if (!smtpWriteAll($fp, $message)) {
+            smtpDropSocket(false);
+            smtpLogFailure('envoi du message', 0, 'écriture impossible');
+            return false;
         }
         [$code, $text] = smtpReadResponse($fp);
         if ($code !== 250) {
-            throw new RuntimeException($text !== '' ? $text : 'réponse ' . $code);
+            if ($code === 0 || $code === 421) {
+                smtpDropSocket(false);
+            }
+            smtpLogFailure('envoi du message', $code, $text !== '' ? $text : 'réponse ' . $code);
+            return false;
         }
-        $ok = true;
 
-        @fwrite($fp, "QUIT\r\n");
-        smtpReadResponse($fp);
-    } catch (Throwable $e) {
-        smtpLogFailure($stage, 0, $e->getMessage());
-        @fwrite($fp, "QUIT\r\n");
-    } finally {
-        @fclose($fp);
+        $state['sentInSession']++;
+        return true;
     }
-    return $ok;
+
+    return false;
 }
 
 function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null): bool {
@@ -517,32 +691,39 @@ function sendNewEventAlertToSubscribers(PDO $pdo, array $event): array {
 
     $sent = 0;
     $failed = 0;
-    foreach ($subscribers as $sub) {
-        $email = trim((string)($sub['email'] ?? ''));
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            continue;
+    if (!empty($subscribers)) {
+        @ignore_user_abort(true);
+    }
+    try {
+        foreach ($subscribers as $sub) {
+            $email = trim((string)($sub['email'] ?? ''));
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                continue;
+            }
+            $token = ensureSubscriberUnsubscribeToken($pdo, $sub);
+            $unsubUrl = buildUnsubscribeUrl($token);
+            $ok = sendNotificationEmail($email, $subject, $body, $posterUrl, [
+                'title' => $title,
+                'badge' => "Nouvel événement · {$category}",
+                'badgeColor' => '#4285F4',
+                'meta' => [
+                    'Date' => $dateFormatted,
+                    'Horaire' => "{$startTime} – {$endTime} (GMT)",
+                    'Lieu' => $venueLine,
+                ],
+                'ctaLabel' => "S'inscrire à l'événement",
+                'ctaUrl' => $ctaUrl,
+                'ctaColor' => '#4285F4',
+                'unsubscribeUrl' => $unsubUrl,
+            ]);
+            if ($ok) {
+                $sent++;
+            } else {
+                $failed++;
+            }
         }
-        $token = ensureSubscriberUnsubscribeToken($pdo, $sub);
-        $unsubUrl = buildUnsubscribeUrl($token);
-        $ok = sendNotificationEmail($email, $subject, $body, $posterUrl, [
-            'title' => $title,
-            'badge' => "Nouvel événement · {$category}",
-            'badgeColor' => '#4285F4',
-            'meta' => [
-                'Date' => $dateFormatted,
-                'Horaire' => "{$startTime} – {$endTime} (GMT)",
-                'Lieu' => $venueLine,
-            ],
-            'ctaLabel' => "S'inscrire à l'événement",
-            'ctaUrl' => $ctaUrl,
-            'ctaColor' => '#4285F4',
-            'unsubscribeUrl' => $unsubUrl,
-        ]);
-        if ($ok) {
-            $sent++;
-        } else {
-            $failed++;
-        }
+    } finally {
+        smtpCloseSession();
     }
 
     try {
@@ -816,32 +997,39 @@ Détails : {$description}" : '');
 
     $sent = 0;
     $failed = 0;
-    foreach ($subscribers as $sub) {
-        $email = trim((string)($sub['email'] ?? ''));
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            continue;
+    if (!empty($subscribers)) {
+        @ignore_user_abort(true);
+    }
+    try {
+        foreach ($subscribers as $sub) {
+            $email = trim((string)($sub['email'] ?? ''));
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                continue;
+            }
+            $token = ensureSubscriberUnsubscribeToken($pdo, $sub);
+            $unsubUrl = buildUnsubscribeUrl($token);
+            $ok = sendNotificationEmail($email, $subject, $body, $posterUrl, [
+                'title' => $headline,
+                'badge' => $badge,
+                'badgeColor' => $badgeColor,
+                'meta' => $meta,
+                'extraHtml' => $extraImagesHtml,
+                'ctaLabel' => 'Voir la fiche sur GDG Lomé',
+                'ctaUrl' => $pageUrl,
+                'ctaColor' => '#4285F4',
+                'secondaryCtaLabel' => 'Envoyer un message sur WhatsApp',
+                'secondaryCtaUrl' => $whatsappUrl,
+                'secondaryCtaColor' => '#34A853',
+                'unsubscribeUrl' => $unsubUrl,
+            ]);
+            if ($ok) {
+                $sent++;
+            } else {
+                $failed++;
+            }
         }
-        $token = ensureSubscriberUnsubscribeToken($pdo, $sub);
-        $unsubUrl = buildUnsubscribeUrl($token);
-        $ok = sendNotificationEmail($email, $subject, $body, $posterUrl, [
-            'title' => $headline,
-            'badge' => $badge,
-            'badgeColor' => $badgeColor,
-            'meta' => $meta,
-            'extraHtml' => $extraImagesHtml,
-            'ctaLabel' => 'Voir la fiche sur GDG Lomé',
-            'ctaUrl' => $pageUrl,
-            'ctaColor' => '#4285F4',
-            'secondaryCtaLabel' => 'Envoyer un message sur WhatsApp',
-            'secondaryCtaUrl' => $whatsappUrl,
-            'secondaryCtaColor' => '#34A853',
-            'unsubscribeUrl' => $unsubUrl,
-        ]);
-        if ($ok) {
-            $sent++;
-        } else {
-            $failed++;
-        }
+    } finally {
+        smtpCloseSession();
     }
 
     if ($itemId > 0 && $sent > 0) {

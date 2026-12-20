@@ -1837,24 +1837,31 @@ try {
         $subs = $pdo->query('SELECT * FROM newsletter_subscribers WHERE active = 1')->fetchAll();
         $sentCount = 0;
         $failedCount = 0;
-        foreach ($subs as $sub) {
-            $email = trim((string)($sub['email'] ?? ''));
-            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) continue;
-            $token = ensureSubscriberUnsubscribeToken($pdo, $sub);
-            $ok = sendNotificationEmail($email, $subject, $body, $posterUrl !== '' ? $posterUrl : null, [
-                'title' => $subject,
-                'badge' => 'Newsletter GDG Lomé',
-                'badgeColor' => '#4285F4',
-                'ctaLabel' => 'Visiter GDG Lomé',
-                'ctaUrl' => publicSiteBaseUrl(),
-                'ctaColor' => '#4285F4',
-                'unsubscribeUrl' => buildUnsubscribeUrl($token),
-            ]);
-            if ($ok) {
-                $sentCount++;
-            } else {
-                $failedCount++;
+        if (!empty($subs)) {
+            @ignore_user_abort(true);
+        }
+        try {
+            foreach ($subs as $sub) {
+                $email = trim((string)($sub['email'] ?? ''));
+                if (!filter_var($email, FILTER_VALIDATE_EMAIL)) continue;
+                $token = ensureSubscriberUnsubscribeToken($pdo, $sub);
+                $ok = sendNotificationEmail($email, $subject, $body, $posterUrl !== '' ? $posterUrl : null, [
+                    'title' => $subject,
+                    'badge' => 'Newsletter GDG Lomé',
+                    'badgeColor' => '#4285F4',
+                    'ctaLabel' => 'Visiter GDG Lomé',
+                    'ctaUrl' => publicSiteBaseUrl(),
+                    'ctaColor' => '#4285F4',
+                    'unsubscribeUrl' => buildUnsubscribeUrl($token),
+                ]);
+                if ($ok) {
+                    $sentCount++;
+                } else {
+                    $failedCount++;
+                }
             }
+        } finally {
+            smtpCloseSession();
         }
 
         $via = 'native';

@@ -18,6 +18,11 @@ function runEventReminders(PDO $pdo): array {
     $today = new DateTimeImmutable('today');
     $fired = [];
 
+    if (!empty($events) && !empty($rules) && PHP_SAPI !== 'cli') {
+        @ignore_user_abort(true);
+    }
+
+    try {
     foreach ($events as $evt) {
         $evtDate = new DateTimeImmutable((string)$evt['event_date']);
         $daysLeft = (int)$today->diff($evtDate)->format('%r%a');
@@ -208,6 +213,9 @@ function runEventReminders(PDO $pdo): array {
                 ];
             }
         }
+    }
+    } finally {
+        smtpCloseSession();
     }
 
     return $fired;
