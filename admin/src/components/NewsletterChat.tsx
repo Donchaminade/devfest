@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   Mail,
   Send,
+  FlaskConical,
   Settings,
   Trash2,
   Upload,
@@ -23,6 +24,14 @@ import {
   NewsletterSubscriber,
 } from "@/lib/admin-store";
 import { DataTableShell } from "./DataTableShell";
+import {
+  DEFAULT_NEWSLETTER_TEST_EMAILS,
+  MAX_NEWSLETTER_TEST_EMAILS,
+  NEWSLETTER_TEST_EMAILS_STORAGE_KEY,
+  NewsletterTestResult,
+  parseTestEmails,
+  sendNewsletterTest,
+} from "@/lib/api";
 
 interface NewsletterChatProps {
   subscribers: NewsletterSubscriber[];
@@ -45,6 +54,13 @@ function viaLabel(via: NewsletterBroadcast["via"]) {
   if (via === "native") return "Hostinger natif";
   if (via === "mailerlite") return "MailerLite";
   return "Mode local";
+}
+
+function transportLabel(t: NewsletterTestResult["transport"]) {
+  if (t === "smtp") return "SMTP (boîte GDG Lomé)";
+  if (t === "native_mail") return "mail natif du serveur";
+  if (t === "capture") return "capture locale (aucun envoi réel)";
+  return "simulation locale (aucun envoi réel)";
 }
 
 function formatSentAt(value: string) {
@@ -78,6 +94,54 @@ export function NewsletterChat({
   const [posterUrl, setPosterUrl] = useState("");
   const [uploading, setUploading] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+
+  // Envoi de test ciblé (adresses de test uniquement)
+  const [showTestPanel, setShowTestPanel] = useState(false);
+  const [testEmailsInput, setTestEmailsInput] = useState(DEFAULT_NEWSLETTER_TEST_EMAILS.join(", "));
+  const [testSending, setTestSending] = useState(false);
+  const [testResult, setTestResult] = useState<NewsletterTestResult | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(NEWSLETTER_TEST_EMAILS_STORAGE_KEY);
+      if (saved !== null && saved.trim() !== "") setTestEmailsInput(saved);
+    } catch {
+      /* localStorage indisponible */
+    }
+  }, []);
+
+  const updateTestEmails = (value: string) => {
+    setTestEmailsInput(value);
+    setTestResult(null);
+    try {
+      localStorage.setItem(NEWSLETTER_TEST_EMAILS_STORAGE_KEY, value);
+    } catch {
+      /* localStorage indisponible */
+    }
+  };
+
+  const parsedTestEmails = useMemo(() => parseTestEmails(testEmailsInput), [testEmailsInput]);
+  const testEmailsOk =
+    parsedTestEmails.invalid.length === 0 &&
+    parsedTestEmails.valid.length >= 1 &&
+    parsedTestEmails.valid.length <= MAX_NEWSLETTER_TEST_EMAILS;
+
+  const handleSendTest = async () => {
+    if (!canSend || !testEmailsOk || testSending) return;
+    setTestSending(true);
+    setTestResult(null);
+    try {
+      const res = await sendNewsletterTest({
+        subject: subject.trim(),
+        message: body.trim(),
+        posterUrl: posterUrl.trim() || undefined,
+        testEmails: parsedTestEmails.valid,
+      });
+      setTestResult(res);
+    } finally {
+      setTestSending(false);
+    }
+  };
 
   // History state
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -497,12 +561,120 @@ export function NewsletterChat({
             )}
           </div>
 
-          <div className="flex flex-col gap-3 border-t border-slate-200 bg-[#F8FAFC] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          {showTestPanel && (
+            <div id="nl-test-panel" className="border-t border-slate-200 bg-white px-5 py-4 sm:px-6">
+              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+                <div className="mb-3 flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E8F0FE] text-[#4285F4]">
+                      <FlaskConical className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#111827]">Envoi de test</p>
+                      <p className="text-[11px] text-[#5F6368]">Le sujet sera préfixé par [TEST].</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowTestPanel(false)}
+                    aria-label="Fermer l'envoi de test"
+                    className="shrink-0 rounded-lg p-1 text-[#5F6368] hover:bg-[#F1F3F6]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <label htmlFor="nl-test-emails" className="mb-1.5 block text-xs font-bold text-[#111827]">
+                  Adresses de test
+                </label>
+                <textarea
+                  id="nl-test-emails"
+                  rows={3}
+                  inputMode="email"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={testEmailsInput}
+                  onChange={(e) => updateTestEmails(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleSendTest();
+                    }
+                  }}
+                  placeholder="adresse1@exemple.com, adresse2@exemple.com"
+                  className="w-full resize-none rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-medium leading-relaxed text-[#111827] placeholder:font-normal placeholder:text-[#9AA0A6] outline-none transition-colors focus:border-[#4285F4]"
+                />
+                <p className="mt-1.5 text-[11px] leading-relaxed text-[#5F6368]">
+                  Envoie uniquement à ces adresses (max 5) — aucun des {activeCount} abonnés ne sera contacté.
+                </p>
+                {parsedTestEmails.invalid.length > 0 && (
+                  <p className="mt-1 text-[11px] font-semibold text-[#C5221F]">
+                    Adresse invalide : {parsedTestEmails.invalid.join(", ")}
+                  </p>
+                )}
+                {parsedTestEmails.invalid.length === 0 && parsedTestEmails.valid.length > MAX_NEWSLETTER_TEST_EMAILS && (
+                  <p className="mt-1 text-[11px] font-semibold text-[#C5221F]">Maximum 5 adresses de test.</p>
+                )}
+                {parsedTestEmails.invalid.length === 0 && parsedTestEmails.valid.length === 0 && (
+                  <p className="mt-1 text-[11px] font-semibold text-[#C5221F]">Indiquez au moins une adresse de test.</p>
+                )}
+
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-[11px] text-[#5F6368]">
+                    {!canSend
+                      ? "Renseignez l'objet et le message pour envoyer un test."
+                      : parsedTestEmails.valid.length + " adresse" + (parsedTestEmails.valid.length > 1 ? "s" : "") + " de test"}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleSendTest()}
+                    disabled={!canSend || !testEmailsOk || testSending}
+                    className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#4285F4] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#2b6ee0] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <FlaskConical className="h-3.5 w-3.5" />
+                    {testSending ? "Envoi du test..." : "Confirmer l'envoi test"}
+                  </button>
+                </div>
+
+                {testResult && (
+                  <div
+                    role="status"
+                    className={
+                      "mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] font-semibold " +
+                      (testResult.ok && testResult.failed === 0
+                        ? "border-[#CEEAD6] bg-[#E6F4EA] text-[#137333]"
+                        : "border-[#FCE8E6] bg-[#FCE8E6]/60 text-[#C5221F]")
+                    }
+                  >
+                    {testResult.ok && testResult.failed === 0 ? (
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <X className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span className="min-w-0 break-words">
+                      {testResult.ok
+                        ? "Test envoyé à " +
+                          testResult.sent +
+                          " adresse" +
+                          (testResult.sent > 1 ? "s" : "") +
+                          (testResult.failed > 0 ? " · " + testResult.failed + " échec" + (testResult.failed > 1 ? "s" : "") : "") +
+                          " · transport : " +
+                          transportLabel(testResult.transport) +
+                          (testResult.simulated ? " · mode démonstration" : "")
+                        : testResult.error || "L'envoi du test a échoué."}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3 border-t border-slate-200 bg-[#F8FAFC] px-5 py-4 sm:px-6">
             <p className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11px] text-[#5F6368]">
               <Mail className="h-3.5 w-3.5" />
               Envoi natif Hostinger · {activeCount} destinataire{activeCount > 1 ? "s" : ""}
             </p>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:shrink-0">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
               <button
                 type="button"
                 onClick={() => setShowPreview((v) => !v)}
@@ -512,9 +684,27 @@ export function NewsletterChat({
                 {showPreview ? "Masquer l'aperçu" : "Aperçu"}
               </button>
               <button
+                type="button"
+                onClick={() => {
+                  setShowTestPanel((v) => !v);
+                  setTestResult(null);
+                }}
+                aria-expanded={showTestPanel}
+                aria-controls="nl-test-panel"
+                className={
+                  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-4 py-2.5 text-xs font-bold transition-colors " +
+                  (showTestPanel
+                    ? "border-[#4285F4] bg-[#E8F0FE] text-[#1A56DB]"
+                    : "adm-btn-soft border-slate-200 bg-white text-[#111827]")
+                }
+              >
+                <FlaskConical className="h-3.5 w-3.5 text-[#4285F4]" />
+                Envoyer un test
+              </button>
+              <button
                 type="submit"
                 disabled={!canSend}
-                className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#4285F4] px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#2b6ee0] disabled:cursor-not-allowed disabled:opacity-50"
+                className="col-span-2 inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#4285F4] px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#2b6ee0] disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-1"
               >
                 <Send className="h-4 w-4" />
                 Envoyer à tous ({activeCount})
