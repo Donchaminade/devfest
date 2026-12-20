@@ -13,6 +13,7 @@ import {
   Send,
 } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
+import { CallGuidelines } from "@/components/CallGuidelines";
 import {
   SponsorDeckBanner,
   SponsorPricingGrid,
@@ -280,6 +281,8 @@ export function CallPageClient({ callType }: { callType: CallType }) {
               />
             </div>
           )}
+
+          {!isPartenariat && <CallGuidelines callType={callType} />}
 
           <div ref={formAnchorRef} className="grid scroll-mt-24 gap-8 lg:grid-cols-12 items-start">
             <div className="lg:col-span-5 space-y-5 lg:sticky lg:top-24">

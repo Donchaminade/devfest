@@ -18,6 +18,7 @@ import {
 } from "@/lib/admin-store";
 import { DataTableShell } from "./DataTableShell";
 import { SponsoringManager, SponsoringValue } from "./SponsoringManager";
+import { OnOffRadio, StatusBadge, computeCallStatus } from "./OnOffRadio";
 
 interface CallsManagerProps {
   calls: AdminCallConfig[];
@@ -212,19 +213,26 @@ export function CallsManager({
                 />
                 <h3 className="text-sm font-bold text-[#161519]">{c.title}</h3>
               </div>
-              <button
-                type="button"
-                onClick={() => onUpdateCall({ ...c, active: !c.active })}
-                className={
-                  "rounded-full px-3 py-1 text-[11px] font-bold transition-colors " +
-                  (c.active
-                    ? "bg-[#E6F4EA] text-[#137333]"
-                    : "bg-[#FCE8E6] text-[#C5221F]")
-                }
-              >
-                {c.active ? "ON · Actif" : "OFF · Fermé"}
-              </button>
             </div>
+
+            <OnOffRadio
+              name={"call-active-" + c.type}
+              value={c.active}
+              onChange={(next) => onUpdateCall({ ...c, active: next })}
+              onLabel="ON · Ouvert"
+              offLabel="OFF · Fermé"
+              ariaLabel={"Activation de " + c.title}
+            />
+
+            {(() => {
+              const st = computeCallStatus(c);
+              return (
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge positive={st.open}>Statut actuel : {st.label}</StatusBadge>
+                  {st.detail && <span className="text-[11px] text-[#5F6368]">({st.detail})</span>}
+                </div>
+              );
+            })()}
 
             <div className="grid gap-2 sm:grid-cols-2">
               <div>

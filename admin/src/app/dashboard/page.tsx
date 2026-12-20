@@ -50,6 +50,7 @@ import { DataTableShell } from "@/components/DataTableShell";
 import { SpeakersManager } from "@/components/SpeakersManager";
 import { CallsManager } from "@/components/CallsManager";
 import { NewsletterChat } from "@/components/NewsletterChat";
+import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
 
 type SectionTab =
   | "overview"
@@ -1058,26 +1059,30 @@ export default function AdminDashboardPage() {
                 {data.settings.homeCtas.map((cta) => (
                   <div
                     key={cta.id}
-                    className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-4 grid gap-3 md:grid-cols-12 items-center"
+                    className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-4 space-y-3"
                   >
-                    <div className="md:col-span-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <p className="text-xs font-bold text-[#161519]">{cta.slot}</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = data.settings.homeCtas.map((x) =>
-                            x.id === cta.id ? { ...x, enabled: !x.enabled } : x
-                          );
-                          persist({ ...data, settings: { ...data.settings, homeCtas: next } }, "CTA mis à jour.");
-                        }}
-                        className={
-                          "mt-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold " +
-                          (cta.enabled ? "bg-[#E6F4EA] text-[#137333]" : "bg-[#FCE8E6] text-[#C5221F]")
-                        }
-                      >
-                        {cta.enabled ? "Actif" : "Désactivé"}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <OnOffRadio
+                          name={"cta-enabled-" + cta.id}
+                          value={cta.enabled}
+                          onChange={(nextEnabled) => {
+                            const next = data.settings.homeCtas.map((x) =>
+                              x.id === cta.id ? { ...x, enabled: nextEnabled } : x
+                            );
+                            persist({ ...data, settings: { ...data.settings, homeCtas: next } }, "CTA mis à jour.");
+                          }}
+                          onLabel="ON · Activé (Visible)"
+                          offLabel="OFF · Désactivé (Masqué)"
+                          ariaLabel={"Affichage du bouton " + cta.slot}
+                        />
+                        <StatusBadge positive={cta.enabled}>
+                            Statut actuel : {cta.enabled ? "Activé (Visible)" : "Désactivé (Masqué)"}
+                          </StatusBadge>
+                      </div>
                     </div>
+                    <div className="grid gap-3 md:grid-cols-2">
                     <input
                       type="text"
                       value={cta.label}
@@ -1087,7 +1092,7 @@ export default function AdminDashboardPage() {
                         );
                         persist({ ...data, settings: { ...data.settings, homeCtas: next } });
                       }}
-                      className="md:col-span-4 rounded-lg border border-[#DFE4ED] bg-white px-3 py-2 text-xs"
+                      className="rounded-lg border border-[#DFE4ED] bg-white px-3 py-2 text-xs"
                     />
                     <input
                       type="text"
@@ -1100,6 +1105,7 @@ export default function AdminDashboardPage() {
                       }}
                       className="md:col-span-5 rounded-lg border border-[#DFE4ED] bg-white px-3 py-2 text-xs"
                     />
+                    </div>
                   </div>
                 ))}
               </div>
