@@ -62,9 +62,21 @@ export function SiteDataProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    let requestId = 0;
+    let controller: AbortController | null = null;
+
     const refresh = () => {
-      loadPublicSiteData().then((loaded) => {
-        if (active) setData(loaded);
+      controller?.abort();
+      controller = new AbortController();
+      const currentId = ++requestId;
+
+      loadPublicSiteData(controller.signal).then((loaded) => {
+        if (!active || currentId !== requestId) return;
+        if (Object.keys(loaded).length === 0) return;
+        setData((prev) => ({
+          ...prev,
+          ...loaded,
+        }));
       });
     };
     refresh();
@@ -77,6 +89,7 @@ export function SiteDataProvider({ children }: { children: React.ReactNode }) {
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
+      controller?.abort();
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", onVisible);
     };

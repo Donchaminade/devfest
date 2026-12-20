@@ -1,12 +1,6 @@
 import {
   DEFAULT_CALL_CONFIGS,
   DEFAULT_SITE_SETTINGS,
-  SEED_ARCHIVES,
-  SEED_EVENTS,
-  SEED_GOODIES,
-  SEED_SPEAKERS,
-  SEED_SPONSORS,
-  SEED_VOLUNTEERS,
 } from "./seed-data";
 import type {
   ArchiveEdition,
@@ -25,21 +19,24 @@ import type {
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
 
-async function fetchPublic<T>(path: string, fallback: T): Promise<T> {
-  if (!API_BASE) return fallback;
+async function fetchPublic<T>(path: string, signal?: AbortSignal): Promise<T | null> {
+  if (!API_BASE) return null;
   try {
     const res = await fetch(`${API_BASE}${path}`, {
       headers: { Accept: "application/json" },
       cache: "no-store",
+      signal,
     });
-    if (!res.ok) return fallback;
+    if (!res.ok) return null;
     const json = await res.json();
     const data = json?.data ?? json;
     if (Array.isArray(data) && data.length > 0) return data as T;
-    if (data && typeof data === "object" && !Array.isArray(data)) return data as T;
-    return fallback;
+    if (data && typeof data === "object" && !Array.isArray(data) && Object.keys(data).length > 0) {
+      return data as T;
+    }
+    return null;
   } catch {
-    return fallback;
+    return null;
   }
 }
 
@@ -265,95 +262,92 @@ function normalizeSponsor(raw: Record<string, unknown>, idx: number): SponsorIte
   };
 }
 
-export async function loadPublicSiteData(): Promise<{
-  settings: SiteSettings;
-  events: EventItem[];
-  archives: ArchiveEdition[];
-  goodies: GoodieItem[];
-  volunteers: VolunteerItem[];
-  speakers: SpeakerItem[];
-  sponsors: SponsorItem[];
-  calls: CallConfig[];
-  source: "api" | "seed";
-}> {
+export interface PublicSiteDataUpdate {
+  settings?: SiteSettings;
+  events?: EventItem[];
+  archives?: ArchiveEdition[];
+  goodies?: GoodieItem[];
+  volunteers?: VolunteerItem[];
+  speakers?: SpeakerItem[];
+  sponsors?: SponsorItem[];
+  calls?: CallConfig[];
+  source?: "api" | "seed";
+}
+
+export async function loadPublicSiteData(signal?: AbortSignal): Promise<PublicSiteDataUpdate> {
   if (!API_BASE) {
-    return {
-      settings: DEFAULT_SITE_SETTINGS,
-      events: SEED_EVENTS,
-      archives: SEED_ARCHIVES,
-      goodies: SEED_GOODIES,
-      volunteers: SEED_VOLUNTEERS,
-      speakers: SEED_SPEAKERS,
-      sponsors: SEED_SPONSORS,
-      calls: DEFAULT_CALL_CONFIGS,
-      source: "seed",
-    };
+    return {};
   }
-  const [rawSettings, rawEvents, rawArchives, rawGoodies, volunteers, rawSpeakers, rawSponsors, rawCalls] = await Promise.all([
-    fetchPublic<Partial<SiteSettings>>("/settings", DEFAULT_SITE_SETTINGS),
-    fetchPublic<unknown[]>("/events", SEED_EVENTS),
-    fetchPublic<unknown[]>("/archives", SEED_ARCHIVES),
-    fetchPublic<unknown[]>("/goodies", SEED_GOODIES),
-    fetchPublic<VolunteerItem[]>("/volunteers", SEED_VOLUNTEERS),
-    fetchPublic<unknown[]>("/speakers", SEED_SPEAKERS),
-    fetchPublic<Record<string, unknown>[]>("/sponsors", SEED_SPONSORS as unknown as Record<string, unknown>[]),
-    fetchPublic<Record<string, unknown>[]>("/calls", DEFAULT_CALL_CONFIGS as unknown as Record<string, unknown>[]),
+  const [rawSettings, rawEvents, rawArchives, rawGoodies, rawVolunteers, rawSpeakers, rawSponsors, rawCalls] = await Promise.all([
+    fetchPublic<Partial<SiteSettings>>("/settings", signal),
+    fetchPublic<unknown[]>("/events", signal),
+    fetchPublic<unknown[]>("/archives", signal),
+    fetchPublic<unknown[]>("/goodies", signal),
+    fetchPublic<VolunteerItem[]>("/volunteers", signal),
+    fetchPublic<unknown[]>("/speakers", signal),
+    fetchPublic<Record<string, unknown>[]>("/sponsors", signal),
+    fetchPublic<Record<string, unknown>[]>("/calls", signal),
   ]);
 
-  const sponsors: SponsorItem[] = Array.isArray(rawSponsors) && rawSponsors.length > 0
-    ? rawSponsors.map((s, idx) => normalizeSponsor(s, idx))
-    : SEED_SPONSORS;
+  const update: PublicSiteDataUpdate = {};
 
-  const byType = new Map<string, Record<string, unknown>>();
-  for (const item of rawCalls) {
-    if (item && typeof item.type === "string") {
-      byType.set(item.type, item);
+  if (rawSettings) {
+    update.settings = normalizeSettings(rawSettings);
+  }
+  if (Array.isArray(rawEvents) && rawEvents.length > 0) {
+    update.events = rawEvents.map((e, idx) => normalizeEvent(e, idx));
+  }
+  if (Array.isArray(rawArchives) && rawArchives.length > 0) {
+    update.archives = rawArchives.map((a) => normalizeArchive(a));
+  }
+  if (Array.isArray(rawGoodies) && rawGoodies.length > 0) {
+    update.goodies = rawGoodies.map((g, idx) => normalizeGoodie(g, idx));
+  }
+  if (Array.isArray(rawVolunteers) && rawVolunteers.length > 0) {
+    update.volunteers = rawVolunteers;
+  }
+  if (Array.isArray(rawSpeakers) && rawSpeakers.length > 0) {
+    const speakers: SpeakerItem[] = rawSpeakers
+      .map((sp) => {
+        const r: LooseRecord = sp && typeof sp === "object" ? (sp as LooseRecord) : {};
+        return {
+          id: r.id !== undefined ? asString(r.id) : undefined,
+          eventId: asString(r.eventId ?? r.event_id),
+          name: asString(r.name),
+          role: asString(r.role),
+          company: asString(r.company),
+          topic: asString(r.topic),
+          timeSlot: asString(r.timeSlot ?? r.time_slot),
+          bio: asString(r.bio),
+          photo: asString(r.photo),
+        };
+      })
+      .filter((sp) => sp.name !== "");
+    if (speakers.length > 0) {
+      update.speakers = speakers;
     }
   }
-  const calls: CallConfig[] = DEFAULT_CALL_CONFIGS.map((def) => {
-    const match = byType.get(def.type);
-    return match ? normalizeCallConfig(match, def) : def;
-  });
+  if (Array.isArray(rawSponsors) && rawSponsors.length > 0) {
+    update.sponsors = rawSponsors.map((s, idx) => normalizeSponsor(s, idx));
+  }
+  if (Array.isArray(rawCalls) && rawCalls.length > 0) {
+    const byType = new Map<string, Record<string, unknown>>();
+    for (const item of rawCalls) {
+      if (item && typeof item.type === "string") {
+        byType.set(item.type, item);
+      }
+    }
+    update.calls = DEFAULT_CALL_CONFIGS.map((def) => {
+      const match = byType.get(def.type);
+      return match ? normalizeCallConfig(match, def) : def;
+    });
+  }
 
-  const events: EventItem[] = Array.isArray(rawEvents) && rawEvents.length > 0
-    ? rawEvents.map((e, idx) => normalizeEvent(e, idx))
-    : SEED_EVENTS;
-  const archives: ArchiveEdition[] = Array.isArray(rawArchives) && rawArchives.length > 0
-    ? rawArchives.map((a) => normalizeArchive(a))
-    : SEED_ARCHIVES;
-  const goodies: GoodieItem[] = Array.isArray(rawGoodies) && rawGoodies.length > 0
-    ? rawGoodies.map((g, idx) => normalizeGoodie(g, idx))
-    : SEED_GOODIES;
-  const speakers: SpeakerItem[] = Array.isArray(rawSpeakers) && rawSpeakers.length > 0
-    ? rawSpeakers
-        .map((sp) => {
-          const r: LooseRecord = sp && typeof sp === "object" ? (sp as LooseRecord) : {};
-          return {
-            id: r.id !== undefined ? asString(r.id) : undefined,
-            eventId: asString(r.eventId ?? r.event_id),
-            name: asString(r.name),
-            role: asString(r.role),
-            company: asString(r.company),
-            topic: asString(r.topic),
-            timeSlot: asString(r.timeSlot ?? r.time_slot),
-            bio: asString(r.bio),
-            photo: asString(r.photo),
-          };
-        })
-        .filter((sp) => sp.name !== "")
-    : SEED_SPEAKERS;
+  if (Object.keys(update).length > 0) {
+    update.source = "api";
+  }
 
-  return {
-    settings: normalizeSettings(rawSettings),
-    events,
-    archives,
-    goodies,
-    volunteers,
-    speakers,
-    sponsors,
-    calls,
-    source: "api",
-  };
+  return update;
 }
 
 export async function submitEventRegistration(
