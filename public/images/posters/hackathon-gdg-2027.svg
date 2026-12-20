@@ -30,8 +30,8 @@
   <text x="84" y="66" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">HACKATHON · SOLUTIONS LOCALES</text>
   <!-- Big Event Title -->
   <text x="48" y="185" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="52" font-weight="900" letter-spacing="-1">HACKATHON</text>
-  <text x="48" y="248" fill="#EA4335" font-family="system-ui, -apple-system, sans-serif" font-size="52" font-weight="900" letter-spacing="-1">GDG LOMÉ & IA</text>
-  <!-- Date & Venue -->
+  <text x="48" y="248" fill="#EA4335" font-family="system-ui, -apple-system, sans-serif" font-size="52" font-weight="900" letter-spacing="-1">GDG LOMÉ &amp; IA</text>
+  <!-- Date &amp; Venue -->
   <rect x="48" y="310" width="440" height="1" fill="rgba(255,255,255,0.16)"/>
   <text x="48" y="352" fill="#F8FAFC" font-family="ui-monospace, monospace" font-size="16" font-weight="700" letter-spacing="1">SAMEDI 15 MAI 2027 · 08H30</text>
   <text x="48" y="384" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="500">Blue Zone (ex-Canal Olympia Midè) · Lomé</text>
