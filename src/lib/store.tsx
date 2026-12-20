@@ -33,6 +33,8 @@ interface SiteDataContextValue {
   sponsors: SponsorItem[];
   calls: CallConfig[];
   source: "api" | "seed";
+  /** Vrai dès que le premier chargement (API ou repli local) est terminé. */
+  loaded: boolean;
 }
 
 const SiteDataContext = createContext<SiteDataContextValue>({
@@ -45,6 +47,7 @@ const SiteDataContext = createContext<SiteDataContextValue>({
   sponsors: SEED_SPONSORS,
   calls: DEFAULT_CALL_CONFIGS,
   source: "seed",
+  loaded: false,
 });
 
 export function SiteDataProvider({ children }: { children: React.ReactNode }) {
@@ -58,13 +61,14 @@ export function SiteDataProvider({ children }: { children: React.ReactNode }) {
   sponsors: SEED_SPONSORS,
     calls: DEFAULT_CALL_CONFIGS,
     source: "seed",
+    loaded: false,
   });
 
   useEffect(() => {
     let active = true;
     const refresh = () => {
       loadPublicSiteData().then((loaded) => {
-        if (active) setData(loaded);
+        if (active) setData({ ...loaded, loaded: true });
       });
     };
     refresh();

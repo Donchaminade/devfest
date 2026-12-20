@@ -5,6 +5,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { SiteDataProvider } from "@/lib/store";
 import { GdgChatWidget } from "@/components/GdgChatWidget";
+import { UpcomingEventPopup } from "@/components/UpcomingEventPopup";
 
 const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
@@ -60,6 +61,7 @@ export default function RootLayout({
           <main className="flex-1">{children}</main>
           <Footer />
           <GdgChatWidget />
+          <UpcomingEventPopup />
         </SiteDataProvider>
       </body>
     </html>
