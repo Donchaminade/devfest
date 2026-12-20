@@ -6,8 +6,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   Calendar,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   MapPin,
   MessageCircle,
@@ -15,13 +13,17 @@ import {
   Users,
 } from "lucide-react";
 import { useSiteData } from "@/lib/store";
-import { BEVY_PARTNERS, buildWhatsAppUrl } from "@/lib/seed-data";
+import { BEVY_PARTNERS, DEFAULT_SITE_SETTINGS } from "@/lib/seed-data";
 import { categoryColor, formatShortDateParts } from "@/lib/format";
-import { SlantedBrandBars, TunnelLines } from "@/components/TunnelDecor";
+import { TunnelLines } from "@/components/TunnelDecor";
+import { BrandBars } from "@/components/apf/BrandBars";
+import { EditionsCylinder } from "@/components/apf/EditionsCylinder";
+import { MazeGallery } from "@/components/apf/MazeGallery";
+import type { HomeCtaButton } from "@/lib/types";
 
 const DEVFEST_2027_TARGET = new Date("2027-11-27T08:30:00Z").getTime();
 
-const EDITION_STEPS = [
+const EDITION_SLIDES = [
   {
     year: "2026",
     label: "DEVFEST LOMÉ 2026",
@@ -32,7 +34,7 @@ const EDITION_STEPS = [
   },
   {
     year: "2026",
-    label: "GOOGLE I/O EXTENDED 2026",
+    label: "GOOGLE I/O EXTENDED",
     subtitle: "Gemini, Android, Flutter & Web à Lomé",
     image: "/images/gallery/io-extended-2026-01.webp",
     href: "/galerie",
@@ -41,7 +43,7 @@ const EDITION_STEPS = [
   {
     year: "2025",
     label: "DEVFEST LOMÉ 2025",
-    subtitle: "Conférences, codelabs et communauté builders",
+    subtitle: "Conférences, codelabs & communauté builders",
     image: "/images/gallery/devfest-2025-01.webp",
     href: "/galerie",
     color: "#F9AB00",
@@ -56,15 +58,15 @@ const EDITION_STEPS = [
   },
 ];
 
-const GALLERY_PREVIEW = [
-  { src: "/images/gallery/devfest-2026-01.webp", alt: "Photo de groupe DevFest Lomé 2026" },
-  { src: "/images/gallery/devfest-2026-j2-01.webp", alt: "DevFest Lomé 2026 Jour 2" },
-  { src: "/images/gallery/io-extended-2026-01.webp", alt: "Google I/O Extended Lomé 2026" },
-  { src: "/images/gallery/devfest-2025-01.webp", alt: "Communauté DevFest Lomé 2025" },
-  { src: "/images/gallery/devfest-2026-j2-02.webp", alt: "Panel & networking DevFest 2026" },
-  { src: "/images/gallery/io-extended-2026-02.webp", alt: "Session pratique Google I/O Extended" },
-  { src: "/images/gallery/devfest-2025-02.webp", alt: "Ateliers DevFest Lomé 2025" },
-  { src: "/images/gallery/devfest-2026-05.webp", alt: "Public DevFest Lomé 2026" },
+const HOME_MAZE_PHOTOS = [
+  { id: "m1", src: "/images/gallery/devfest-2026-01.webp", caption: "Photo de groupe DevFest Lomé 2026 (Blue Zone)" },
+  { id: "m2", src: "/images/gallery/devfest-2026-j2-01.webp", caption: "DevFest Lomé 2026 · Jour 2 Hôtel SARAKAWA" },
+  { id: "m3", src: "/images/gallery/io-extended-2026-01.webp", caption: "Google I/O Extended Lomé 2026" },
+  { id: "m4", src: "/images/gallery/devfest-2025-01.webp", caption: "Communauté DevFest Lomé 2025" },
+  { id: "m5", src: "/images/gallery/devfest-2026-j2-02.webp", caption: "Networking & panel Agritech DevFest 2026" },
+  { id: "m6", src: "/images/gallery/io-extended-2026-02.webp", caption: "Codelabs pratiques Google I/O Extended" },
+  { id: "m7", src: "/images/gallery/devfest-2025-02.webp", caption: "Ateliers techniques DevFest Lomé 2025" },
+  { id: "m8", src: "/images/gallery/devfest-2026-05.webp", caption: "Public & salle comble DevFest Lomé 2026" },
 ];
 
 function useCountdown(targetMs: number) {
@@ -74,7 +76,7 @@ function useCountdown(targetMs: number) {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-  if (now === null) return { days: 341, hours: 23, mins: 12, secs: 45 };
+  if (now === null) return { days: 341, hours: 22, mins: 18, secs: 40 };
   const diff = Math.max(0, targetMs - now);
   return {
     days: Math.floor(diff / (1000 * 60 * 60 * 24)),
@@ -84,10 +86,49 @@ function useCountdown(targetMs: number) {
   };
 }
 
+function CtaLink({
+  cta,
+  className,
+  children,
+}: {
+  cta: HomeCtaButton;
+  className: string;
+  children: React.ReactNode;
+}) {
+  const isExternal = cta.openInNewTab || /^https?:///i.test(cta.url);
+  if (isExternal) {
+    return (
+      <a
+        href={cta.url}
+        target={cta.openInNewTab ? "_blank" : undefined}
+        rel={cta.openInNewTab ? "noopener noreferrer" : undefined}
+        className={className}
+      >
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link href={cta.url || "/"} className={className}>
+      {children}
+    </Link>
+  );
+}
+
 export default function HomePage() {
   const { settings, events, volunteers } = useSiteData();
   const countdown = useCountdown(DEVFEST_2027_TARGET);
-  const [activeStep, setActiveStep] = useState(0);
+
+  const ctas = settings.homeCtas && settings.homeCtas.length > 0
+    ? settings.homeCtas
+    : DEFAULT_SITE_SETTINGS.homeCtas!;
+
+  const findCta = (id: string) => ctas.find((c) => c.id === id);
+  const heroPrimary = findCta("hero_primary");
+  const heroSecondary = findCta("hero_secondary");
+  const heroTertiary = findCta("hero_tertiary");
+  const bannerPrimary = findCta("banner_primary");
+  const bannerSecondary = findCta("banner_secondary");
 
   const upcomingEvents = useMemo(() => {
     const up = events
@@ -99,24 +140,21 @@ export default function HomePage() {
 
   const featuredLeads = useMemo(() => volunteers.slice(0, 5), [volunteers]);
 
-  const prevStep = () =>
-    setActiveStep((i) => (i - 1 + EDITION_STEPS.length) % EDITION_STEPS.length);
-  const nextStep = () =>
-    setActiveStep((i) => (i + 1) % EDITION_STEPS.length);
-
-  const leftIdx = (activeStep - 1 + EDITION_STEPS.length) % EDITION_STEPS.length;
-  const rightIdx = (activeStep + 1) % EDITION_STEPS.length;
-
   return (
     <div className="animate-fade-up">
-      {/* 1. HERO — Exact Africa Power Platform architectural grid + perspective tunnel lines + slanted Google bars */}
-      <section className="relative overflow-hidden apf-hero-grid border-b border-[var(--border)]">
+      {/* 1. HERO — Uniform Africa Power Platform architecture (BrandBars SVG + 84px grid + TunnelLines + Unbounded H1) */}
+      <section className="relative overflow-hidden border-b border-[var(--border)]">
+        <div className="pointer-events-none absolute inset-0 bg-hero-grid opacity-80" aria-hidden="true" />
         <TunnelLines />
-        <SlantedBrandBars />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-12 top-1/2 hidden -translate-y-1/2 lg:block"
+        >
+          <BrandBars className="h-[68vh] max-h-[620px] w-auto opacity-90" animated />
+        </div>
 
         <div className="cadre relative z-10 pt-10 pb-14 md:pt-16 md:pb-20">
-          {/* Edition Pill */}
-          <div className="inline-flex items-center gap-2.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/90 px-4 py-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[var(--ink)] shadow-xs">
+          <div className="inline-flex items-center gap-2.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--ink)] shadow-xs">
             <img
               src="/images/logos/gdg-mark.png"
               alt="GDG Lomé"
@@ -126,7 +164,6 @@ export default function HomePage() {
             <span>ÉDITION 2027 · LOMÉ, TOGO</span>
           </div>
 
-          {/* Massive APF Display H1 */}
           <h1 className="hero-title mt-6 max-w-4xl">
             DevFest &amp; GDG
             <br />
@@ -143,46 +180,50 @@ export default function HomePage() {
             annuelle DevFest Lomé.
           </p>
 
-          {/* APF + Agora Tech clean pill CTAs */}
+          {/* Admin-controlled Home Hero CTA buttons (individually toggleable ON/OFF + editable URL) */}
           <div className="mt-8 flex flex-wrap items-center gap-3.5">
-            {settings.registrationActive ? (
-              <a
-                href={settings.registrationUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+            {heroPrimary && heroPrimary.enabled && settings.registrationActive && (
+              <CtaLink
+                cta={heroPrimary}
                 className="pill-cta bg-[#4285F4] text-white hover:bg-[#2b6ee0]"
               >
-                <span>{settings.registrationLabel}</span>
+                <span>{heroPrimary.label}</span>
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#4285F4]">
                   <ArrowUpRight className="h-4 w-4" />
                 </span>
-              </a>
-            ) : (
+              </CtaLink>
+            )}
+
+            {heroPrimary && (!heroPrimary.enabled || !settings.registrationActive) && (
               <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-5 py-3 text-sm font-semibold text-[var(--muted)]">
                 {settings.registrationClosedLabel}
               </span>
             )}
 
-            <Link
-              href="/agenda"
-              className="pill-cta border border-[var(--border)] bg-[var(--surface)] text-[var(--title)] hover:border-[#4285F4]"
-            >
-              <span>Explorer l&apos;agenda 2027</span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1D1D1B] text-white">
-                <ArrowRight className="h-4 w-4" />
-              </span>
-            </Link>
+            {heroSecondary && heroSecondary.enabled && (
+              <CtaLink
+                cta={heroSecondary}
+                className="pill-cta border border-[var(--border)] bg-[var(--surface)] text-[var(--title)] hover:border-[#4285F4]"
+              >
+                <span>{heroSecondary.label}</span>
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1D1D1B] text-white">
+                  <ArrowRight className="h-4 w-4" />
+                </span>
+              </CtaLink>
+            )}
 
-            <Link
-              href="/archives/2026"
-              className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-bold text-[#4285F4] hover:underline"
-            >
-              Découvrir l&apos;édition 2026
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+            {heroTertiary && heroTertiary.enabled && (
+              <CtaLink
+                cta={heroTertiary}
+                className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-bold text-[#4285F4] hover:underline"
+              >
+                {heroTertiary.label}
+                <ArrowRight className="h-4 w-4" />
+              </CtaLink>
+            )}
           </div>
 
-          {/* Crisp 4-column Countdown Bar */}
+          {/* 4-column Countdown */}
           <div className="mt-10 max-w-xl">
             <p className="etiquette text-[var(--muted)] mb-3">
               CAP SUR DEVFEST LOMÉ 2027 · COMPTE À REBOURS
@@ -214,10 +255,9 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 2. SIGNATURE APF 2-CARD SPLIT: Ambitions 2027 (White) + Retour DevFest 2026 (Dark + Slanted Bars) */}
+      {/* 2. APF 2-CARD SPLIT: Ambitions 2027 + Retour DevFest 2026 */}
       <section className="cadre py-12 md:py-16">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Left White Card */}
           <div className="card-surface rounded-[28px] p-7 md:p-9 flex flex-col justify-between">
             <div>
               <span className="etiquette text-[#4285F4] font-bold">
@@ -235,15 +275,15 @@ export default function HomePage() {
             <div className="mt-8 grid grid-cols-2 sm:grid-cols-4 gap-4 border-t border-[var(--border)] pt-6">
               <div>
                 <p className="font-apf text-2xl md:text-3xl font-extrabold text-[#4285F4]">500+</p>
-                <p className="text-xs text-[var(--muted)] mt-1">Participants visés</p>
+                <p className="text-xs text-[var(--muted)] mt-1">Participants</p>
               </div>
               <div>
                 <p className="font-apf text-2xl md:text-3xl font-extrabold text-[#EA4335]">20+</p>
-                <p className="text-xs text-[var(--muted)] mt-1">Speakers &amp; mentors</p>
+                <p className="text-xs text-[var(--muted)] mt-1">Speakers</p>
               </div>
               <div>
                 <p className="font-apf text-2xl md:text-3xl font-extrabold text-[#F9AB00]">12</p>
-                <p className="text-xs text-[var(--muted)] mt-1">Rendez-vous / an</p>
+                <p className="text-xs text-[var(--muted)] mt-1">Meetups / an</p>
               </div>
               <div>
                 <p className="font-apf text-2xl md:text-3xl font-extrabold text-[#34A853]">100%</p>
@@ -252,9 +292,10 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Right Dark Card (#1D1D1B + Slanted Google Bars) */}
           <div className="relative overflow-hidden rounded-[28px] bg-[#1D1D1B] text-white p-7 md:p-9 flex flex-col justify-between">
-            <SlantedBrandBars subtle />
+            <div className="pointer-events-none absolute -right-4 bottom-0 opacity-25">
+              <BrandBars className="h-44 w-auto" />
+            </div>
             <div className="relative z-10">
               <span className="etiquette text-[#F9AB00] font-bold">
                 DEVFEST LOMÉ 2026
@@ -295,11 +336,11 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 3. SIGNATURE APF 3D PERSPECTIVE TUNNEL CAROUSEL — "Chaque édition, une étape" */}
-      <section className="relative overflow-hidden py-12 md:py-16 border-y border-[var(--border)] bg-[var(--surface)]">
+      {/* 3. EXACT APF 3D ROTATING CYLINDER — "Chaque édition, une étape" */}
+      <section className="relative overflow-hidden py-12 md:py-16 border-y border-[var(--border)] bg-[var(--surface)]/80">
         <TunnelLines />
         <div className="cadre relative z-10">
-          <div className="text-center max-w-2xl mx-auto">
+          <div className="text-center max-w-2xl mx-auto mb-8">
             <span className="etiquette text-[#4285F4] font-bold">
               NOTRE HISTOIRE EN IMAGES
             </span>
@@ -308,105 +349,11 @@ export default function HomePage() {
             </h2>
           </div>
 
-          <div className="apf-tunnel-track mt-10 grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
-            {/* Left tilted card */}
-            <Link
-              href={EDITION_STEPS[leftIdx].href}
-              className="hidden md:block md:col-span-3 apf-tunnel-card-left relative overflow-hidden rounded-2xl aspect-[16/10] border border-[var(--border)] shadow-md"
-            >
-              <img
-                src={EDITION_STEPS[leftIdx].image}
-                alt={EDITION_STEPS[leftIdx].label}
-                loading="eager"
-                className="h-full w-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent p-4 flex flex-col justify-end">
-                <span className="etiquette text-[10px] text-[#FDD663]">
-                  {EDITION_STEPS[leftIdx].year}
-                </span>
-                <p className="font-apf text-sm font-bold text-white">
-                  {EDITION_STEPS[leftIdx].label}
-                </p>
-              </div>
-            </Link>
-
-            {/* Center hero card */}
-            <Link
-              href={EDITION_STEPS[activeStep].href}
-              className="md:col-span-6 apf-tunnel-card-center relative overflow-hidden rounded-[24px] aspect-[16/10] border-2 border-[#4285F4]/30 shadow-xl"
-            >
-              <img
-                src={EDITION_STEPS[activeStep].image}
-                alt={EDITION_STEPS[activeStep].label}
-                loading="eager"
-                className="h-full w-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent p-6 flex flex-col justify-end">
-                <span
-                  className="inline-flex w-fit rounded-full px-3 py-1 text-[11px] font-bold text-white mb-2"
-                  style={{ backgroundColor: EDITION_STEPS[activeStep].color }}
-                >
-                  ÉDITION {EDITION_STEPS[activeStep].year}
-                </span>
-                <h3 className="font-apf text-xl md:text-2xl font-extrabold text-white">
-                  {EDITION_STEPS[activeStep].label}
-                </h3>
-                <p className="text-xs md:text-sm text-slate-200 mt-1">
-                  {EDITION_STEPS[activeStep].subtitle}
-                </p>
-              </div>
-            </Link>
-
-            {/* Right tilted card */}
-            <Link
-              href={EDITION_STEPS[rightIdx].href}
-              className="hidden md:block md:col-span-3 apf-tunnel-card-right relative overflow-hidden rounded-2xl aspect-[16/10] border border-[var(--border)] shadow-md"
-            >
-              <img
-                src={EDITION_STEPS[rightIdx].image}
-                alt={EDITION_STEPS[rightIdx].label}
-                loading="eager"
-                className="h-full w-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent p-4 flex flex-col justify-end">
-                <span className="etiquette text-[10px] text-[#8AB4F8]">
-                  {EDITION_STEPS[rightIdx].year}
-                </span>
-                <p className="font-apf text-sm font-bold text-white">
-                  {EDITION_STEPS[rightIdx].label}
-                </p>
-              </div>
-            </Link>
-          </div>
-
-          <div className="mt-7 flex items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={prevStep}
-              aria-label="Édition précédente"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--title)] hover:border-[#4285F4] hover:text-[#4285F4] cursor-pointer"
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </button>
-            <Link
-              href="/archives"
-              className="rounded-full bg-[#4285F4] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#2b6ee0] transition-colors"
-            >
-              Toutes les archives
-            </Link>
-            <button
-              type="button"
-              onClick={nextStep}
-              aria-label="Édition suivante"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--title)] hover:border-[#4285F4] hover:text-[#4285F4] cursor-pointer"
-            >
-              <ChevronRight className="h-5 w-5" />
-            </button>
-          </div>
+          <EditionsCylinder slides={EDITION_SLIDES} />
         </div>
       </section>
 
-      {/* 4. PROCHAINS RENDEZ-VOUS (Event Posters — manageable from Admin!) */}
+      {/* 4. PROCHAINS RENDEZ-VOUS (Event Posters — manageable from Admin) */}
       <section className="cadre py-14 md:py-18">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -433,7 +380,6 @@ export default function HomePage() {
                 href={`/agenda/${ev.slug}`}
                 className="card-surface group rounded-2xl overflow-hidden flex flex-col transition-transform hover:-translate-y-1"
               >
-                {/* Event Poster (Affiche) */}
                 <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#121722]">
                   <img
                     src={ev.image}
@@ -459,7 +405,7 @@ export default function HomePage() {
                     </span>
                   </div>
 
-                  <h3 className="mt-3 font-display text-xl font-extrabold uppercase tracking-tight text-[var(--title)] group-hover:text-[#4285F4] transition-colors">
+                  <h3 className="mt-3 font-apf text-base font-extrabold tracking-tight text-[var(--title)] group-hover:text-[#4285F4] transition-colors">
                     {ev.title}
                   </h3>
 
@@ -484,7 +430,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 5. APF 3-PILLAR SECTION — "Une communauté pour l'avenir tech du Togo" */}
+      {/* 5. APF 3-PILLAR SECTION */}
       <section className="cadre pb-14">
         <div className="text-center max-w-2xl mx-auto">
           <span className="etiquette text-[#4285F4] font-bold">NOTRE MISSION</span>
@@ -496,29 +442,11 @@ export default function HomePage() {
 
         <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
           {[
-            {
-              num: "01",
-              title: "Éduquer",
-              desc: "Ateliers pratiques IA, Cloud, Android et Flutter pour passer de l'idée au produit réel.",
-              color: "#F9AB00",
-            },
-            {
-              num: "02",
-              title: "Connecter",
-              desc: "Réunir développeurs, étudiants, designers et entreprises tech chaque mois à Lomé.",
-              color: "#4285F4",
-            },
-            {
-              num: "03",
-              title: "Impacter",
-              desc: "Encourager des solutions locales en Agritech, FinTech et services publics numériques.",
-              color: "#34A853",
-            },
+            { num: "01", title: "Éduquer", desc: "Ateliers pratiques IA, Cloud, Android et Flutter pour passer de l'idée au produit réel.", color: "#F9AB00" },
+            { num: "02", title: "Connecter", desc: "Réunir développeurs, étudiants, designers et entreprises tech chaque mois à Lomé.", color: "#4285F4" },
+            { num: "03", title: "Impacter", desc: "Encourager des solutions locales en Agritech, FinTech et services publics numériques.", color: "#34A853" },
           ].map((p) => (
-            <div
-              key={p.num}
-              className="card-surface relative overflow-hidden rounded-2xl p-6"
-            >
+            <div key={p.num} className="card-surface relative overflow-hidden rounded-2xl p-6">
               <div
                 aria-hidden="true"
                 className="absolute right-4 top-4 h-7 w-2.5 -skew-x-12 rounded-xs"
@@ -528,15 +456,13 @@ export default function HomePage() {
               <h3 className="font-apf text-xl font-extrabold text-[var(--title)] mt-2">
                 {p.title}
               </h3>
-              <p className="mt-2 text-sm text-[var(--muted)] leading-relaxed">
-                {p.desc}
-              </p>
+              <p className="mt-2 text-sm text-[var(--muted)] leading-relaxed">{p.desc}</p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* 6. DARK EDITORIAL SECTION — "Les bâtisseurs de GDG Lomé" */}
+      {/* 6. DARK EDITORIAL SECTION — Les bâtisseurs de GDG Lomé */}
       <section className="apf-section-dark relative overflow-hidden py-14 md:py-18">
         <TunnelLines dark />
         <div className="cadre relative z-10">
@@ -572,21 +498,17 @@ export default function HomePage() {
                   loading="eager"
                   className="mx-auto h-20 w-20 rounded-full object-cover border-2 border-white/20 group-hover:border-[#4285F4]"
                 />
-                <p className="mt-3 text-sm font-bold text-white leading-tight">
-                  {lead.name}
-                </p>
-                <p className="mt-1 text-[11px] text-slate-400 line-clamp-2">
-                  {lead.role}
-                </p>
+                <p className="mt-3 text-sm font-bold text-white leading-tight">{lead.name}</p>
+                <p className="mt-1 text-[11px] text-slate-400 line-clamp-2">{lead.role}</p>
               </Link>
             ))}
           </div>
         </div>
       </section>
 
-      {/* 7. BENTO GALERIE — ALL images loading="eager" so ZERO blank frames on mobile! */}
+      {/* 7. EXACT APF MAZE GALLERY (irregular tiles + colored orthogonal SVG corridors!) */}
       <section className="cadre py-14 md:py-18">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
           <div>
             <span className="legende">INSTANTS GDG LOMÉ</span>
             <h2 className="section-title mt-2">La communauté en images</h2>
@@ -595,32 +517,15 @@ export default function HomePage() {
             href="/galerie"
             className="inline-flex items-center gap-1.5 text-sm font-bold text-[#4285F4] hover:underline"
           >
-            Ouvrir la galerie
+            Ouvrir la galerie complète
             <ArrowRight className="h-4 w-4" />
           </Link>
         </div>
 
-        <div className="mt-7 grid grid-cols-2 md:grid-cols-4 gap-3.5">
-          {GALLERY_PREVIEW.map((photo, i) => (
-            <Link
-              key={photo.src}
-              href="/galerie"
-              className={`group relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] ${
-                i === 0 ? "col-span-2 row-span-2 aspect-[16/11]" : "aspect-[4/3]"
-              }`}
-            >
-              <img
-                src={photo.src}
-                alt={photo.alt}
-                loading="eager"
-                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-              />
-            </Link>
-          ))}
-        </div>
+        <MazeGallery photos={HOME_MAZE_PHOTOS} />
       </section>
 
-      {/* 8. SPONSORS & PARTENAIRES — ALL 13 Bevy logos loading="eager" */}
+      {/* 8. SPONSORS & PARTENAIRES — Exact APF Marquee + Grid (all 13 real Bevy logos eager) */}
       <section className="cadre pb-14">
         <div className="text-center max-w-2xl mx-auto">
           <span className="etiquette text-[#4285F4] font-bold">
@@ -650,7 +555,6 @@ export default function HomePage() {
           ))}
         </div>
 
-        {/* 3 Partner Categories with top Google accent bars (APF touch) */}
         <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
           {[
             { title: "Partenaires stratégiques", desc: "Institutions et acteurs majeurs de la transformation digitale au Togo.", bar: "#4285F4" },
@@ -668,10 +572,12 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 9. DARK ROUNDED CTA BANNER (APF signature with slanted Google bars) */}
+      {/* 9. DARK ROUNDED CTA BANNER — Admin-controlled bottom CTA buttons */}
       <section className="cadre pb-8">
         <div className="relative overflow-hidden rounded-[28px] bg-[#1D1D1B] text-white px-6 py-10 md:px-12 md:py-12">
-          <SlantedBrandBars subtle />
+          <div className="pointer-events-none absolute -right-4 bottom-0 opacity-25">
+            <BrandBars className="h-44 w-auto" />
+          </div>
           <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
             <div className="max-w-xl">
               <span className="inline-flex items-center gap-2 etiquette text-[#FDD663] font-bold">
@@ -687,28 +593,28 @@ export default function HomePage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <a
-                href={buildWhatsAppUrl(
-                  "Bonjour GDG Lomé, je souhaite rejoindre la communauté / devenir partenaire pour la saison 2027."
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="pill-cta bg-[#34A853] text-white hover:bg-[#2b9348]"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <MessageCircle className="h-4 w-4" />
-                  Rejoindre sur WhatsApp
-                </span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#34A853]">
-                  <ArrowRight className="h-4 w-4" />
-                </span>
-              </a>
-              <Link
-                href="/boutique"
-                className="rounded-full border border-white/25 bg-white/10 px-5 py-3 text-sm font-semibold text-white hover:bg-white/20 transition-colors"
-              >
-                Boutique Goodies
-              </Link>
+              {bannerPrimary && bannerPrimary.enabled && (
+                <CtaLink
+                  cta={bannerPrimary}
+                  className="pill-cta bg-[#34A853] text-white hover:bg-[#2b9348]"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <MessageCircle className="h-4 w-4" />
+                    {bannerPrimary.label}
+                  </span>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#34A853]">
+                    <ArrowRight className="h-4 w-4" />
+                  </span>
+                </CtaLink>
+              )}
+              {bannerSecondary && bannerSecondary.enabled && (
+                <CtaLink
+                  cta={bannerSecondary}
+                  className="rounded-full border border-white/25 bg-white/10 px-5 py-3 text-sm font-semibold text-white hover:bg-white/20 transition-colors"
+                >
+                  {bannerSecondary.label}
+                </CtaLink>
+              )}
             </div>
           </div>
         </div>

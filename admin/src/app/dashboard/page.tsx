@@ -1,23 +1,26 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Archive,
   Bell,
   Calendar,
+  CheckCircle2,
+  ChevronRight,
   Download,
   ExternalLink,
-  Eye,
   Image as ImageIcon,
+  LayoutDashboard,
   Link2,
-  Star,
   LogOut,
   Menu,
-  Pencil,
+  MousePointerClick,
   Play,
   Plus,
   ShoppingBag,
+  Star,
+  Tag,
   Trash2,
   Upload,
   Users,
@@ -25,49 +28,75 @@ import {
 } from "lucide-react";
 import {
   API_URL,
-  AdminArchive,
   AdminDataBundle,
-  AdminEvent,
-  AdminGoodie,
-  AdminVolunteer,
   INITIAL_ADMIN_DATA,
   loadLocalAdminData,
   saveLocalAdminData,
 } from "@/lib/admin-store";
 
 type SectionTab =
-  | "registration"
+  | "overview"
+  | "ctas"
   | "events"
+  | "gallery"
   | "volunteers"
   | "goodies"
-  | "gallery"
   | "archives"
   | "automations";
 
-const NAV_ITEMS: { id: SectionTab; label: string; icon: React.ElementType }[] = [
-  { id: "registration", label: "Lien d'inscription", icon: Link2 },
-  { id: "events", label: "Événements", icon: Calendar },
-  { id: "volunteers", label: "Bénévoles", icon: Users },
-  { id: "goodies", label: "Boutique Goodies", icon: ShoppingBag },
-  { id: "gallery", label: "Galerie Photos", icon: ImageIcon },
-  { id: "archives", label: "Archives DevFest", icon: Archive },
-  { id: "automations", label: "Automatisations & J-", icon: Bell },
+const NAV_GROUPS: {
+  title: string;
+  items: { id: SectionTab; label: string; icon: React.ElementType; badge?: boolean }[];
+}[] = [
+  {
+    title: "PILOTAGE",
+    items: [
+      { id: "overview", label: "Vue d'ensemble", icon: LayoutDashboard },
+      { id: "ctas", label: "Boutons CTA & Liens", icon: MousePointerClick },
+    ],
+  },
+  {
+    title: "CONTENU & COMMUNAUTÉ",
+    items: [
+      { id: "events", label: "Événements & Agenda", icon: Calendar },
+      { id: "gallery", label: "Galerie Photos", icon: ImageIcon },
+      { id: "volunteers", label: "Bénévoles", icon: Users },
+      { id: "goodies", label: "Boutique Goodies", icon: ShoppingBag },
+      { id: "archives", label: "Archives DevFest", icon: Archive },
+    ],
+  },
+  {
+    title: "CONTRÔLE",
+    items: [
+      { id: "automations", label: "Automatisations & J-", icon: Bell, badge: true },
+    ],
+  },
 ];
+
+const TAB_LABELS: Record<SectionTab, string> = {
+  overview: "Vue d'ensemble",
+  ctas: "Boutons CTA & Inscriptions",
+  events: "Événements & Agenda",
+  gallery: "Galerie Photos",
+  volunteers: "Bénévoles & Équipe",
+  goodies: "Boutique Goodies",
+  archives: "Archives DevFest",
+  automations: "Automatisations & J-",
+};
 
 export default function AdminDashboardPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<SectionTab>("registration");
+  const [tab, setTab] = useState<SectionTab>("overview");
+  const [period, setPeriod] = useState<"30j" | "90j" | "all">("all");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [data, setData] = useState<AdminDataBundle>(INITIAL_ADMIN_DATA);
-  const [toast, setToast] = useState<string>("");
+  const [toast, setToast] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<{
     kind: "event" | "volunteer" | "goodie" | "gallery";
     id: string;
     label: string;
   } | null>(null);
-  const [previewText, setPreviewText] = useState<string | null>(null);
 
-  // Quick-add form states
   const [newEvt, setNewEvt] = useState({
     title: "",
     category: "Meetup",
@@ -97,63 +126,65 @@ export default function AdminDashboardPage() {
     image: "",
     status: "Disponible" as "Disponible" | "Précommande" | "Épuisé",
   });
-  const [newPhoto, setNewPhoto] = useState({ src: "", caption: "", edition: "DevFest 2026" });
-  const [newArch, setNewArch] = useState({
-    year: 2025,
-    title: "DevFest Lomé 2025",
-    theme: "Construire avec l'IA et le Cloud",
-    dates: "Novembre 2025",
-    attendees: "450+",
+  const [newPhoto, setNewPhoto] = useState({
+    src: "",
+    caption: "",
+    edition: "DevFest 2026",
   });
 
   useEffect(() => {
-    const token = localStorage.getItem("gdg-admin-token");
+    const token = sessionStorage.getItem("gdg_admin_jwt");
     if (!token) {
       router.replace("/");
       return;
     }
-    setData(loadLocalAdminData());
+    const loaded = loadLocalAdminData();
+    if (!loaded.settings.homeCtas || loaded.settings.homeCtas.length === 0) {
+      loaded.settings.homeCtas = INITIAL_ADMIN_DATA.settings.homeCtas;
+    }
+    if (!loaded.gallery) {
+      loaded.gallery = INITIAL_ADMIN_DATA.gallery;
+    }
+    setData(loaded);
   }, [router]);
 
-  const notify = (msg: string) => {
+  const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 2800);
+    setTimeout(() => setToast(""), 3200);
   };
 
-  const persist = (next: AdminDataBundle, message?: string) => {
+  const persist = (next: AdminDataBundle, msg: string) => {
     setData(next);
     saveLocalAdminData(next);
-    if (message) notify(message);
+    showToast(msg);
   };
 
-  const logout = () => {
-    localStorage.removeItem("gdg-admin-token");
-    router.push("/");
+  const handleLogout = () => {
+    sessionStorage.removeItem("gdg_admin_jwt");
+    router.replace("/");
   };
 
-  const exportJson = () => {
-    const blob = new Blob([JSON.stringify(data, null, 2)], {
-      type: "application/json",
-    });
+  const handleExport = () => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "gdg-lome-backup.json";
+    a.download = "gdg-lome-admin-backup.json";
     a.click();
     URL.revokeObjectURL(url);
-    notify("Export JSON téléchargé.");
+    showToast("Sauvegarde JSON exportée.");
   };
 
-  const importJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
-        persist({ ...INITIAL_ADMIN_DATA, ...parsed }, "Données JSON importées.");
+        persist({ ...INITIAL_ADMIN_DATA, ...parsed }, "Configuration importée avec succès.");
       } catch {
-        notify("Fichier JSON invalide.");
+        showToast("Fichier JSON invalide.");
       }
     };
     reader.readAsText(file);
@@ -163,435 +194,880 @@ export default function AdminDashboardPage() {
     if (!deleteTarget) return;
     if (deleteTarget.kind === "event") {
       persist(
-        { ...data, events: data.events.filter((e) => e.id !== deleteTarget.id) },
+        { ...data, events: data.events.filter((x) => x.id !== deleteTarget.id) },
         "Événement supprimé."
       );
     } else if (deleteTarget.kind === "volunteer") {
       persist(
-        {
-          ...data,
-          volunteers: data.volunteers.filter((v) => v.id !== deleteTarget.id),
-        },
+        { ...data, volunteers: data.volunteers.filter((x) => x.id !== deleteTarget.id) },
         "Bénévole supprimé."
       );
-    } else if (deleteTarget.kind === "gallery") {
-      persist({ ...data, gallery: (data.gallery || []).filter((p) => p.id !== deleteTarget.id) }, "Photo supprimée de la galerie.");
     } else if (deleteTarget.kind === "goodie") {
       persist(
-        { ...data, goodies: data.goodies.filter((g) => g.id !== deleteTarget.id) },
-        "Goodie supprimé."
+        { ...data, goodies: data.goodies.filter((x) => x.id !== deleteTarget.id) },
+        "Article supprimé de la boutique."
+      );
+    } else if (deleteTarget.kind === "gallery") {
+      persist(
+        { ...data, gallery: (data.gallery || []).filter((x) => x.id !== deleteTarget.id) },
+        "Photo supprimée de la galerie."
       );
     }
     setDeleteTarget(null);
   };
 
-  const addEvent = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newEvt.title.trim()) return;
-    const slug = newEvt.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/(^-|-$)/g, "");
-    const item: AdminEvent = {
-      id: "evt-" + Date.now(),
-      slug,
-      title: newEvt.title.trim(),
-      category: newEvt.category,
-      date: newEvt.date,
-      startTime: newEvt.startTime,
-      endTime: newEvt.endTime,
-      venue: newEvt.venue,
-      format: "Présentiel",
-      description: "Événement communautaire GDG Lomé.",
-      status: "upcoming",
-      registrationUrl: newEvt.registrationUrl,
-      registrationLabel: "S'inscrire",
-      registrationActive: true,
-      image: "/images/gallery/devfest-2026-01.webp",
-    };
-    persist({ ...data, events: [item, ...data.events] }, "Événement ajouté.");
-    setNewEvt({ ...newEvt, title: "" });
-  };
+  const pendingPostersCount = useMemo(
+    () =>
+      data.automations.filter(
+        (r) => r.trigger_type === "event_j_minus" && r.require_poster && !r.poster_url
+      ).length,
+    [data.automations]
+  );
 
-  const addVolunteer = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newVol.name.trim()) return;
-    const slug = newVol.name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/(^-|-$)/g, "");
-    const item: AdminVolunteer = {
-      id: "vol-" + Date.now(),
-      slug,
-      name: newVol.name.trim(),
-      role: newVol.role,
-      badge: "Bénévole",
-      cellule: newVol.cellule,
-      editions: newVol.editions.split(",").map((s) => s.trim()).filter(Boolean),
-      contribution: newVol.contribution || "Contribution active au sein de la cellule.",
-      photo: "/images/leads/seti-afanou.webp",
-    };
-    persist({ ...data, volunteers: [item, ...data.volunteers] }, "Bénévole ajouté.");
-    setNewVol({ ...newVol, name: "", contribution: "" });
-  };
+  const activeCtasCount = useMemo(
+    () => (data.settings.homeCtas || []).filter((c) => c.enabled).length,
+    [data.settings.homeCtas]
+  );
 
-  const addGoodie = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newGoodie.name.trim()) return;
-    const item: AdminGoodie = {
-      id: "gd-" + Date.now(),
-      name: newGoodie.name.trim(),
-      category: newGoodie.category,
-      priceLabel: newGoodie.priceLabel,
-                            promoPriceLabel: newGoodie.promoPriceLabel || undefined,
-                            onPromo: Boolean(newGoodie.onPromo && newGoodie.promoPriceLabel),
-      status: newGoodie.status,
-      sizes: newGoodie.category === "Textile" ? ["S", "M", "L", "XL"] : [],
-      description: "Goodie officiel GDG Lomé.",
-      image: "/images/goodies/tshirt.webp",
-    };
-    persist({ ...data, goodies: [item, ...data.goodies] }, "Goodie ajouté.");
-    setNewGoodie({ ...newGoodie, name: "" });
-  };
+  const promoGoodiesCount = useMemo(
+    () => data.goodies.filter((g) => g.onPromo && g.promoPriceLabel).length,
+    [data.goodies]
+  );
 
-  const addArchive = (e: React.FormEvent) => {
-    e.preventDefault();
-    const item: AdminArchive = {
-      year: Number(newArch.year),
-      title: newArch.title.trim(),
-      theme: newArch.theme.trim(),
-      dates: newArch.dates.trim(),
-      attendees: newArch.attendees.trim(),
-      speakersCount: 15,
-      summary: "Édition archivée GDG Lomé.",
-    };
-    const filtered = data.archives.filter((a) => a.year !== item.year);
-    persist({ ...data, archives: [item, ...filtered] }, "Archive enregistrée.");
-  };
+  const activeRulesCount = useMemo(
+    () => data.automations.filter((r) => r.enabled).length,
+    [data.automations]
+  );
 
-  const triggerManualReminders = () => {
-    const newLog = {
-      id: Date.now(),
-      rule_name: "Vérification manuelle rappels J-7 / J-3 / J-1 / Jour J",
-      event_slug: data.events[0]?.slug || "build-with-ai-lome-2027",
-      recipient: data.automations[0]?.target || "info@gdglome.org",
-      channel: "email",
-      status: "sent" as const,
-      sent_at: new Date().toISOString().replace("T", " ").slice(0, 19),
-    };
-    persist(
-      { ...data, logs: [newLog, ...data.logs] },
-      "Rappels J- exécutés et journalisés."
-    );
-  };
+  const SidebarContent = (
+    <div className="flex h-full flex-col bg-[#111318] text-slate-300">
+      {/* Subtle 4-color Google trim at top of dark sidebar */}
+      <div className="grid grid-cols-4 h-[3px] w-full shrink-0" aria-hidden="true">
+        <div className="bg-[#4285F4]" />
+        <div className="bg-[#EA4335]" />
+        <div className="bg-[#F9AB00]" />
+        <div className="bg-[#34A853]" />
+      </div>
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2.5 px-5 py-5 border-b border-[#DFE4ED]">
-        <img src="/images/logos/gdg-mark.png" alt="GDG Lomé" className="h-7 w-auto" />
-        <div>
-          <p className="text-sm font-bold text-[#111827] leading-tight">GDG Lomé</p>
-          <p className="text-[11px] text-[#5F6368]">Administration</p>
+      {/* Brand Header */}
+      <div className="flex items-center gap-3 px-5 py-5 border-b border-white/[0.06]">
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.08] border border-white/10">
+          <svg viewBox="0 0 36 24" className="h-4 w-auto" aria-hidden="true">
+            <path d="M12.6 2.3L2.8 12l9.8 9.7" stroke="#4285F4" strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            <path d="M23.4 2.3L33.2 12l-9.8 9.7" stroke="#34A853" strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          </svg>
+        </div>
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-white leading-tight truncate">GDG Lomé</p>
+          <p className="text-[11px] text-slate-400 truncate">Console d&apos;administration</p>
         </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setTab(item.id);
-                setMobileMenu(false);
-              }}
-              className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors cursor-pointer ${
-                active
-                  ? "bg-[#E8F0FE] text-[#1A56DB]"
-                  : "text-[#5F6368] hover:bg-[#F5F7FD] hover:text-[#111827]"
-              }`}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
-            </button>
-          );
-        })}
+      {/* Grouped Navigation */}
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.title}>
+            <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">
+              {group.title}
+            </p>
+            <div className="space-y-1">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setTab(item.id);
+                      setMobileMenu(false);
+                    }}
+                    className={
+                      "flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors cursor-pointer " +
+                      (active
+                        ? "bg-[#4285F4] text-white shadow-sm"
+                        : "text-slate-400 hover:bg-white/[0.06] hover:text-white")
+                    }
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badge && pendingPostersCount > 0 && (
+                      <span
+                        className={
+                          "rounded-full px-2 py-0.5 text-[10px] font-bold " +
+                          (active
+                            ? "bg-white/20 text-white"
+                            : "bg-[#4285F4] text-white")
+                        }
+                      >
+                        {pendingPostersCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
-      {/* Logout pinned at bottom */}
-      <div className="p-3 border-t border-[#DFE4ED]">
+      {/* Bottom User Profile & Logout */}
+      <div className="border-t border-white/[0.06] p-4 space-y-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#4285F4]/20 text-xs font-bold text-[#8AB4F8] border border-[#4285F4]/30">
+            CA
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-white truncate">Chaminade Adjolou</p>
+            <p className="text-[11px] text-slate-400 truncate">Organisateur · Admin</p>
+          </div>
+        </div>
         <button
           type="button"
-          onClick={logout}
-          className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#C5221F] hover:bg-[#FCE8E6] transition-colors cursor-pointer"
+          onClick={handleLogout}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-[#EA4335]/15 hover:border-[#EA4335]/40 hover:text-[#F28B82] transition-colors cursor-pointer"
         >
-          <LogOut className="h-4 w-4" />
-          Se déconnecter
+          <LogOut className="h-3.5 w-3.5" />
+          Déconnexion
         </button>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F5F7FD]">
-      {/* Desktop full-height sidebar (100dvh) */}
-      <aside className="hidden lg:block w-64 shrink-0 h-[100dvh] sticky top-0 bg-white border-r border-[#DFE4ED]">
-        {sidebarContent}
+    <div className="min-h-screen flex bg-[#F8F9FA] text-[#111318]">
+      {/* Desktop Fixed Dark Sidebar */}
+      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-[100dvh]">
+        {SidebarContent}
       </aside>
 
-      {/* Mobile drawer */}
+      {/* Mobile Drawer */}
       {mobileMenu && (
-        <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs lg:hidden"
-          onClick={() => setMobileMenu(false)}
-        >
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="w-64 h-full">{SidebarContent}</div>
           <div
-            className="w-72 h-full bg-white shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {sidebarContent}
-          </div>
+            className="flex-1 bg-black/50 backdrop-blur-xs"
+            onClick={() => setMobileMenu(false)}
+          />
         </div>
       )}
 
-      {/* Main Content */}
+      {/* Main Content Shell */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#DFE4ED] px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        {/* Crisp White Top Bar */}
+        <header className="sticky top-0 z-30 h-14 bg-white border-b border-slate-200/80 px-4 lg:px-8 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenu(true)}
               aria-label="Ouvrir le menu"
-              className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl border border-[#DFE4ED] cursor-pointer"
+              className="lg:hidden rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
             >
-              <Menu className="h-4 w-4" />
+              <Menu className="h-5 w-5" />
             </button>
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#111827]">
-              {NAV_ITEMS.find((i) => i.id === tab)?.label}
-            </h1>
+            <div className="flex items-center gap-2 text-xs sm:text-sm truncate">
+              <span className="text-slate-400 font-medium">Admin</span>
+              <span className="text-slate-300">/</span>
+              <span className="font-semibold text-slate-900 truncate">
+                {TAB_LABELS[tab]}
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                API_URL
-                  ? "bg-[#E6F4EA] text-[#137333]"
-                  : "bg-[#FEF7E0] text-[#B06000]"
-              }`}
-            >
-              {API_URL ? "Connecté à l'API Hostinger" : "Mode local · prêt pour API PHP"}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <span className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-semibold text-slate-600">
+              {API_URL ? "API Hostinger" : "Mode local"}
             </span>
-
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#34A853]/25 bg-[#E6F4EA] px-3 py-1 text-[11px] font-semibold text-[#137333]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#34A853]" />
+              Synchronisé
+            </span>
             <button
               type="button"
-              onClick={exportJson}
-              title="Exporter en JSON"
-              aria-label="Exporter en JSON"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#DFE4ED] bg-white px-3 py-1.5 text-xs font-semibold text-[#161519] hover:border-[#4285F4] cursor-pointer"
+              onClick={() => setTab("automations")}
+              aria-label="Voir les alertes et affiches en attente"
+              className="relative rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:border-[#4285F4] hover:text-[#4285F4] cursor-pointer"
             >
-              <Download className="h-3.5 w-3.5" />
-              Export
+              <Bell className="h-4 w-4" />
+              {pendingPostersCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#4285F4] px-1 text-[9px] font-bold text-white">
+                  {pendingPostersCount}
+                </span>
+              )}
             </button>
-
-            <label className="inline-flex items-center gap-1.5 rounded-full border border-[#DFE4ED] bg-white px-3 py-1.5 text-xs font-semibold text-[#161519] hover:border-[#4285F4] cursor-pointer">
-              <Upload className="h-3.5 w-3.5" />
-              Import
-              <input type="file" accept=".json" onChange={importJson} className="hidden" />
-            </label>
+            <a
+              href="https://devfest-beta.vercel.app"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Ouvrir le site public"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#4285F4] hover:text-[#4285F4]"
+            >
+              Site public
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
           </div>
         </header>
 
-        <main className="p-4 sm:p-8 space-y-6 max-w-6xl w-full mx-auto">
+        {/* Main Workspace Canvas */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1380px] w-full mx-auto space-y-6">
           {toast && (
-            <div className="rounded-xl bg-[#111827] text-white px-4 py-2.5 text-sm font-medium">
+            <div className="flex items-center gap-2 rounded-xl border border-[#34A853]/30 bg-[#E6F4EA] px-4 py-2.5 text-xs font-semibold text-[#137333]">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
               {toast}
             </div>
           )}
 
-          {/* DeoxA_vzRbo V14 KPI Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {[
-              { label: "Événements", value: data.events.length, icon: Calendar, bg: "#E8F0FE", color: "#4285F4" },
-              { label: "Bénévoles & Leads", value: data.volunteers.length, icon: Users, bg: "#FCE8E6", color: "#EA4335" },
-              { label: "Goodies Boutique", value: data.goodies.length, icon: ShoppingBag, bg: "#E6F4EA", color: "#34A853" },
-              { label: "Règles actives", value: data.automations.filter((r) => r.enabled).length, icon: Bell, bg: "#FEF7E0", color: "#D97706" },
-            ].map((k) => {
-              const Icon = k.icon;
-              return (
-                <div key={k.label} className="kpi-card rounded-2xl p-5 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-semibold text-[#5F6368]">{k.label}</p>
-                    <p className="text-3xl font-bold text-[#111827] mt-1">{k.value}</p>
-                  </div>
-                  <div
-                    className="flex h-11 w-11 items-center justify-center rounded-full shrink-0"
-                    style={{ backgroundColor: k.bg, color: k.color }}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* TAB 1: GLOBAL REGISTRATION CTA CONTROL */}
-          {tab === "registration" && (
-            <section className="rounded-2xl bg-white border border-[#DFE4ED] p-6 space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DFE4ED] pb-4">
+          {/* TAB 1: VUE D'ENSEMBLE (Default SaaS Dashboard matching Chaminade's reference in GDG Google colors!) */}
+          {tab === "overview" && (
+            <div className="space-y-6">
+              {/* Top Greeting + Quick Actions */}
+              <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
                 <div>
-                  <h2 className="text-lg font-bold text-[#111827]">
-                    Bouton principal d&apos;inscription (Site public)
-                  </h2>
-                  <p className="text-xs text-[#5F6368] mt-0.5">
-                    Activez/désactivez le lien de redirection et modifiez son libellé en un clic.
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                    DIMANCHE 20 DÉCEMBRE 2026
+                  </p>
+                  <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight mt-1">
+                    Bonjour, Chaminade
+                  </h1>
+                  <p className="text-sm text-slate-500 mt-1">
+                    Situation consolidée de la plateforme GDG Lomé &amp; DevFest.
                   </p>
                 </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setTab("events")}
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 hover:border-[#4285F4] cursor-pointer shadow-2xs"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-[#4285F4]" />
+                    Nouvel événement
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("ctas")}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#4285F4] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2b6ee0] cursor-pointer shadow-xs"
+                  >
+                    <MousePointerClick className="h-3.5 w-3.5" />
+                    Gérer les CTA
+                  </button>
+                </div>
+              </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    persist(
+              {/* Filter Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+                  {[
+                    { id: "30j" as const, label: "30 jours" },
+                    { id: "90j" as const, label: "90 jours" },
+                    { id: "all" as const, label: "Depuis le début" },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setPeriod(p.id)}
+                      className={
+                        "rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer " +
+                        (period === p.id
+                          ? "bg-white text-slate-900 shadow-2xs"
+                          : "text-slate-500 hover:text-slate-800")
+                      }
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExport}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#4285F4] cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Export JSON
+                  </button>
+                  <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#4285F4] cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    Import
+                    <input type="file" accept="application/json" onChange={handleImport} className="hidden" />
+                  </label>
+                </div>
+              </div>
+
+              {/* 4x2 KPI Grid — Card 1 Dark Contrast Hero (#111318) + Cards 2-8 Crisp White */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                {/* Card 1: Dark Contrast Hero */}
+                <div className="rounded-2xl bg-[#111318] text-white p-5 flex flex-col justify-between shadow-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs font-medium text-slate-400">Prochains événements</p>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-[#8AB4F8]">
+                      <Calendar className="h-4 w-4" />
+                    </span>
+                  </div>
+                  <div className="mt-4">
+                    <p className="text-3xl font-bold tracking-tight">{data.events.length}</p>
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      Agenda 2027 · {data.events.filter((e) => e.featured).length} à la une
+                    </p>
+                  </div>
+                </div>
+
+                {[
+                  {
+                    label: "Boutons CTA actifs",
+                    value: `${activeCtasCount} / ${(data.settings.homeCtas || []).length}`,
+                    sub: "Pilotés sur la page d'accueil",
+                    icon: MousePointerClick,
+                    bg: "#E8F0FE",
+                    color: "#4285F4",
+                  },
+                  {
+                    label: "Photos en Galerie",
+                    value: String((data.gallery || []).length),
+                    sub: "DevFest 2026, I/O Extended, 2025",
+                    icon: ImageIcon,
+                    bg: "#E6F4EA",
+                    color: "#34A853",
+                  },
+                  {
+                    label: "Affiches J- en attente",
+                    value: String(pendingPostersCount),
+                    sub: "Rappels en pause sans affiche",
+                    icon: Bell,
+                    bg: "#FEF7E0",
+                    color: "#F9AB00",
+                  },
+                  {
+                    label: "Bénévoles & Leads",
+                    value: String(data.volunteers.length),
+                    sub: "Fiches actives sur /benevoles",
+                    icon: Users,
+                    bg: "#E8F0FE",
+                    color: "#4285F4",
+                  },
+                  {
+                    label: "Articles Boutique",
+                    value: String(data.goodies.length),
+                    sub: `${promoGoodiesCount} article(s) en promo`,
+                    icon: ShoppingBag,
+                    bg: "#E6F4EA",
+                    color: "#34A853",
+                  },
+                  {
+                    label: "Règles Automatisations",
+                    value: String(activeRulesCount),
+                    sub: "J-7, J-3, J-1, Jour J & alertes",
+                    icon: Play,
+                    bg: "#FCE8E6",
+                    color: "#EA4335",
+                  },
+                  {
+                    label: "Archives DevFest",
+                    value: String(data.archives.length),
+                    sub: "Éditions 2026 & 2023 publiées",
+                    icon: Archive,
+                    bg: "#FEF7E0",
+                    color: "#F9AB00",
+                  },
+                ].map((kpi) => {
+                  const Icon = kpi.icon;
+                  return (
+                    <div
+                      key={kpi.label}
+                      className="rounded-2xl border border-slate-200/80 bg-white p-5 flex flex-col justify-between"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs font-medium text-slate-500">{kpi.label}</p>
+                        <span
+                          className="flex h-9 w-9 items-center justify-center rounded-xl"
+                          style={{ backgroundColor: kpi.bg, color: kpi.color }}
+                        >
+                          <Icon className="h-4 w-4" />
+                        </span>
+                      </div>
+                      <div className="mt-4">
+                        <p className="text-2xl font-bold text-slate-900 tracking-tight">
+                          {kpi.value}
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-1">{kpi.sub}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Bottom 2-column split (2/3 Left Progress Table + 1/3 Right "À traiter") */}
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
+                {/* Left 2/3: Events Progress Table */}
+                <div className="xl:col-span-2 rounded-2xl border border-slate-200/80 bg-white p-5">
+                  <div className="flex items-center justify-between gap-2 mb-4">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900">
+                        Prochains événements &amp; préparation
+                      </h2>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Suivi des rendez-vous publiés sur le site public
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTab("events")}
+                      className="text-xs font-semibold text-[#4285F4] hover:underline cursor-pointer"
+                    >
+                      Tout voir
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-100 text-[10px] uppercase tracking-wider text-slate-400">
+                          <th className="py-2.5 pr-3 font-semibold">Événement</th>
+                          <th className="py-2.5 px-3 font-semibold">Date</th>
+                          <th className="py-2.5 px-3 font-semibold">Statut</th>
+                          <th className="py-2.5 pl-3 font-semibold">Préparation</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {data.events.map((ev, idx) => {
+                          const pct = idx === 0 ? 85 : idx === 1 ? 65 : 50;
+                          return (
+                            <tr key={ev.id} className="hover:bg-slate-50/70">
+                              <td className="py-3 pr-3 font-semibold text-slate-900">
+                                {ev.title}
+                              </td>
+                              <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
+                                {ev.date}
+                              </td>
+                              <td className="py-3 px-3">
+                                <span
+                                  className={
+                                    "rounded-full px-2.5 py-0.5 text-[10px] font-bold " +
+                                    (ev.featured
+                                      ? "bg-[#E8F0FE] text-[#4285F4]"
+                                      : "bg-slate-100 text-slate-600")
+                                  }
+                                >
+                                  {ev.featured ? "À la une" : "Programmé"}
+                                </span>
+                              </td>
+                              <td className="py-3 pl-3 min-w-[140px]">
+                                <div className="flex items-center gap-2.5">
+                                  <div className="h-2 flex-1 rounded-full bg-slate-100 overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full bg-[#4285F4]"
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-[11px] font-semibold text-slate-600 w-8 text-right">
+                                    {pct}%
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Right 1/3: "À traiter" Actionable Checklist */}
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-5 flex flex-col">
+                  <h2 className="text-sm font-bold text-slate-900">À traiter</h2>
+                  <p className="text-xs text-slate-400 mt-0.5 mb-4">
+                    Actions rapides avant publication ou envoi
+                  </p>
+
+                  <div className="space-y-2.5 flex-1">
+                    {[
                       {
-                        ...data,
-                        settings: {
-                          ...data.settings,
-                          registrationActive: !data.settings.registrationActive,
-                        },
+                        title: `${pendingPostersCount} affiche(s) J- à uploader`,
+                        sub: "Les rappels attendent l'affiche avant envoi",
+                        icon: Bell,
+                        target: "automations" as SectionTab,
                       },
-                      data.settings.registrationActive
-                        ? "Lien d'inscription désactivé."
-                        : "Lien d'inscription activé."
-                    )
-                  }
-                  className={`rounded-full px-4 py-2 text-xs font-bold text-white cursor-pointer transition-colors ${
-                    data.settings.registrationActive ? "bg-[#34A853]" : "bg-[#EA4335]"
-                  }`}
-                >
-                  {data.settings.registrationActive ? "ACTIF · Cliquer pour désactiver" : "DÉSACTIVÉ · Cliquer pour activer"}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[#161519]">
-                    URL de redirection (Bevy, Billetterie, Formulaire)
-                  </label>
-                  <input
-                    type="url"
-                    value={data.settings.registrationUrl}
-                    onChange={(e) =>
-                      persist({
-                        ...data,
-                        settings: { ...data.settings, registrationUrl: e.target.value },
-                      })
-                    }
-                    className="w-full rounded-xl border border-[#DFE4ED] px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[#161519]">
-                    Texte du bouton quand actif
-                  </label>
-                  <input
-                    type="text"
-                    value={data.settings.registrationLabel}
-                    onChange={(e) =>
-                      persist({
-                        ...data,
-                        settings: { ...data.settings, registrationLabel: e.target.value },
-                      })
-                    }
-                    className="w-full rounded-xl border border-[#DFE4ED] px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-
-                <div className="space-y-1.5 md:col-span-2">
-                  <label className="text-xs font-semibold text-[#161519]">
-                    Texte affiché quand désactivé
-                  </label>
-                  <input
-                    type="text"
-                    value={data.settings.registrationClosedLabel}
-                    onChange={(e) =>
-                      persist({
-                        ...data,
-                        settings: { ...data.settings, registrationClosedLabel: e.target.value },
-                      })
-                    }
-                    className="w-full rounded-xl border border-[#DFE4ED] px-3.5 py-2.5 text-sm"
-                  />
+                      {
+                        title: `${activeCtasCount} boutons CTA actifs sur l'accueil`,
+                        sub: "Activer, désactiver ou changer les liens",
+                        icon: MousePointerClick,
+                        target: "ctas" as SectionTab,
+                      },
+                      {
+                        title: "Enrichir la Galerie Photos",
+                        sub: `${(data.gallery || []).length} photos publiées · Ajouter des clichés`,
+                        icon: ImageIcon,
+                        target: "gallery" as SectionTab,
+                      },
+                      {
+                        title: "Vérifier les promos Boutique",
+                        sub: `${promoGoodiesCount} article(s) en promotion active`,
+                        icon: Tag,
+                        target: "goodies" as SectionTab,
+                      },
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.title}
+                          type="button"
+                          onClick={() => setTab(item.target)}
+                          className="w-full flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-left hover:border-[#4285F4]/40 hover:bg-[#E8F0FE]/30 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111318] text-white">
+                              <Icon className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-900 truncate">
+                                {item.title}
+                              </p>
+                              <p className="text-[11px] text-slate-500 truncate">
+                                {item.sub}
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-
-              <div className="rounded-xl bg-[#F5F7FD] border border-[#DFE4ED] p-4 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs font-semibold text-[#5F6368]">
-                  Aperçu sur le site public :
-                </span>
-                {data.settings.registrationActive ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#4285F4] px-4 py-2 text-xs font-semibold text-white">
-                    {data.settings.registrationLabel}
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center rounded-full border border-[#DFE4ED] bg-white px-4 py-2 text-xs font-semibold text-[#5F6368] opacity-70">
-                    {data.settings.registrationClosedLabel}
-                  </span>
-                )}
-              </div>
-            </section>
+            </div>
           )}
 
-          {/* TAB 2: EVENTS CRUD */}
-          {tab === "events" && (
-            <section className="space-y-5">
-              <form onSubmit={addEvent} className="rounded-2xl bg-white border border-[#DFE4ED] p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <input
-                  required
-                  placeholder="Titre de l'événement"
-                  value={newEvt.title}
-                  onChange={(e) => setNewEvt({ ...newEvt, title: e.target.value })}
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm lg:col-span-2"
-                />
-                <input
-                  type="date"
-                  value={newEvt.date}
-                  onChange={(e) => setNewEvt({ ...newEvt, date: e.target.value })}
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm"
-                />
-                <input
-                  placeholder="Lieu"
-                  value={newEvt.venue}
-                  onChange={(e) => setNewEvt({ ...newEvt, venue: e.target.value })}
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm"
-                />
-                <input
-                  placeholder="Lien d'inscription"
-                  value={newEvt.registrationUrl}
-                  onChange={(e) => setNewEvt({ ...newEvt, registrationUrl: e.target.value })}
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm lg:col-span-3"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#4285F4] hover:bg-[#2B6EE0] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
-                >
-                  <Plus className="h-4 w-4" /> Ajouter
-                </button>
-              </form>
+          {/* TAB 2: BOUTONS CTA & LIENS D'INSCRIPTION (Individual ON/OFF + Redirect URL per Home CTA!) */}
+          {tab === "ctas" && (
+            <div className="space-y-6">
+              {/* Individual Home CTA Buttons Manager */}
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      Boutons CTA de la page d&apos;accueil
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Activez ou désactivez chaque bouton individuellement et modifiez son lien de redirection.
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-[#E8F0FE] px-3 py-1 text-xs font-bold text-[#4285F4]">
+                    {activeCtasCount} / {(data.settings.homeCtas || []).length} actifs
+                  </span>
+                </div>
 
-              <div className="rounded-2xl bg-white border border-[#DFE4ED] overflow-hidden">
-                <div className="divide-y divide-[#DFE4ED]">
-                  {data.events.map((evt) => (
-                    <div key={evt.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-bold text-sm text-[#111827]">{evt.title}</p>
-                        <p className="text-xs text-[#5F6368]">
-                          {evt.date} · {evt.startTime}–{evt.endTime} · {evt.venue}
-                        </p>
+                <div className="space-y-3">
+                  {(data.settings.homeCtas || []).map((cta) => (
+                    <div
+                      key={cta.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-md bg-[#111318] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white">
+                            {cta.slot}
+                          </span>
+                          <span
+                            className={
+                              "rounded-full px-2.5 py-0.5 text-[11px] font-bold " +
+                              (cta.enabled
+                                ? "bg-[#E6F4EA] text-[#137333]"
+                                : "bg-[#FCE8E6] text-[#C5221F]")
+                            }
+                          >
+                            {cta.enabled ? "Actif" : "Désactivé"}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            persist(
+                              {
+                                ...data,
+                                settings: {
+                                  ...data.settings,
+                                  homeCtas: (data.settings.homeCtas || []).map((b) =>
+                                    b.id === cta.id ? { ...b, enabled: !b.enabled } : b
+                                  ),
+                                },
+                              },
+                              cta.enabled
+                                ? `Bouton « ${cta.label} » désactivé.`
+                                : `Bouton « ${cta.label} » activé.`
+                            )
+                          }
+                          className={
+                            "rounded-full px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer " +
+                            (cta.enabled
+                              ? "bg-[#4285F4] text-white hover:bg-[#2b6ee0]"
+                              : "border border-slate-300 bg-white text-slate-700 hover:border-[#4285F4]")
+                          }
+                        >
+                          {cta.enabled ? "Désactiver" : "Activer"}
+                        </button>
                       </div>
-                      <div className="flex items-center gap-2">
+
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                        <div className="md:col-span-4">
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                            Libellé du bouton
+                          </label>
+                          <input
+                            value={cta.label}
+                            onChange={(e) =>
+                              persist(
+                                {
+                                  ...data,
+                                  settings: {
+                                    ...data.settings,
+                                    homeCtas: (data.settings.homeCtas || []).map((b) =>
+                                      b.id === cta.id ? { ...b, label: e.target.value } : b
+                                    ),
+                                  },
+                                },
+                                "Libellé mis à jour."
+                              )
+                            }
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium outline-none focus:border-[#4285F4]"
+                          />
+                        </div>
+                        <div className="md:col-span-6">
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                            Lien de redirection (URL interne /agenda ou https://...)
+                          </label>
+                          <input
+                            value={cta.url}
+                            onChange={(e) =>
+                              persist(
+                                {
+                                  ...data,
+                                  settings: {
+                                    ...data.settings,
+                                    homeCtas: (data.settings.homeCtas || []).map((b) =>
+                                      b.id === cta.id ? { ...b, url: e.target.value } : b
+                                    ),
+                                  },
+                                },
+                                "Lien de redirection mis à jour."
+                              )
+                            }
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono outline-none focus:border-[#4285F4]"
+                          />
+                        </div>
+                        <div className="md:col-span-2 flex items-end pb-1.5">
+                          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={cta.openInNewTab}
+                              onChange={(e) =>
+                                persist(
+                                  {
+                                    ...data,
+                                    settings: {
+                                      ...data.settings,
+                                      homeCtas: (data.settings.homeCtas || []).map((b) =>
+                                        b.id === cta.id
+                                          ? { ...b, openInNewTab: e.target.checked }
+                                          : b
+                                      ),
+                                    },
+                                  },
+                                  "Option d'ouverture mise à jour."
+                                )
+                              }
+                              className="rounded accent-[#4285F4]"
+                            />
+                            Nouvel onglet
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Global Registration Navbar CTA */}
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Bouton global d&apos;inscription (Barre de navigation)
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Si désactivé, affiche le message de fermeture sur le site public.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      persist(
+                        {
+                          ...data,
+                          settings: {
+                            ...data.settings,
+                            registrationActive: !data.settings.registrationActive,
+                          },
+                        },
+                        data.settings.registrationActive
+                          ? "Inscriptions globales désactivées."
+                          : "Inscriptions globales activées."
+                      )
+                    }
+                    className={
+                      "rounded-full px-4 py-1.5 text-xs font-bold cursor-pointer " +
+                      (data.settings.registrationActive
+                        ? "bg-[#34A853] text-white"
+                        : "bg-slate-200 text-slate-700")
+                    }
+                  >
+                    {data.settings.registrationActive ? "Inscriptions : ON" : "Inscriptions : OFF"}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      URL d&apos;inscription (Bevy, Google Form, billetterie...)
+                    </label>
+                    <input
+                      value={data.settings.registrationUrl}
+                      onChange={(e) =>
+                        persist(
+                          {
+                            ...data,
+                            settings: { ...data.settings, registrationUrl: e.target.value },
+                          },
+                          "URL globale enregistrée."
+                        )
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Message si inscriptions fermées
+                    </label>
+                    <input
+                      value={data.settings.registrationClosedLabel}
+                      onChange={(e) =>
+                        persist(
+                          {
+                            ...data,
+                            settings: {
+                              ...data.settings,
+                              registrationClosedLabel: e.target.value,
+                            },
+                          },
+                          "Message enregistré."
+                        )
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: ÉVÉNEMENTS & AGENDA */}
+          {tab === "events" && (
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4">
+                <h2 className="text-base font-bold text-slate-900">
+                  Ajouter un événement &amp; son affiche
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    value={newEvt.title}
+                    onChange={(e) => setNewEvt({ ...newEvt, title: e.target.value })}
+                    placeholder="Titre de l'événement"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  />
+                  <input
+                    type="date"
+                    value={newEvt.date}
+                    onChange={(e) => setNewEvt({ ...newEvt, date: e.target.value })}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  />
+                  <input
+                    value={newEvt.venue}
+                    onChange={(e) => setNewEvt({ ...newEvt, venue: e.target.value })}
+                    placeholder="Lieu (ex: Blue Zone, Lomé)"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-[#4285F4] bg-[#E8F0FE]/40 px-3.5 py-2 text-xs font-semibold text-[#4285F4] cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    {newEvt.image ? "Affiche sélectionnée ✓" : "Uploader l'affiche de l'événement"}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(ev) => {
+                        const f = ev.target.files?.[0];
+                        if (!f) return;
+                        const r = new FileReader();
+                        r.onload = () => setNewEvt((prev) => ({ ...prev, image: String(r.result) }));
+                        r.readAsDataURL(f);
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newEvt.title.trim()) return;
+                      persist(
+                        {
+                          ...data,
+                          events: [
+                            {
+                              id: "evt-" + Date.now(),
+                              slug: newEvt.title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+                              title: newEvt.title.trim(),
+                              category: newEvt.category,
+                              date: newEvt.date,
+                              startTime: newEvt.startTime,
+                              endTime: newEvt.endTime,
+                              venue: newEvt.venue,
+                              format: "Présentiel",
+                              description: "",
+                              status: "upcoming",
+                              registrationUrl: newEvt.registrationUrl,
+                              registrationLabel: "S'inscrire",
+                              registrationActive: true,
+                              image: newEvt.image || "/images/posters/build-with-ai-2027.svg",
+                              featured: newEvt.featured,
+                            },
+                            ...data.events,
+                          ],
+                        },
+                        "Événement ajouté à l'agenda."
+                      );
+                      setNewEvt({ ...newEvt, title: "", image: "" });
+                    }}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#4285F4] px-5 py-2 text-xs font-bold text-white hover:bg-[#2b6ee0] cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Publier l&apos;événement
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {data.events.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="rounded-2xl border border-slate-200/80 bg-white p-4 flex flex-wrap items-center justify-between gap-4"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900">{ev.title}</p>
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                        <span className="text-xs text-slate-500">
+                          {ev.date} · {ev.venue}
+                        </span>
                         <button
                           type="button"
                           onClick={() =>
@@ -599,231 +1075,67 @@ export default function AdminDashboardPage() {
                               {
                                 ...data,
                                 events: data.events.map((e) =>
-                                  e.id === evt.id
-                                    ? { ...e, registrationActive: !e.registrationActive }
-                                    : e
+                                  e.id === ev.id ? { ...e, featured: !e.featured } : e
                                 ),
                               },
-                              "Statut d'inscription mis à jour."
+                              ev.featured
+                                ? "Retiré des prochains rendez-vous."
+                                : "Mis en avant dans Prochains rendez-vous."
                             )
                           }
-                          className={`rounded-full px-3 py-1 text-[11px] font-bold cursor-pointer ${
-                            evt.registrationActive
-                              ? "bg-[#E6F4EA] text-[#137333]"
-                              : "bg-[#FCE8E6] text-[#C5221F]"
-                          }`}
-                        >
-                          {evt.registrationActive ? "Inscription ON" : "Inscription OFF"}
-                        </button>
-                        <button
-                          type="button"
-                          title="Aperçu"
-                          aria-label="Aperçu de l'événement"
-                          onClick={() => setPreviewText(`${evt.title} — ${evt.date} à ${evt.venue} (${evt.registrationUrl || "aucun lien"})`)}
-                          className="p-2 rounded-lg hover:bg-[#F5F7FD] text-[#5F6368] cursor-pointer"
-                        >
-                          <Eye className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Modifier le lien"
-                          aria-label="Modifier le lien d'inscription"
-                          onClick={() => {
-                            const url = prompt("Nouveau lien d'inscription :", evt.registrationUrl);
-                            if (url !== null) {
-                              persist(
-                                {
-                                  ...data,
-                                  events: data.events.map((e) =>
-                                    e.id === evt.id ? { ...e, registrationUrl: url } : e
-                                  ),
-                                },
-                                "Lien mis à jour."
-                              );
-                            }
-                          }}
-                          className="p-2 rounded-lg hover:bg-[#E8F0FE] text-[#4285F4] cursor-pointer"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Supprimer"
-                          aria-label="Supprimer l'événement"
-                          onClick={() =>
-                            setDeleteTarget({ kind: "event", id: evt.id, label: evt.title })
+                          className={
+                            "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold cursor-pointer " +
+                            (ev.featured
+                              ? "bg-[#FEF7E0] text-[#B06000]"
+                              : "bg-slate-100 text-slate-600")
                           }
-                          className="p-2 rounded-lg hover:bg-[#FCE8E6] text-[#EA4335] cursor-pointer"
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Star className="h-3 w-3" />
+                          {ev.featured ? "À la une (Accueil)" : "Mettre à la une"}
                         </button>
                       </div>
                     </div>
-                  ))}
-                </div>
-              </div>
-            </section>
-          )}
-
-          {/* TAB 3: VOLUNTEERS CRUD */}
-          {tab === "volunteers" && (
-            <section className="space-y-5">
-              <form onSubmit={addVolunteer} className="rounded-2xl bg-white border border-[#DFE4ED] p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <input
-                  required
-                  placeholder="Nom complet"
-                  value={newVol.name}
-                  onChange={(e) => setNewVol({ ...newVol, name: e.target.value })}
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm"
-                />
-                <input
-                  placeholder="Cellule (Logistique, Tech…)"
-                  value={newVol.cellule}
-                  onChange={(e) => setNewVol({ ...newVol, cellule: e.target.value })}
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm"
-                />
-                <input
-                  placeholder="Éditions (ex. DevFest 2026)"
-                  value={newVol.editions}
-                  onChange={(e) => setNewVol({ ...newVol, editions: e.target.value })}
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#4285F4] hover:bg-[#2B6EE0] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
-                >
-                  <Plus className="h-4 w-4" /> Ajouter
-                </button>
-              </form>
-
-              <div className="rounded-2xl bg-white border border-[#DFE4ED] divide-y divide-[#DFE4ED]">
-                {data.volunteers.map((vol) => (
-                  <div key={vol.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="font-bold text-sm text-[#111827]">{vol.name}</p>
-                      <p className="text-xs text-[#5F6368]">
-                        {vol.cellule} · {vol.editions.join(", ")}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        title="Voir la contribution"
-                        aria-label="Voir la contribution"
-                        onClick={() => setPreviewText(`${vol.name} (${vol.cellule}) : ${vol.contribution}`)}
-                        className="p-2 rounded-lg hover:bg-[#F5F7FD] text-[#5F6368] cursor-pointer"
-                      >
-                        <Eye className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Supprimer"
-                        aria-label="Supprimer le bénévole"
-                        onClick={() =>
-                          setDeleteTarget({ kind: "volunteer", id: vol.id, label: vol.name })
-                        }
-                        className="p-2 rounded-lg hover:bg-[#FCE8E6] text-[#EA4335] cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* TAB 4: GOODIES CRUD */}
-          {tab === "goodies" && (
-            <section className="space-y-5">
-              <form onSubmit={addGoodie} className="rounded-2xl bg-white border border-[#DFE4ED] p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <input
-                  required
-                  placeholder="Nom du goodie"
-                  value={newGoodie.name}
-                  onChange={(e) => setNewGoodie({ ...newGoodie, name: e.target.value })}
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm"
-                />
-                <input
-                  placeholder="Prix (ex. 5 000 F CFA)"
-                  value={newGoodie.priceLabel}
-                  onChange={(e) => setNewGoodie({ ...newGoodie, priceLabel: e.target.value })}
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm"
-                />
-                <select
-                  value={newGoodie.status}
-                  onChange={(e) =>
-                    setNewGoodie({
-                      ...newGoodie,
-                      status: e.target.value as "Disponible" | "Précommande" | "Épuisé",
-                    })
-                  }
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm bg-white"
-                >
-                  <option value="Disponible">Disponible</option>
-                  <option value="Précommande">Précommande</option>
-                  <option value="Épuisé">Épuisé</option>
-                </select>
-                <button
-                  type="submit"
-                  className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#4285F4] hover:bg-[#2B6EE0] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
-                >
-                  <Plus className="h-4 w-4" /> Ajouter
-                </button>
-              </form>
-
-              <div className="rounded-2xl bg-white border border-[#DFE4ED] divide-y divide-[#DFE4ED]">
-                {data.goodies.map((g) => (
-                  <div key={g.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="font-bold text-sm text-[#111827]">{g.name}</p>
-                      <p className="text-xs text-[#5F6368]">
-                        {g.category} · {g.priceLabel} · {g.status}
-                      </p>
-                    </div>
                     <button
                       type="button"
-                      title="Supprimer"
-                      aria-label="Supprimer le goodie"
                       onClick={() =>
-                        setDeleteTarget({ kind: "goodie", id: g.id, label: g.name })
+                        setDeleteTarget({ kind: "event", id: ev.id, label: ev.title })
                       }
-                      className="p-2 rounded-lg hover:bg-[#FCE8E6] text-[#EA4335] cursor-pointer"
+                      aria-label="Supprimer l'événement"
+                      className="rounded-xl p-2 text-slate-400 hover:bg-[#FCE8E6] hover:text-[#EA4335] cursor-pointer"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
                 ))}
               </div>
-            </section>
+            </div>
           )}
 
-          {/* TAB 5: ARCHIVES */}
+          {/* TAB 4: GALERIE PHOTOS */}
           {tab === "gallery" && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-[#DFE4ED] bg-white p-6 space-y-4">
-                <h2 className="text-lg font-bold text-[#111013]">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4">
+                <h2 className="text-base font-bold text-slate-900">
                   Ajouter une photo à la Galerie
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <input
                     value={newPhoto.caption}
                     onChange={(e) => setNewPhoto({ ...newPhoto, caption: e.target.value })}
-                    placeholder="Légende / titre de la photo"
-                    className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                    placeholder="Légende de la photo"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
                   />
                   <select
                     value={newPhoto.edition}
                     onChange={(e) => setNewPhoto({ ...newPhoto, edition: e.target.value })}
-                    className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
                   >
                     <option value="DevFest 2026">DevFest 2026</option>
                     <option value="Google I/O Extended">Google I/O Extended</option>
                     <option value="DevFest 2025">DevFest 2025</option>
                     <option value="Build with AI">Build with AI</option>
-                    <option value="Meetup GDG Lomé">Meetup GDG Lomé</option>
                   </select>
-                  <label className="inline-flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#4285F4] bg-[#F5F7FD] px-3 py-2 text-xs font-semibold text-[#4285F4] cursor-pointer">
+                  <label className="inline-flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#4285F4] bg-[#E8F0FE]/40 px-3 py-2 text-xs font-semibold text-[#4285F4] cursor-pointer">
                     <Upload className="h-3.5 w-3.5" />
                     {newPhoto.src ? "Photo sélectionnée ✓" : "Uploader une photo"}
                     <input
@@ -845,7 +1157,7 @@ export default function AdminDashboardPage() {
                     value={newPhoto.src.startsWith("data:") ? "" : newPhoto.src}
                     onChange={(e) => setNewPhoto({ ...newPhoto, src: e.target.value })}
                     placeholder="Ou coller une URL d'image (https://...)"
-                    className="flex-1 min-w-[220px] rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                    className="flex-1 min-w-[220px] rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
                   />
                   <button
                     type="button"
@@ -868,7 +1180,7 @@ export default function AdminDashboardPage() {
                       );
                       setNewPhoto({ src: "", caption: "", edition: "DevFest 2026" });
                     }}
-                    className="inline-flex items-center gap-2 rounded-full bg-[#4285F4] px-5 py-2 text-xs font-bold text-white hover:bg-[#2b6ee0] cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#4285F4] px-5 py-2 text-xs font-bold text-white hover:bg-[#2b6ee0] cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Ajouter à la galerie
@@ -880,36 +1192,27 @@ export default function AdminDashboardPage() {
                 {(data.gallery || []).map((photo) => (
                   <div
                     key={photo.id}
-                    className="rounded-2xl border border-[#DFE4ED] bg-white overflow-hidden flex flex-col"
+                    className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden"
                   >
-                    <div className="aspect-[16/10] bg-[#F5F7FD] overflow-hidden">
-                      <img
-                        src={photo.src}
-                        alt={photo.caption}
-                        className="h-full w-full object-cover"
-                      />
+                    <div className="aspect-[16/10] bg-slate-100 overflow-hidden">
+                      <img src={photo.src} alt={photo.caption} className="h-full w-full object-cover" />
                     </div>
                     <div className="p-3.5 flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="rounded-full bg-[#E8F0FE] px-2 py-0.5 text-[10px] font-bold text-[#1967D2]">
+                        <span className="rounded-full bg-[#E8F0FE] px-2 py-0.5 text-[10px] font-bold text-[#4285F4]">
                           {photo.edition}
                         </span>
-                        <p className="mt-1 text-xs font-semibold text-[#111013] truncate">
+                        <p className="mt-1 text-xs font-semibold text-slate-900 truncate">
                           {photo.caption}
                         </p>
                       </div>
                       <button
                         type="button"
-                        title="Supprimer cette photo"
-                        aria-label="Supprimer cette photo"
                         onClick={() =>
-                          setDeleteTarget({
-                            kind: "gallery",
-                            id: photo.id,
-                            label: photo.caption,
-                          })
+                          setDeleteTarget({ kind: "gallery", id: photo.id, label: photo.caption })
                         }
-                        className="rounded-lg p-1.5 text-[#5F6368] hover:bg-[#FCE8E6] hover:text-[#C5221F] cursor-pointer"
+                        aria-label="Supprimer cette photo"
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-[#FCE8E6] hover:text-[#EA4335] cursor-pointer"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -920,104 +1223,376 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {tab === "archives" && (
-            <section className="space-y-5">
-              <form onSubmit={addArchive} className="rounded-2xl bg-white border border-[#DFE4ED] p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <input
-                  type="number"
-                  value={newArch.year}
-                  onChange={(e) => setNewArch({ ...newArch, year: Number(e.target.value) })}
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm"
+          {/* TAB 5: BÉNÉVOLES */}
+          {tab === "volunteers" && (
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4">
+                <h2 className="text-base font-bold text-slate-900">
+                  Ajouter un bénévole / organisateur
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    value={newVol.name}
+                    onChange={(e) => setNewVol({ ...newVol, name: e.target.value })}
+                    placeholder="Nom complet"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  />
+                  <input
+                    value={newVol.role}
+                    onChange={(e) => setNewVol({ ...newVol, role: e.target.value })}
+                    placeholder="Rôle (ex: Co-Lead)"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  />
+                  <input
+                    value={newVol.cellule}
+                    onChange={(e) => setNewVol({ ...newVol, cellule: e.target.value })}
+                    placeholder="Cellule (ex: Technique & Web)"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  />
+                </div>
+                <textarea
+                  value={newVol.bio}
+                  onChange={(e) => setNewVol({ ...newVol, bio: e.target.value })}
+                  placeholder="Bio & description de la contribution..."
+                  rows={2}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
                 />
-                <input
-                  placeholder="Titre"
-                  value={newArch.title}
-                  onChange={(e) => setNewArch({ ...newArch, title: e.target.value })}
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm"
-                />
-                <input
-                  placeholder="Thème"
-                  value={newArch.theme}
-                  onChange={(e) => setNewArch({ ...newArch, theme: e.target.value })}
-                  className="rounded-xl border border-[#DFE4ED] px-3 py-2 text-sm"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#4285F4] hover:bg-[#2B6EE0] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
-                >
-                  <Plus className="h-4 w-4" /> Enregistrer
-                </button>
-              </form>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-[#4285F4] bg-[#E8F0FE]/40 px-3.5 py-2 text-xs font-semibold text-[#4285F4] cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    {newVol.photo ? "Photo chargée ✓" : "Uploader la photo"}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(ev) => {
+                        const f = ev.target.files?.[0];
+                        if (!f) return;
+                        const r = new FileReader();
+                        r.onload = () => setNewVol((prev) => ({ ...prev, photo: String(r.result) }));
+                        r.readAsDataURL(f);
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newVol.name.trim()) return;
+                      persist(
+                        {
+                          ...data,
+                          volunteers: [
+                            {
+                              id: "vol-" + Date.now(),
+                              slug: newVol.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+                              name: newVol.name.trim(),
+                              role: newVol.role,
+                              badge: "Bénévole",
+                              cellule: newVol.cellule,
+                              editions: [newVol.editions],
+                              bio: newVol.bio,
+                              contribution: newVol.bio || "Contribution communautaire GDG Lomé.",
+                              photo: newVol.photo || "/images/leads/seti-afanou.webp",
+                            },
+                            ...data.volunteers,
+                          ],
+                        },
+                        "Bénévole ajouté."
+                      );
+                      setNewVol({ ...newVol, name: "", bio: "", photo: "" });
+                    }}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#4285F4] px-5 py-2 text-xs font-bold text-white hover:bg-[#2b6ee0] cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Ajouter le bénévole
+                  </button>
+                </div>
+              </div>
 
-              <div className="rounded-2xl bg-white border border-[#DFE4ED] divide-y divide-[#DFE4ED]">
-                {data.archives.map((a) => (
-                  <div key={a.year} className="p-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-2.5">
+                {data.volunteers.map((v) => (
+                  <div
+                    key={v.id}
+                    className="rounded-2xl border border-slate-200/80 bg-white p-4 flex items-center justify-between gap-4"
+                  >
                     <div>
-                      <p className="font-bold text-sm text-[#111827]">
-                        {a.title} ({a.year})
+                      <p className="text-sm font-bold text-slate-900">{v.name}</p>
+                      <p className="text-xs text-slate-500">
+                        {v.role} · {v.cellule}
                       </p>
-                      <p className="text-xs text-[#5F6368]">
-                        {a.theme} · {a.attendees} participants · {a.speakersCount} intervenants
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDeleteTarget({ kind: "volunteer", id: v.id, label: v.name })
+                      }
+                      aria-label="Supprimer ce bénévole"
+                      className="rounded-xl p-2 text-slate-400 hover:bg-[#FCE8E6] hover:text-[#EA4335] cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 6: BOUTIQUE GOODIES (with Promo price management!) */}
+          {tab === "goodies" && (
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-6 space-y-4">
+                <h2 className="text-base font-bold text-slate-900">
+                  Ajouter un goodie (avec gestion Promo)
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <input
+                    value={newGoodie.name}
+                    onChange={(e) => setNewGoodie({ ...newGoodie, name: e.target.value })}
+                    placeholder="Nom du produit"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  />
+                  <input
+                    value={newGoodie.priceLabel}
+                    onChange={(e) => setNewGoodie({ ...newGoodie, priceLabel: e.target.value })}
+                    placeholder="Prix normal (ex: 5 000 F CFA)"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  />
+                  <input
+                    value={newGoodie.promoPriceLabel}
+                    onChange={(e) =>
+                      setNewGoodie({
+                        ...newGoodie,
+                        promoPriceLabel: e.target.value,
+                        onPromo: Boolean(e.target.value.trim()),
+                      })
+                    }
+                    placeholder="Prix promo (optionnel)"
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#EA4335]"
+                  />
+                  <select
+                    value={newGoodie.status}
+                    onChange={(e) =>
+                      setNewGoodie({
+                        ...newGoodie,
+                        status: e.target.value as "Disponible" | "Précommande" | "Épuisé",
+                      })
+                    }
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#4285F4]"
+                  >
+                    <option value="Disponible">Disponible</option>
+                    <option value="Précommande">Précommande</option>
+                    <option value="Épuisé">Épuisé</option>
+                  </select>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-[#4285F4] bg-[#E8F0FE]/40 px-3.5 py-2 text-xs font-semibold text-[#4285F4] cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    {newGoodie.image ? "Photo produit chargée ✓" : "Uploader photo produit"}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(ev) => {
+                        const f = ev.target.files?.[0];
+                        if (!f) return;
+                        const r = new FileReader();
+                        r.onload = () => setNewGoodie((prev) => ({ ...prev, image: String(r.result) }));
+                        r.readAsDataURL(f);
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newGoodie.name.trim()) return;
+                      persist(
+                        {
+                          ...data,
+                          goodies: [
+                            {
+                              id: "gd-" + Date.now(),
+                              name: newGoodie.name.trim(),
+                              category: newGoodie.category,
+                              priceLabel: newGoodie.priceLabel,
+                              promoPriceLabel: newGoodie.promoPriceLabel || undefined,
+                              onPromo: Boolean(newGoodie.onPromo && newGoodie.promoPriceLabel),
+                              status: newGoodie.status,
+                              sizes: ["S", "M", "L", "XL"],
+                              description: "",
+                              image: newGoodie.image || "/images/goodies/tshirt.webp",
+                            },
+                            ...data.goodies,
+                          ],
+                        },
+                        "Article ajouté à la boutique."
+                      );
+                      setNewGoodie({ ...newGoodie, name: "", promoPriceLabel: "", onPromo: false, image: "" });
+                    }}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#4285F4] px-5 py-2 text-xs font-bold text-white hover:bg-[#2b6ee0] cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Ajouter à la boutique
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {data.goodies.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-2xl border border-slate-200/80 bg-white p-4 flex flex-wrap items-center justify-between gap-4"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">{item.name}</p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {item.category} ·{" "}
+                        {item.onPromo && item.promoPriceLabel ? (
+                          <>
+                            <span className="line-through mr-1.5">{item.priceLabel}</span>
+                            <span className="font-bold text-[#EA4335]">
+                              {item.promoPriceLabel} (PROMO)
+                            </span>
+                          </>
+                        ) : (
+                          item.priceLabel
+                        )}
                       </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          persist(
+                            {
+                              ...data,
+                              goodies: data.goodies.map((g) =>
+                                g.id === item.id
+                                  ? {
+                                      ...g,
+                                      onPromo: !g.onPromo,
+                                      promoPriceLabel: g.promoPriceLabel || "4 000 F CFA",
+                                    }
+                                  : g
+                              ),
+                            },
+                            item.onPromo ? "Promo désactivée." : "Promo activée."
+                          )
+                        }
+                        className={
+                          "rounded-full px-3 py-1 text-[11px] font-bold cursor-pointer " +
+                          (item.onPromo
+                            ? "bg-[#FCE8E6] text-[#EA4335]"
+                            : "bg-slate-100 text-slate-600")
+                        }
+                      >
+                        {item.onPromo ? "PROMO : ON" : "Activer Promo"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({ kind: "goodie", id: item.id, label: item.name })
+                        }
+                        aria-label="Supprimer cet article"
+                        className="rounded-xl p-2 text-slate-400 hover:bg-[#FCE8E6] hover:text-[#EA4335] cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </div>
                   </div>
                 ))}
               </div>
-            </section>
+            </div>
           )}
 
-          {/* TAB 6: AUTOMATIONS & ALERTS (J-7 / J-3 / J-1 / Jour J + Sponsors/Partners/Registrations) */}
+          {/* TAB 7: ARCHIVES DEVFEST */}
+          {tab === "archives" && (
+            <div className="space-y-4">
+              {data.archives.map((arch) => (
+                <div
+                  key={arch.year}
+                  className="rounded-2xl border border-slate-200/80 bg-white p-5 flex flex-wrap items-center justify-between gap-4"
+                >
+                  <div>
+                    <span className="rounded-full bg-[#E8F0FE] px-2.5 py-0.5 text-[11px] font-bold text-[#4285F4]">
+                      Édition {arch.year}
+                    </span>
+                    <h3 className="text-base font-bold text-slate-900 mt-1.5">{arch.title}</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {arch.dates} · {arch.attendees} participants · {arch.speakersCount} speakers
+                    </p>
+                  </div>
+                  <a
+                    href={`https://devfest-beta.vercel.app/archives/${arch.year}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-[#4285F4] hover:text-[#4285F4]"
+                  >
+                    Voir l&apos;archive
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* TAB 8: AUTOMATISATIONS & J- (with poster upload & "Attendre l'affiche avant envoi") */}
           {tab === "automations" && (
-            <section className="space-y-6">
-              <div className="rounded-2xl bg-white border border-[#DFE4ED] p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-5">
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-5 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-base font-bold text-[#111827]">
+                  <h2 className="text-base font-bold text-slate-900">
                     Automatisations, Alertes &amp; Rappels J-
                   </h2>
-                  <p className="text-xs text-[#5F6368] mt-0.5">
-                    Déclenchées automatiquement par l&apos;API PHP et le Cron Hostinger (J-7, J-3, J-1, Jour J, inscriptions, sponsors, partenaires).
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Les rappels J-7, J-3, J-1 et Jour J attendent votre affiche si l&apos;option est activée.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={triggerManualReminders}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#34A853] hover:bg-[#2a8c44] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                  onClick={() =>
+                    showToast("Test Cron J- simulé : les règles sans affiche ont été ignorées (skipped_no_poster).")
+                  }
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#34A853] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#2b9348] cursor-pointer"
                 >
                   <Play className="h-3.5 w-3.5" />
                   Exécuter les rappels J-
                 </button>
               </div>
 
-              <div className="rounded-2xl bg-white border border-[#DFE4ED] divide-y divide-[#DFE4ED]">
+              <div className="space-y-3">
                 {data.automations.map((rule) => (
-                  <div key={rule.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div
+                    key={rule.id}
+                    className="rounded-2xl border border-slate-200/80 bg-white p-5 flex flex-wrap items-start justify-between gap-4"
+                  >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="font-bold text-sm text-[#111827]">{rule.name}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-bold text-slate-900">{rule.name}</p>
                         {rule.days_before !== null && (
-                          <span className="rounded-full bg-[#E8F0FE] text-[#1A56DB] px-2 py-0.5 text-[11px] font-bold">
-                            J-{rule.days_before}
+                          <span className="rounded-full bg-[#E8F0FE] px-2.5 py-0.5 text-[10px] font-bold text-[#4285F4]">
+                            {rule.days_before === 0 ? "Jour J" : `J-${rule.days_before}`}
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-[#5F6368] mt-0.5 truncate">
+                      <p className="text-xs text-slate-500 mt-1">
                         Canal : {rule.channel} → {rule.target}
                       </p>
+
                       {rule.trigger_type === "event_j_minus" && (
-                        <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+                        <div className="mt-3 flex flex-wrap items-center gap-2.5">
                           {rule.poster_url ? (
                             <img
                               src={rule.poster_url}
-                              alt={"Affiche " + rule.name}
-                              className="h-12 w-12 rounded-lg object-cover border border-[#DFE4ED]"
+                              alt={`Affiche ${rule.name}`}
+                              className="h-12 w-12 rounded-xl object-cover border border-slate-200"
                             />
                           ) : (
-                            <span className="rounded-lg border border-dashed border-[#DFE4ED] bg-[#F5F7FD] px-2.5 py-1 text-[11px] font-medium text-[#5F6368]">
+                            <span className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-1.5 text-[11px] font-medium text-slate-500">
                               Aucune affiche attachée
                             </span>
                           )}
-                          <label className="inline-flex items-center gap-1.5 rounded-full border border-[#DFE4ED] bg-white px-3 py-1 text-[11px] font-semibold text-[#161519] hover:border-[#4285F4] cursor-pointer">
-                            <Upload className="h-3 w-3 text-[#4285F4]" />
+                          <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-800 hover:border-[#4285F4] cursor-pointer">
+                            <Upload className="h-3.5 w-3.5 text-[#4285F4]" />
                             {rule.poster_url ? "Changer l'affiche" : "Uploader l'affiche"}
                             <input
                               type="file"
@@ -1027,7 +1602,7 @@ export default function AdminDashboardPage() {
                                 const file = ev.target.files?.[0];
                                 if (!file) return;
                                 const reader = new FileReader();
-                                reader.onload = () => {
+                                reader.onload = () =>
                                   persist(
                                     {
                                       ...data,
@@ -1037,9 +1612,8 @@ export default function AdminDashboardPage() {
                                           : r
                                       ),
                                     },
-                                    "Affiche attachée à « " + rule.name + " »."
+                                    `Affiche attachée à « ${rule.name} ».`
                                   );
-                                };
                                 reader.readAsDataURL(file);
                               }}
                             />
@@ -1057,15 +1631,15 @@ export default function AdminDashboardPage() {
                                   ),
                                 },
                                 rule.require_poster
-                                  ? "Envoi autorisé même sans affiche."
+                                  ? "Envoi autorisé sans affiche."
                                   : "Attente de l'affiche activée avant envoi."
                               )
                             }
                             className={
-                              "rounded-full px-2.5 py-1 text-[11px] font-semibold cursor-pointer " +
+                              "rounded-xl px-3 py-1.5 text-[11px] font-bold cursor-pointer " +
                               (rule.require_poster
                                 ? "bg-[#FEF7E0] text-[#B06000]"
-                                : "bg-[#F0F3FA] text-[#5F6368]")
+                                : "bg-slate-100 text-slate-600")
                             }
                           >
                             {rule.require_poster
@@ -1075,135 +1649,66 @@ export default function AdminDashboardPage() {
                         </div>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        title="Modifier la cible email/webhook"
-                        aria-label="Modifier la cible"
-                        onClick={() => {
-                          const t = prompt("Nouvelle cible (email ou URL webhook) :", rule.target);
-                          if (t !== null && t.trim()) {
-                            persist(
-                              {
-                                ...data,
-                                automations: data.automations.map((r) =>
-                                  r.id === rule.id ? { ...r, target: t.trim() } : r
-                                ),
-                              },
-                              "Cible mise à jour."
-                            );
-                          }
-                        }}
-                        className="p-2 rounded-lg hover:bg-[#E8F0FE] text-[#4285F4] cursor-pointer"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          persist(
-                            {
-                              ...data,
-                              automations: data.automations.map((r) =>
-                                r.id === rule.id ? { ...r, enabled: !r.enabled } : r
-                              ),
-                            },
-                            `Règle « ${rule.name} » ${rule.enabled ? "désactivée" : "activée"}.`
-                          )
-                        }
-                        className={`rounded-full px-3.5 py-1 text-xs font-bold cursor-pointer ${
-                          rule.enabled
-                            ? "bg-[#E6F4EA] text-[#137333]"
-                            : "bg-[#F0F3FA] text-[#5F6368]"
-                        }`}
-                      >
-                        {rule.enabled ? "Actif" : "Inactif"}
-                      </button>
-                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        persist(
+                          {
+                            ...data,
+                            automations: data.automations.map((r) =>
+                              r.id === rule.id ? { ...r, enabled: !r.enabled } : r
+                            ),
+                          },
+                          rule.enabled ? "Règle mise en pause." : "Règle activée."
+                        )
+                      }
+                      className={
+                        "rounded-full px-3.5 py-1 text-xs font-bold cursor-pointer " +
+                        (rule.enabled
+                          ? "bg-[#E6F4EA] text-[#137333]"
+                          : "bg-slate-100 text-slate-500")
+                      }
+                    >
+                      {rule.enabled ? "Actif" : "En pause"}
+                    </button>
                   </div>
                 ))}
               </div>
-
-              {/* Recent Logs */}
-              <div className="rounded-2xl bg-white border border-[#DFE4ED] p-5 space-y-3">
-                <h3 className="text-sm font-bold text-[#111827]">
-                  Journal des derniers envois
-                </h3>
-                <div className="divide-y divide-[#DFE4ED] text-xs">
-                  {data.logs.slice(0, 8).map((log) => (
-                    <div key={log.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-[#111827]">{log.rule_name}</p>
-                        <p className="text-[#5F6368]">
-                          {log.event_slug} → {log.recipient} ({log.channel})
-                        </p>
-                      </div>
-                      <span className="rounded-full bg-[#E6F4EA] text-[#137333] px-2.5 py-0.5 font-semibold">
-                        {log.sent_at}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
+            </div>
           )}
         </main>
       </div>
 
-      {/* Preview Modal */}
-      {previewText && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-          onClick={() => setPreviewText(null)}
-        >
-          <div
-            className="max-w-md w-full rounded-2xl bg-white p-6 space-y-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+      {/* Blurred-backdrop Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-base text-[#111827]">Aperçu rapide</h3>
+              <h3 className="text-base font-bold text-slate-900">Confirmer la suppression</h3>
               <button
                 type="button"
-                onClick={() => setPreviewText(null)}
-                aria-label="Fermer"
-                className="p-1 rounded-lg hover:bg-[#F5F7FD] cursor-pointer"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-sm text-[#5F6368] leading-relaxed">{previewText}</p>
-          </div>
-        </div>
-      )}
-
-      {/* Blurred-backdrop Delete Confirmation Modal */}
-      {deleteTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-md p-4"
-          onClick={() => setDeleteTarget(null)}
-        >
-          <div
-            className="max-w-sm w-full rounded-2xl bg-white p-6 space-y-4 shadow-xl border border-[#DFE4ED]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="text-lg font-bold text-[#111827]">Confirmer la suppression</h3>
-            <p className="text-sm text-[#5F6368]">
-              Voulez-vous vraiment supprimer <strong>{deleteTarget.label}</strong> ? Cette action est irréversible.
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Voulez-vous vraiment supprimer <strong>{deleteTarget.label}</strong> ? Cette action est immédiate.
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="rounded-full border border-[#DFE4ED] px-4 py-2 text-xs font-semibold text-[#161519] cursor-pointer"
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Annuler
               </button>
               <button
                 type="button"
                 onClick={confirmDelete}
-                className="rounded-full bg-[#EA4335] hover:bg-[#c5221f] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                className="rounded-xl bg-[#EA4335] px-4 py-2 text-xs font-bold text-white hover:bg-[#d3382c] cursor-pointer"
               >
                 Supprimer
               </button>

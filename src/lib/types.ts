@@ -8,11 +8,21 @@ export type EventCategory =
 
 export type EventStatus = "upcoming" | "past";
 
+export interface HomeCtaButton {
+  id: string;
+  slot: string;
+  label: string;
+  url: string;
+  enabled: boolean;
+  openInNewTab: boolean;
+}
+
 export interface SiteSettings {
   registrationUrl: string;
   registrationLabel: string;
   registrationActive: boolean;
   registrationClosedLabel: string;
+  homeCtas?: HomeCtaButton[];
 }
 
 export interface ProgramSlot {

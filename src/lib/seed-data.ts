@@ -18,6 +18,48 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   registrationLabel: "S'inscrire maintenant",
   registrationActive: true,
   registrationClosedLabel: "Inscriptions bientôt ouvertes",
+  homeCtas: [
+    {
+      id: "hero_primary",
+      slot: "Hero · Bouton principal",
+      label: "S'inscrire maintenant",
+      url: "https://gdg.community.dev/gdg-lome/",
+      enabled: true,
+      openInNewTab: true,
+    },
+    {
+      id: "hero_secondary",
+      slot: "Hero · Bouton secondaire",
+      label: "Explorer l'agenda 2027",
+      url: "/agenda",
+      enabled: true,
+      openInNewTab: false,
+    },
+    {
+      id: "hero_tertiary",
+      slot: "Hero · Lien édition",
+      label: "Découvrir l'édition 2026",
+      url: "/archives/2026",
+      enabled: true,
+      openInNewTab: false,
+    },
+    {
+      id: "banner_primary",
+      slot: "Bannière bas · Bouton principal",
+      label: "Rejoindre sur WhatsApp",
+      url: "https://wa.me/22899181626?text=Bonjour%20GDG%20Lom%C3%A9%2C%20je%20souhaite%20rejoindre%20la%20communaut%C3%A9%20pour%20la%20saison%202027.",
+      enabled: true,
+      openInNewTab: true,
+    },
+    {
+      id: "banner_secondary",
+      slot: "Bannière bas · Bouton secondaire",
+      label: "Boutique Goodies",
+      url: "/boutique",
+      enabled: true,
+      openInNewTab: false,
+    },
+  ],
 };
 
 export const BEVY_PARTNERS = [

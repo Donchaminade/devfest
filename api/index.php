@@ -102,6 +102,7 @@ try {
                 'registrationLabel' => $row['registration_label'],
                 'registrationActive' => (bool)$row['registration_active'],
                 'registrationClosedLabel' => $row['registration_closed_label'],
+                'homeCtas' => !empty($row['home_ctas_json']) ? json_decode((string)$row['home_ctas_json'], true) : [],
             ]);
         }
         if ($method === 'PUT') {
