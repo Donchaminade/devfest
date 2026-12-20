@@ -1,11 +1,16 @@
+"use client";
+
 import React from "react";
 import Link from "next/link";
 import { ArrowRight, Code2, Globe, HeartHandshake, Sparkles, Users } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
 import { BrandBars } from "@/components/apf/BrandBars";
-import { BEVY_PARTNERS, buildWhatsAppUrl, CONTACT_EMAIL } from "@/lib/seed-data";
+import { buildWhatsAppUrl, CONTACT_EMAIL } from "@/lib/seed-data";
+import { useSiteData } from "@/lib/store";
 
 export default function AProposPage() {
+  const { sponsors } = useSiteData();
+  const activeSponsors = sponsors.filter((s) => s.active);
   return (
     <div className="animate-fade-up">
       <PageHero
@@ -122,13 +127,13 @@ export default function AProposPage() {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
-            {BEVY_PARTNERS.slice(0, 10).map((p) => (
+            {activeSponsors.map((p) => (
               <div
-                key={p.name}
-                className="apf-surface-card flex items-center justify-center p-4 h-20"
+                key={p.id}
+                className="apf-surface-card flex items-center justify-center p-4 h-20 bg-white dark:bg-white"
               >
                 <img
-                  src={p.logo}
+                  src={p.logoUrl}
                   alt={p.name}
                   className="max-h-10 max-w-full object-contain"
                 />

@@ -218,10 +218,43 @@ export interface AutomationLog {
   sent_at: string;
 }
 
+
+export type AdminSponsorCategory =
+  | "Platine"
+  | "Or"
+  | "Argent"
+  | "Startup"
+  | "Partenaire Communautaire"
+  | "Partenaire Média"
+  | "Soutien Institutionnel";
+
+export const SPONSOR_CATEGORY_OPTIONS: AdminSponsorCategory[] = [
+  "Platine",
+  "Or",
+  "Argent",
+  "Startup",
+  "Partenaire Communautaire",
+  "Partenaire Média",
+  "Soutien Institutionnel",
+];
+
+export interface AdminSponsorItem {
+  id: string;
+  name: string;
+  logoUrl: string;
+  websiteUrl?: string;
+  tier: AdminSponsorCategory;
+  eventIds: string[];
+  isGlobal?: boolean;
+  active: boolean;
+  displayOrder: number;
+}
+
 export interface AdminDataBundle {
   settings: AdminSettings;
   events: AdminEvent[];
   speakers: AdminSpeaker[];
+  sponsors: AdminSponsorItem[];
   registrations: AdminEventRegistration[];
   volunteers: AdminVolunteer[];
   goodies: AdminGoodie[];
@@ -535,6 +568,151 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
       timeSlot: "10:00 - 11:15",
       bio: "Ingénieur Cloud & SRE, animateur des Cloud Study Jams à Lomé.",
       photo: "https://devfest-beta.vercel.app/images/volunteers/julien-kolou.jpg",
+    },
+  ],
+  sponsors: [
+    {
+      id: "sp-ecobank",
+      name: "Ecobank",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/ecobank.webp",
+      websiteUrl: "https://ecobank.com",
+      tier: "Platine",
+      eventIds: ["evt-build-with-ai-2027", "evt-devfest-2026-j1", "evt-devfest-2026-j2", "evt-hackathon-agritech-2027"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 1,
+    },
+    {
+      id: "sp-giz",
+      name: "GIZ Togo",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/giz.webp",
+      websiteUrl: "https://www.giz.de/en/worldwide/347.html",
+      tier: "Platine",
+      eventIds: ["evt-build-with-ai-2027", "evt-devfest-2026-j1", "evt-devfest-2026-j2", "evt-wtm-iwd-2027"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 2,
+    },
+    {
+      id: "sp-agence-togo-digital",
+      name: "Agence Togo Digital",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/agence-togo-digital.webp",
+      websiteUrl: "https://numerique.gouv.tg",
+      tier: "Soutien Institutionnel",
+      eventIds: ["evt-build-with-ai-2027", "evt-devfest-2026-j1", "evt-devfest-2026-j2", "evt-cloud-study-jam-mar-2027"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 3,
+    },
+    {
+      id: "sp-gozem",
+      name: "Gozem",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/gozem.webp",
+      websiteUrl: "https://gozem.co",
+      tier: "Or",
+      eventIds: ["evt-build-with-ai-2027", "evt-flutter-firebase-feb-2027", "evt-devfest-2026-j1", "evt-devfest-2026-j2"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 4,
+    },
+    {
+      id: "sp-la-poste-togo",
+      name: "La Poste Togo",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/la-poste-togo.webp",
+      websiteUrl: "https://laposte.tg",
+      tier: "Or",
+      eventIds: ["evt-devfest-2026-j1", "evt-devfest-2026-j2", "evt-cloud-study-jam-mar-2027"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 5,
+    },
+    {
+      id: "sp-quebec",
+      name: "Gouvernement du Québec",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/quebec.webp",
+      websiteUrl: "https://www.quebec.ca",
+      tier: "Soutien Institutionnel",
+      eventIds: ["evt-devfest-2026-j1", "evt-wtm-iwd-2027"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 6,
+    },
+    {
+      id: "sp-sika-digital",
+      name: "Sika Digital",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/sika-digital.webp",
+      websiteUrl: "https://sikadigital.tg",
+      tier: "Argent",
+      eventIds: ["evt-build-with-ai-2027", "evt-cloud-study-jam-mar-2027", "evt-hackathon-agritech-2027"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 7,
+    },
+    {
+      id: "sp-codoft",
+      name: "Codoft",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/codoft.webp",
+      websiteUrl: "https://codoft.com",
+      tier: "Startup",
+      eventIds: ["evt-flutter-firebase-feb-2027", "evt-firebase-avance-2026"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 8,
+    },
+    {
+      id: "sp-nunyalab",
+      name: "NunyaLab",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/nunyalab.webp",
+      websiteUrl: "https://nunyalab.org",
+      tier: "Partenaire Communautaire",
+      eventIds: ["evt-build-with-ai-2027", "evt-devfest-2026-j1", "evt-hackathon-agritech-2027"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 9,
+    },
+    {
+      id: "sp-wtm-lome",
+      name: "Women Techmakers Lomé",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/wtm-lome.webp",
+      websiteUrl: "https://developers.google.com/womentechmakers",
+      tier: "Partenaire Communautaire",
+      eventIds: ["evt-wtm-iwd-2027", "evt-build-with-ai-2027", "evt-devfest-2026-j1", "evt-devfest-2026-j2"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 10,
+    },
+    {
+      id: "sp-tcd",
+      name: "Togo Community Day",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/tcd.webp",
+      websiteUrl: "https://gdg.community.dev/gdg-lome/",
+      tier: "Partenaire Communautaire",
+      eventIds: ["evt-devfest-2026-j2", "evt-io-extended-2026"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 11,
+    },
+    {
+      id: "sp-digital-inspiration",
+      name: "Digital Inspiration",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/digital-inspiration.webp",
+      websiteUrl: "https://gdg.community.dev/gdg-lome/",
+      tier: "Partenaire Média",
+      eventIds: ["evt-build-with-ai-2027", "evt-devfest-2026-j1", "evt-devfest-2026-j2", "evt-io-extended-2026"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 12,
+    },
+    {
+      id: "sp-pandore",
+      name: "Pandore Media",
+      logoUrl: "https://devfest-beta.vercel.app/images/partners/pandore.webp",
+      websiteUrl: "https://gdg.community.dev/gdg-lome/",
+      tier: "Partenaire Média",
+      eventIds: ["evt-devfest-2026-j1", "evt-wtm-iwd-2027", "evt-flutter-firebase-feb-2027"],
+      isGlobal: true,
+      active: true,
+      displayOrder: 13,
     },
   ],
   registrations: [
@@ -1035,6 +1213,7 @@ export function loadLocalAdminData(): AdminDataBundle {
       ...INITIAL_ADMIN_DATA,
       ...parsed,
       settings: { ...INITIAL_ADMIN_DATA.settings, ...(parsed.settings || {}) },
+      sponsors: Array.isArray(parsed.sponsors) ? parsed.sponsors : INITIAL_ADMIN_DATA.sponsors,
       decisionTemplates: {
         ...INITIAL_ADMIN_DATA.decisionTemplates,
         ...(parsed.decisionTemplates || {}),

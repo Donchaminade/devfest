@@ -10,6 +10,7 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  Handshake,
   Image as ImageIcon,
   LayoutDashboard,
   LogOut,
@@ -36,6 +37,7 @@ import {
   AdminDataBundle,
   AdminEvent,
   AdminSpeaker,
+  AdminSponsorItem,
   DEFAULT_SPONSOR_DECK_URL,
   DEFAULT_SPONSOR_TIERS,
   DEFAULT_VOLUNTEER_CELLULES,
@@ -48,6 +50,7 @@ import {
 } from "@/lib/admin-store";
 import { DataTableShell } from "@/components/DataTableShell";
 import { SpeakersManager } from "@/components/SpeakersManager";
+import { SponsorsManager } from "@/components/SponsorsManager";
 import { CallsManager } from "@/components/CallsManager";
 import { NewsletterChat } from "@/components/NewsletterChat";
 import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
@@ -57,6 +60,7 @@ type SectionTab =
   | "ctas"
   | "events"
   | "speakers"
+  | "sponsors"
   | "gallery"
   | "volunteers"
   | "goodies"
@@ -81,6 +85,7 @@ const NAV_GROUPS: {
     items: [
       { id: "events", label: "Événements & Agenda", icon: Calendar },
       { id: "speakers", label: "Speakers", icon: Mic },
+      { id: "sponsors", label: "Sponsors & Partenaires", icon: Handshake },
       { id: "gallery", label: "Galerie Photos", icon: ImageIcon },
       { id: "volunteers", label: "Bénévoles", icon: Users },
       { id: "goodies", label: "Boutique Goodies", icon: ShoppingBag },
@@ -107,6 +112,7 @@ const TAB_LABELS: Record<SectionTab, string> = {
   ctas: "Boutons CTA & Inscriptions",
   events: "Événements & Agenda",
   speakers: "Speakers par événement",
+  sponsors: "Sponsors & Partenaires",
   gallery: "Galerie Photos",
   volunteers: "Bénévoles & Équipe",
   goodies: "Boutique Goodies",
@@ -250,6 +256,51 @@ export default function AdminDashboardPage() {
     }
   };
 
+
+  const syncSponsorToApi = async (sponsor: AdminSponsorItem, isEdit: boolean) => {
+    if (!API_URL) return;
+    setApiSyncStatus("syncing");
+    try {
+      const res = await fetch(
+        isEdit
+          ? API_URL + "/sponsors/" + encodeURIComponent(sponsor.id)
+          : API_URL + "/sponsors",
+        {
+          method: isEdit ? "PUT" : "POST",
+          headers: authHeaders(),
+          body: JSON.stringify(sponsor),
+        }
+      );
+      if (res.status === 401) {
+        localStorage.removeItem("gdg-admin-token");
+        router.replace("/");
+        return;
+      }
+      setApiSyncStatus(res.ok ? "connected" : "error");
+    } catch {
+      setApiSyncStatus("error");
+    }
+  };
+
+  const deleteSponsorFromApi = async (id: string) => {
+    if (!API_URL) return;
+    setApiSyncStatus("syncing");
+    try {
+      const res = await fetch(API_URL + "/sponsors/" + encodeURIComponent(id), {
+        method: "DELETE",
+        headers: authHeaders(),
+      });
+      if (res.status === 401) {
+        localStorage.removeItem("gdg-admin-token");
+        router.replace("/");
+        return;
+      }
+      setApiSyncStatus(res.ok ? "connected" : "error");
+    } catch {
+      setApiSyncStatus("error");
+    }
+  };
+
   useEffect(() => {
     const token = localStorage.getItem("gdg-admin-token");
     if (!token) {
@@ -268,10 +319,11 @@ export default function AdminDashboardPage() {
           Accept: "application/json",
           Authorization: "Bearer " + token,
         };
-        const [settingsRes, callsRes, appsRes] = await Promise.all([
+        const [settingsRes, callsRes, appsRes, sponsorsRes] = await Promise.all([
           fetch(API_URL + "/settings", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/calls", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/admin/applications", { headers, cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/sponsors", { headers, cache: "no-store" }).catch(() => null),
         ]);
 
         if (cancelled) return;
@@ -284,6 +336,7 @@ export default function AdminDashboardPage() {
         const settingsJson = settingsRes && settingsRes.ok ? await settingsRes.json().catch(() => null) : null;
         const callsJson = callsRes && callsRes.ok ? await callsRes.json().catch(() => null) : null;
         const appsJson = appsRes && appsRes.ok ? await appsRes.json().catch(() => null) : null;
+        const sponsorsJson = sponsorsRes && sponsorsRes.ok ? await sponsorsRes.json().catch(() => null) : null;
 
         if (cancelled) return;
 
@@ -291,6 +344,7 @@ export default function AdminDashboardPage() {
           const remoteSettings = settingsJson?.data;
           const remoteCalls = Array.isArray(callsJson?.data) ? callsJson.data : null;
           const remoteApps = Array.isArray(appsJson?.data) ? appsJson.data : null;
+          const remoteSponsors = Array.isArray(sponsorsJson?.data) ? sponsorsJson.data : null;
 
           const nextSettings = remoteSettings
             ? {
@@ -331,6 +385,7 @@ export default function AdminDashboardPage() {
             settings: nextSettings,
             calls: nextCalls,
             applications: remoteApps ?? prev.applications,
+            sponsors: remoteSponsors && remoteSponsors.length > 0 ? remoteSponsors : prev.sponsors,
           };
           saveLocalAdminData(merged);
           return merged;
@@ -705,7 +760,7 @@ export default function AdminDashboardPage() {
     <div className="min-h-screen flex bg-[#F5F7FD] text-[#161519]">
       {/* Dark Sidebar (#111318) strictly in GDG palette */}
       <aside className="hidden lg:flex lg:sticky lg:top-0 lg:h-screen lg:max-h-screen lg:self-start lg:overflow-hidden w-64 shrink-0 flex-col bg-[#111318] text-white border-r border-white/10">
-        <div className="flex h-14 shrink-0 items-center gap-2.5 px-5 border-b border-white/10">
+        <div className="flex h-12 shrink-0 items-center gap-2.5 px-4 border-b border-white/10">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] border border-white/10">
             <img src="/images/logos/gdg-mark.png" alt="Logo GDG Lomé" className="h-5 w-auto object-contain" />
           </div>
@@ -717,13 +772,13 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        <nav className="flex-1 min-h-0 overflow-hidden px-3 py-3 space-y-3">
+        <nav className="flex-1 min-h-0 overflow-hidden px-3 py-2 space-y-2">
           {NAV_GROUPS.map((grp) => (
             <div key={grp.title}>
-              <p className="px-3 mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-white/40">
+              <p className="px-3 mb-0.5 text-[10px] font-bold uppercase tracking-[0.15em] text-white/40">
                 {grp.title}
               </p>
-              <ul className="space-y-1">
+              <ul className="space-y-0.5">
                 {grp.items.map((item) => {
                   const Icon = item.icon;
                   const active = tab === item.id;
@@ -733,7 +788,7 @@ export default function AdminDashboardPage() {
                         type="button"
                         onClick={() => setTab(item.id)}
                         className={
-                          "flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition-colors " +
+                          "flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors " +
                           (active
                             ? "bg-[#4285F4] text-white"
                             : "text-white/70 hover:bg-white/5 hover:text-white")
@@ -757,7 +812,7 @@ export default function AdminDashboardPage() {
           ))}
         </nav>
 
-        <div className="shrink-0 border-t border-white/10 p-3 space-y-2">
+        <div className="shrink-0 border-t border-white/10 p-2.5 space-y-1.5">
           <div className="flex items-center gap-3 px-1">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#4285F4]/20 text-xs font-bold text-[#8AB4F8] border border-[#4285F4]/30">
               CA
@@ -770,7 +825,7 @@ export default function AdminDashboardPage() {
           <button
             type="button"
             onClick={handleLogout}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white/70 hover:bg-white/5 hover:text-white"
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold text-white/70 hover:bg-white/5 hover:text-white"
           >
             <LogOut className="h-4 w-4" />
             Déconnexion
@@ -1591,6 +1646,32 @@ export default function AdminDashboardPage() {
                 </table>
               </DataTableShell>
             </div>
+          )}
+
+          {/* SPONSORS & PARTENAIRES */}
+          {tab === "sponsors" && (
+            <SponsorsManager
+              sponsors={data.sponsors}
+              events={data.events}
+              onUploadImage={handleUploadImage}
+              onSaveSponsor={(sp: AdminSponsorItem, isEdit: boolean) => {
+                const nextSponsors = isEdit
+                  ? data.sponsors.map((x) => (x.id === sp.id ? sp : x))
+                  : [sp, ...data.sponsors];
+                persist(
+                  { ...data, sponsors: nextSponsors },
+                  isEdit ? "Sponsor mis à jour." : "Sponsor ajouté."
+                );
+                void syncSponsorToApi(sp, isEdit);
+              }}
+              onDeleteSponsor={(id: string) => {
+                persist(
+                  { ...data, sponsors: data.sponsors.filter((x) => x.id !== id) },
+                  "Sponsor supprimé."
+                );
+                void deleteSponsorFromApi(id);
+              }}
+            />
           )}
 
           {/* SPEAKERS */}

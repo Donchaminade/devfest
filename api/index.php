@@ -1022,6 +1022,106 @@ try {
         jsonSuccess(['id' => $id, 'via' => $via, 'recipients' => $count, 'campaign_id' => $campaignId], 201);
     }
 
+
+    // 15. Sponsors, Partenaires & Médias (globaux et par événement)
+    if ($method === 'GET' && $path === '/sponsors') {
+        $rows = $pdo->query('SELECT id, name, logo_url, website_url, tier, event_ids_json, is_global, active, display_order FROM sponsors ORDER BY display_order ASC, name ASC')->fetchAll();
+        $eventFilter = trim((string)($_GET['event_id'] ?? ''));
+        $items = [];
+        foreach ($rows as $r) {
+            $eventIds = [];
+            if (!empty($r['event_ids_json'])) {
+                $decoded = json_decode((string)$r['event_ids_json'], true);
+                if (is_array($decoded)) {
+                    $eventIds = array_values(array_map('strval', $decoded));
+                }
+            }
+            if ($eventFilter !== '' && !in_array($eventFilter, $eventIds, true)) {
+                continue;
+            }
+            $items[] = [
+                'id' => (string)$r['id'],
+                'name' => (string)$r['name'],
+                'logoUrl' => (string)$r['logo_url'],
+                'websiteUrl' => $r['website_url'] ? (string)$r['website_url'] : null,
+                'tier' => (string)$r['tier'],
+                'eventIds' => $eventIds,
+                'isGlobal' => (bool)$r['is_global'],
+                'active' => (bool)$r['active'],
+                'displayOrder' => (int)$r['display_order'],
+            ];
+        }
+        jsonSuccess($items);
+    }
+    if ($method === 'POST' && ($path === '/sponsors' || $path === '/admin/sponsors')) {
+        requireAdmin();
+        $b = readJsonBody();
+        $name = trim((string)($b['name'] ?? ''));
+        if ($name === '') {
+            jsonError('Le nom du sponsor est requis.', 422);
+        }
+        $id = trim((string)($b['id'] ?? ('sp-' . bin2hex(random_bytes(4)))));
+        $logoUrl = trim((string)($b['logoUrl'] ?? $b['logo_url'] ?? ''));
+        $websiteUrl = trim((string)($b['websiteUrl'] ?? $b['website_url'] ?? ''));
+        $tier = trim((string)($b['tier'] ?? 'Partenaire Communautaire'));
+        $eventIdsRaw = $b['eventIds'] ?? $b['event_ids'] ?? [];
+        $eventIds = is_array($eventIdsRaw) ? array_values(array_map('strval', $eventIdsRaw)) : [];
+        $isGlobal = array_key_exists('isGlobal', $b) ? (!empty($b['isGlobal']) ? 1 : 0) : (!empty($b['is_global']) ? 1 : 0);
+        $active = array_key_exists('active', $b) ? (!empty($b['active']) ? 1 : 0) : 1;
+        $displayOrder = max(1, (int)($b['displayOrder'] ?? $b['display_order'] ?? 10));
+
+        $stmt = $pdo->prepare('REPLACE INTO sponsors (id, name, logo_url, website_url, tier, event_ids_json, is_global, active, display_order) VALUES (?,?,?,?,?,?,?,?,?)');
+        $stmt->execute([
+            $id,
+            $name,
+            $logoUrl,
+            $websiteUrl !== '' ? $websiteUrl : null,
+            $tier,
+            json_encode($eventIds, JSON_UNESCAPED_UNICODE),
+            $isGlobal,
+            $active,
+            $displayOrder,
+        ]);
+        jsonSuccess(['id' => $id], 201);
+    }
+    if ($method === 'PUT' && (preg_match('#^/sponsors/([^/]+)$#', $path, $m) || preg_match('#^/admin/sponsors/([^/]+)$#', $path, $m))) {
+        requireAdmin();
+        $id = $m[1];
+        $b = readJsonBody();
+        $name = trim((string)($b['name'] ?? ''));
+        if ($name === '') {
+            jsonError('Le nom du sponsor est requis.', 422);
+        }
+        $logoUrl = trim((string)($b['logoUrl'] ?? $b['logo_url'] ?? ''));
+        $websiteUrl = trim((string)($b['websiteUrl'] ?? $b['website_url'] ?? ''));
+        $tier = trim((string)($b['tier'] ?? 'Partenaire Communautaire'));
+        $eventIdsRaw = $b['eventIds'] ?? $b['event_ids'] ?? [];
+        $eventIds = is_array($eventIdsRaw) ? array_values(array_map('strval', $eventIdsRaw)) : [];
+        $isGlobal = array_key_exists('isGlobal', $b) ? (!empty($b['isGlobal']) ? 1 : 0) : (!empty($b['is_global']) ? 1 : 0);
+        $active = array_key_exists('active', $b) ? (!empty($b['active']) ? 1 : 0) : 1;
+        $displayOrder = max(1, (int)($b['displayOrder'] ?? $b['display_order'] ?? 10));
+
+        $stmt = $pdo->prepare('REPLACE INTO sponsors (id, name, logo_url, website_url, tier, event_ids_json, is_global, active, display_order) VALUES (?,?,?,?,?,?,?,?,?)');
+        $stmt->execute([
+            $id,
+            $name,
+            $logoUrl,
+            $websiteUrl !== '' ? $websiteUrl : null,
+            $tier,
+            json_encode($eventIds, JSON_UNESCAPED_UNICODE),
+            $isGlobal,
+            $active,
+            $displayOrder,
+        ]);
+        jsonSuccess(['id' => $id, 'updated' => true]);
+    }
+    if ($method === 'DELETE' && (preg_match('#^/sponsors/([^/]+)$#', $path, $m) || preg_match('#^/admin/sponsors/([^/]+)$#', $path, $m))) {
+        requireAdmin();
+        $stmt = $pdo->prepare('DELETE FROM sponsors WHERE id = ?');
+        $stmt->execute([$m[1]]);
+        jsonSuccess(['deleted' => true]);
+    }
+
     jsonError('Endpoint introuvable.', 404);
 } catch (Throwable $e) {
     error_log('[gdg-lome-api] ' . $e->getMessage());

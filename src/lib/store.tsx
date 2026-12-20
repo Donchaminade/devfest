@@ -9,6 +9,7 @@ import {
   SEED_EVENTS,
   SEED_GOODIES,
   SEED_SPEAKERS,
+  SEED_SPONSORS,
   SEED_VOLUNTEERS,
 } from "./seed-data";
 import type {
@@ -18,6 +19,7 @@ import type {
   GoodieItem,
   SiteSettings,
   SpeakerItem,
+  SponsorItem,
   VolunteerItem,
 } from "./types";
 
@@ -28,6 +30,7 @@ interface SiteDataContextValue {
   goodies: GoodieItem[];
   volunteers: VolunteerItem[];
   speakers: SpeakerItem[];
+  sponsors: SponsorItem[];
   calls: CallConfig[];
   source: "api" | "seed";
 }
@@ -39,6 +42,7 @@ const SiteDataContext = createContext<SiteDataContextValue>({
   goodies: SEED_GOODIES,
   volunteers: SEED_VOLUNTEERS,
   speakers: SEED_SPEAKERS,
+  sponsors: SEED_SPONSORS,
   calls: DEFAULT_CALL_CONFIGS,
   source: "seed",
 });
@@ -51,6 +55,7 @@ export function SiteDataProvider({ children }: { children: React.ReactNode }) {
     goodies: SEED_GOODIES,
     volunteers: SEED_VOLUNTEERS,
     speakers: SEED_SPEAKERS,
+  sponsors: SEED_SPONSORS,
     calls: DEFAULT_CALL_CONFIGS,
     source: "seed",
   });
