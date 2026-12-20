@@ -211,9 +211,30 @@ export default function HomePage() {
           </div>
 
           <h1 className="hero-title hero-title-home hero-title-photo mt-6 max-w-5xl text-white md:mt-6">
-            DevFest &amp; GDG{" "}
-            <br className="hidden sm:block" />
-            Lomé <span className="text-[#8AB4F8]">2027</span>
+            <span className="block">GDG LOMÉ</span>
+            <span className="mt-[0.08em] block">
+              DEV
+              <span className="relative inline-block">
+                FEST <span className="text-[#8AB4F8]">2027</span>
+                {/* Trait de marqueur dessiné à la main, uniquement sous « FEST 2027 » */}
+                <svg
+                  aria-hidden="true"
+                  focusable="false"
+                  viewBox="0 0 300 20"
+                  preserveAspectRatio="none"
+                  className="hero-title-underline pointer-events-none absolute left-0 top-full w-full overflow-visible"
+                >
+                  <path
+                    d="M4 12.5 C 58 6.5, 118 15.5, 176 9.5 S 262 6, 296 10.5"
+                    fill="none"
+                    stroke="#F9AB00"
+                    strokeWidth="7"
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </svg>
+              </span>
+            </span>
           </h1>
 
           <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-white/85 md:mt-6 md:text-lg">
