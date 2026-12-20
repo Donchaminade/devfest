@@ -1,14 +1,21 @@
 import type { Metadata } from "next";
-import { Barlow, Barlow_Condensed, JetBrains_Mono, Unbounded } from "next/font/google";
+import { Barlow_Condensed, JetBrains_Mono, Space_Grotesk, Unbounded } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { SiteDataProvider } from "@/lib/store";
 
-const barlow = Barlow({
+const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-barlow",
+  variable: "--font-space-grotesk",
+  display: "swap",
+});
+
+const unbounded = Unbounded({
+  subsets: ["latin"],
+  weight: ["600", "700", "800", "900"],
+  variable: "--font-unbounded",
   display: "swap",
 });
 
@@ -16,13 +23,6 @@ const barlowCondensed = Barlow_Condensed({
   subsets: ["latin"],
   weight: ["700", "800"],
   variable: "--font-barlow-condensed",
-  display: "swap",
-});
-
-const unbounded = Unbounded({
-  subsets: ["latin"],
-  weight: ["700", "800", "900"],
-  variable: "--font-unbounded",
   display: "swap",
 });
 
@@ -50,7 +50,7 @@ export default function RootLayout({
   return (
     <html
       lang="fr"
-      className={`${barlow.variable} ${barlowCondensed.variable} ${unbounded.variable} ${jetbrainsMono.variable}`}
+      className={`${spaceGrotesk.variable} ${unbounded.variable} ${barlowCondensed.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
       <body className="min-h-screen flex flex-col antialiased">
