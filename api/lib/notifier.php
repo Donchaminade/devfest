@@ -1,16 +1,32 @@
 <?php
 declare(strict_types=1);
 
-function sendNotificationEmail(string $to, string $subject, string $body): bool {
+function sendNotificationEmail(string $to, string $subject, string $body, ?string $posterUrl = null): bool {
     $from = envVal('ALERT_FROM_EMAIL', 'no-reply@gdglome.org');
+    if ($posterUrl !== null && trim($posterUrl) !== '') {
+        $safePoster = htmlspecialchars(trim($posterUrl), ENT_QUOTES, 'UTF-8');
+        $safeBody = nl2br(htmlspecialchars($body, ENT_QUOTES, 'UTF-8'));
+        $html = "<!doctype html><html><body style='font-family:Arial,sans-serif;color:#161519;background:#F5F7FD;padding:24px;'>"
+            . "<div style='max-width:600px;margin:0 auto;background:#ffffff;border-radius:16px;padding:24px;border:1px solid #DFE4ED;'>"
+            . "<img src='{$safePoster}' alt='Affiche GDG Lome' style='width:100%;height:auto;border-radius:12px;margin-bottom:18px;display:block;' />"
+            . "<p style='font-size:15px;line-height:1.6;margin:0;'>{$safeBody}</p>"
+            . "</div></body></html>";
+        $headers = [
+            "From: GDG Lome <{$from}>",
+            "Reply-To: {$from}",
+            "MIME-Version: 1.0",
+            "Content-Type: text/html; charset=UTF-8",
+        ];
+        return @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $html, implode("\r\n", $headers));
+    }
+
     $headers = [
         "From: GDG Lome <{$from}>",
         "Reply-To: {$from}",
         "MIME-Version: 1.0",
         "Content-Type: text/plain; charset=UTF-8",
     ];
-    return @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, implode("
-", $headers));
+    return @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, implode("\r\n", $headers));
 }
 
 function sendWebhook(string $url, array $payload): bool {
@@ -32,14 +48,13 @@ function sendWebhook(string $url, array $payload): bool {
 }
 
 function fireAutomationRules(PDO $pdo, string $triggerType, array $vars, ?string $eventSlug = null): array {
-    $stmt = $pdo->prepare(
-        'SELECT * FROM automation_rules WHERE trigger_type = ? AND enabled = 1'
-    );
+    $stmt = $pdo->prepare('SELECT * FROM automation_rules WHERE trigger_type = ? AND enabled = 1');
     $stmt->execute([$triggerType]);
     $rules = $stmt->fetchAll();
     $results = [];
 
     foreach ($rules as $rule) {
+        $posterUrl = !empty($rule['poster_url']) ? (string)$rule['poster_url'] : null;
         $subject = renderTemplate((string)$rule['template_subject'], $vars);
         $body = renderTemplate((string)$rule['template_body'], $vars);
         $target = (string)$rule['target'];
@@ -47,17 +62,18 @@ function fireAutomationRules(PDO $pdo, string $triggerType, array $vars, ?string
 
         $sent = false;
         if ($channel === 'email' && filter_var($target, FILTER_VALIDATE_EMAIL)) {
-            $sent = sendNotificationEmail($target, $subject, $body);
+            $sent = sendNotificationEmail($target, $subject, $body, $posterUrl);
         } elseif ($channel === 'webhook' && filter_var($target, FILTER_VALIDATE_URL)) {
             $sent = sendWebhook($target, [
                 'rule' => $rule['name'],
                 'trigger' => $triggerType,
                 'subject' => $subject,
                 'message' => $body,
+                'poster_url' => $posterUrl,
                 'event_slug' => $eventSlug,
             ]);
         } else {
-            $sent = true; // logged for whatsapp_link / manual dispatch
+            $sent = true;
         }
 
         $logStmt = $pdo->prepare(

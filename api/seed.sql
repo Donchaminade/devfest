@@ -33,13 +33,13 @@ VALUES
 ('vol-irene-amedji', 'irene-amedji', 'Irène AMEDJI', 'Co-Organizer · IT Community & Project Manager', 'Co-Lead', 0, '/images/leads/irene-amedji.webp', 'Partenariats', '["DevFest 2026","DevFest 2023"]', 'Software Engineer, IT Community & Project Manager.', 'Gestion de projet transversale, coordination sponsors et suivi partenaires.', '["Rétroplanning","Conventions sponsors","Accueil VIP"]', '{"linkedin":"https://www.linkedin.com/in/ireneamedji"}')
 ON DUPLICATE KEY UPDATE name = VALUES(name);
 
-INSERT INTO automation_rules (id, name, trigger_type, enabled, days_before, channel, target, template_subject, template_body)
+INSERT INTO automation_rules (id, name, trigger_type, enabled, days_before, channel, target, template_subject, template_body, poster_url, require_poster)
 VALUES
-(1, 'Alerte nouvelle inscription', 'new_registration', 1, NULL, 'email', 'info@gdglome.org', '[GDG Lomé] Nouvelle inscription : {{name}}', 'Nouvelle inscription reçue de {{name}} ({{email}}) pour {{event_slug}}.'),
-(2, 'Alerte nouveau sponsor', 'new_sponsor', 1, NULL, 'email', 'info@gdglome.org', '[GDG Lomé] Demande Sponsor : {{organization}}', '{{name}} ({{organization}} - {{email}} / {{phone}}) souhaite sponsoriser GDG Lomé. Message : {{message}}'),
-(3, 'Alerte nouveau partenaire', 'new_partner', 1, NULL, 'email', 'info@gdglome.org', '[GDG Lomé] Demande Partenaire : {{organization}}', '{{name}} ({{organization}}) propose un partenariat. Message : {{message}}'),
-(4, 'Rappel événement J-7', 'event_j_minus', 1, 7, 'email', 'info@gdglome.org', '[J-7] {{event_title}} approche !', 'L''événement {{event_title}} aura lieu dans 7 jours ({{event_date}} à {{venue}}). Vérifiez la checklist logistique & communication.'),
-(5, 'Rappel événement J-3', 'event_j_minus', 1, 3, 'email', 'info@gdglome.org', '[J-3] Dernière ligne droite pour {{event_title}}', 'Plus que 3 jours avant {{event_title}} ({{event_date}} · {{venue}}). Relance participants recommandée.'),
-(6, 'Rappel événement J-1', 'event_j_minus', 1, 1, 'email', 'info@gdglome.org', '[J-1] Demain : {{event_title}}', 'Rappel J-1 : {{event_title}} démarre demain à {{start_time}} ({{venue}}).'),
-(7, 'Rappel Jour J', 'event_j_minus', 1, 0, 'email', 'info@gdglome.org', '[JOUR J] C''est aujourd''hui : {{event_title}}', 'Jour J ! {{event_title}} a lieu aujourd''hui à {{venue}} dès {{start_time}}.')
+(1, 'Alerte nouvelle inscription', 'new_registration', 1, NULL, 'email', 'info@gdglome.org', '[GDG Lomé] Nouvelle inscription : {{name}}', 'Nouvelle inscription reçue de {{name}} ({{email}}) pour {{event_slug}}.', NULL, 0),
+(2, 'Alerte nouveau sponsor', 'new_sponsor', 1, NULL, 'email', 'info@gdglome.org', '[GDG Lomé] Demande Sponsor : {{organization}}', '{{name}} ({{organization}} - {{email}} / {{phone}}) souhaite sponsoriser GDG Lomé. Message : {{message}}', NULL, 0),
+(3, 'Alerte nouveau partenaire', 'new_partner', 1, NULL, 'email', 'info@gdglome.org', '[GDG Lomé] Demande Partenaire : {{organization}}', '{{name}} ({{organization}}) propose un partenariat. Message : {{message}}', NULL, 0),
+(4, 'Rappel événement J-7', 'event_j_minus', 1, 7, 'email', 'info@gdglome.org', '[J-7] {{event_title}} approche !', 'L''événement {{event_title}} aura lieu dans 7 jours ({{event_date}} à {{venue}}). Vérifiez la checklist logistique & communication.', NULL, 1),
+(5, 'Rappel événement J-3', 'event_j_minus', 1, 3, 'email', 'info@gdglome.org', '[J-3] Dernière ligne droite pour {{event_title}}', 'Plus que 3 jours avant {{event_title}} ({{event_date}} · {{venue}}). Relance participants recommandée.', NULL, 1),
+(6, 'Rappel événement J-1', 'event_j_minus', 1, 1, 'email', 'info@gdglome.org', '[J-1] Demain : {{event_title}}', 'Rappel J-1 : {{event_title}} démarre demain à {{start_time}} ({{venue}}).', NULL, 1),
+(7, 'Rappel Jour J', 'event_j_minus', 1, 0, 'email', 'info@gdglome.org', '[JOUR J] C''est aujourd''hui : {{event_title}}', 'Jour J ! {{event_title}} a lieu aujourd''hui à {{venue}} dès {{start_time}}.', NULL, 1)
 ON DUPLICATE KEY UPDATE name = VALUES(name);

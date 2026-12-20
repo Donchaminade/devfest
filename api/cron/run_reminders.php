@@ -4,10 +4,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../lib/notifier.php';
 
-/**
- * Hostinger Cron Job script:
- * php /home/USER/domains/api.gdglome.org/public_html/cron/run_reminders.php
- */
 function runEventReminders(PDO $pdo): array {
     $rulesStmt = $pdo->query(
         "SELECT * FROM automation_rules WHERE trigger_type = 'event_j_minus' AND enabled = 1 AND days_before IS NOT NULL"
@@ -30,12 +26,38 @@ function runEventReminders(PDO $pdo): array {
             if ((int)$rule['days_before'] !== $daysLeft) {
                 continue;
             }
-            // Prevent duplicate send for the same rule + event_slug
             $dupStmt = $pdo->prepare(
                 "SELECT id FROM automation_logs WHERE rule_id = ? AND event_slug = ? AND status = 'sent' LIMIT 1"
             );
             $dupStmt->execute([$rule['id'], $evt['slug']]);
             if ($dupStmt->fetch()) {
+                continue;
+            }
+
+            $posterUrl = trim((string)($rule['poster_url'] ?? ''));
+            $requirePoster = !empty($rule['require_poster']);
+            $target = (string)$rule['target'];
+            $channel = (string)$rule['channel'];
+
+            if ($requirePoster && $posterUrl === '') {
+                $skipStmt = $pdo->prepare(
+                    'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
+                     VALUES (?, ?, ?, ?, ?, ?, NOW())'
+                );
+                $skipStmt->execute([
+                    $rule['id'],
+                    $evt['slug'],
+                    $target,
+                    $channel,
+                    'skipped_no_poster',
+                    'Envoi en attente : affiche J-' . $daysLeft . ' non encore uploadée.',
+                ]);
+                $fired[] = [
+                    'rule' => $rule['name'],
+                    'event' => $evt['slug'],
+                    'days_left' => $daysLeft,
+                    'status' => 'skipped_no_poster',
+                ];
                 continue;
             }
 
@@ -48,12 +70,10 @@ function runEventReminders(PDO $pdo): array {
             ];
             $subject = renderTemplate((string)$rule['template_subject'], $vars);
             $body = renderTemplate((string)$rule['template_body'], $vars);
-            $target = (string)$rule['target'];
-            $channel = (string)$rule['channel'];
 
             $ok = false;
             if ($channel === 'email' && filter_var($target, FILTER_VALIDATE_EMAIL)) {
-                $ok = sendNotificationEmail($target, $subject, $body);
+                $ok = sendNotificationEmail($target, $subject, $body, $posterUrl !== '' ? $posterUrl : null);
             } elseif ($channel === 'webhook' && filter_var($target, FILTER_VALIDATE_URL)) {
                 $ok = sendWebhook($target, [
                     'rule' => $rule['name'],
@@ -61,6 +81,7 @@ function runEventReminders(PDO $pdo): array {
                     'event' => $evt['slug'],
                     'subject' => $subject,
                     'message' => $body,
+                    'poster_url' => $posterUrl !== '' ? $posterUrl : null,
                 ]);
             } else {
                 $ok = true;
@@ -83,6 +104,7 @@ function runEventReminders(PDO $pdo): array {
                 'rule' => $rule['name'],
                 'event' => $evt['slug'],
                 'days_left' => $daysLeft,
+                'poster_url' => $posterUrl !== '' ? $posterUrl : null,
                 'status' => $ok ? 'sent' : 'failed',
             ];
         }
@@ -91,7 +113,6 @@ function runEventReminders(PDO $pdo): array {
     return $fired;
 }
 
-// Allow direct CLI execution via Hostinger Cron Jobs
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     try {
         $pdo = getDb();

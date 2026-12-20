@@ -866,6 +866,77 @@ export default function AdminDashboardPage() {
                       <p className="text-xs text-[#5F6368] mt-0.5 truncate">
                         Canal : {rule.channel} → {rule.target}
                       </p>
+                      {rule.trigger_type === "event_j_minus" && (
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+                          {rule.poster_url ? (
+                            <img
+                              src={rule.poster_url}
+                              alt={"Affiche " + rule.name}
+                              className="h-12 w-12 rounded-lg object-cover border border-[#DFE4ED]"
+                            />
+                          ) : (
+                            <span className="rounded-lg border border-dashed border-[#DFE4ED] bg-[#F5F7FD] px-2.5 py-1 text-[11px] font-medium text-[#5F6368]">
+                              Aucune affiche attachée
+                            </span>
+                          )}
+                          <label className="inline-flex items-center gap-1.5 rounded-full border border-[#DFE4ED] bg-white px-3 py-1 text-[11px] font-semibold text-[#161519] hover:border-[#4285F4] cursor-pointer">
+                            <Upload className="h-3 w-3 text-[#4285F4]" />
+                            {rule.poster_url ? "Changer l'affiche" : "Uploader l'affiche"}
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              className="hidden"
+                              onChange={(ev) => {
+                                const file = ev.target.files?.[0];
+                                if (!file) return;
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  persist(
+                                    {
+                                      ...data,
+                                      automations: data.automations.map((r) =>
+                                        r.id === rule.id
+                                          ? { ...r, poster_url: String(reader.result) }
+                                          : r
+                                      ),
+                                    },
+                                    "Affiche attachée à « " + rule.name + " »."
+                                  );
+                                };
+                                reader.readAsDataURL(file);
+                              }}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              persist(
+                                {
+                                  ...data,
+                                  automations: data.automations.map((r) =>
+                                    r.id === rule.id
+                                      ? { ...r, require_poster: !r.require_poster }
+                                      : r
+                                  ),
+                                },
+                                rule.require_poster
+                                  ? "Envoi autorisé même sans affiche."
+                                  : "Attente de l'affiche activée avant envoi."
+                              )
+                            }
+                            className={
+                              "rounded-full px-2.5 py-1 text-[11px] font-semibold cursor-pointer " +
+                              (rule.require_poster
+                                ? "bg-[#FEF7E0] text-[#B06000]"
+                                : "bg-[#F0F3FA] text-[#5F6368]")
+                            }
+                          >
+                            {rule.require_poster
+                              ? "Attendre l'affiche avant envoi : ON"
+                              : "Attendre l'affiche : OFF"}
+                          </button>
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       <button

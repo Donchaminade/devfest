@@ -66,6 +66,8 @@ export interface AutomationRule {
   target: string;
   template_subject: string;
   template_body: string;
+  poster_url?: string | null;
+  require_poster?: boolean;
 }
 
 export interface AutomationLog {
@@ -299,6 +301,8 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
       trigger_type: "event_j_minus",
       enabled: true,
       days_before: 7,
+      poster_url: null,
+      require_poster: true,
       channel: "email",
       target: "info@gdglome.org",
       template_subject: "[J-7] {{event_title}} approche !",
@@ -310,6 +314,8 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
       trigger_type: "event_j_minus",
       enabled: true,
       days_before: 3,
+      poster_url: null,
+      require_poster: true,
       channel: "email",
       target: "info@gdglome.org",
       template_subject: "[J-3] Dernière ligne droite pour {{event_title}}",
@@ -321,6 +327,8 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
       trigger_type: "event_j_minus",
       enabled: true,
       days_before: 1,
+      poster_url: null,
+      require_poster: true,
       channel: "email",
       target: "info@gdglome.org",
       template_subject: "[J-1] Demain : {{event_title}}",
@@ -332,6 +340,8 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
       trigger_type: "event_j_minus",
       enabled: true,
       days_before: 0,
+      poster_url: null,
+      require_poster: true,
       channel: "email",
       target: "info@gdglome.org",
       template_subject: "[JOUR J] C'est aujourd'hui : {{event_title}}",
