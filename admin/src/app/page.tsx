@@ -170,8 +170,8 @@ export default function AdminLoginPage() {
           <ShieldCheck className="h-4 w-4 text-[#34A853] shrink-0 mt-0.5" />
           <p>
             {API_URL
-              ? `Connecté à l'API PHP : ${API_URL}`
-              : "Mode local actif (API Hostinger non encore configurée) : entrez n'importe quel mot de passe (ex. gdglome2027) pour accéder au tableau de bord."}
+              ? "Connexion sécurisée active · Accès réservé aux administrateurs autorisés."
+              : "Mode aperçu local actif · Accès console administrateur."}
           </p>
         </div>
       </div>
