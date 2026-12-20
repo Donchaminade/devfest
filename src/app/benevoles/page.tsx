@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Search } from "lucide-react";
+import { PageHero } from "@/components/apf/PageHero";
 import { useSiteData } from "@/lib/store";
 import { celluleColors } from "@/lib/format";
 import type { VolunteerItem } from "@/lib/types";
@@ -26,7 +27,7 @@ function cellulesOf(v: VolunteerItem): string[] {
 }
 
 export default function BenevolesPage() {
-  const { volunteers } = useSiteData();
+  const { volunteers, events } = useSiteData();
   const [editionFilter, setEditionFilter] = useState<string>("Toutes");
   const [celluleFilter, setCelluleFilter] = useState("Toutes");
   const [query, setQuery] = useState("");
@@ -59,31 +60,27 @@ export default function BenevolesPage() {
   }, [volunteers, editionFilter, celluleFilter, query]);
 
   return (
-    <div className="cadre py-8 md:py-10 animate-fade-up space-y-8">
-      <section className="relative overflow-hidden rounded-[28px] bg-[#111827] text-white px-6 py-8 md:px-10 md:py-10">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full border-[16px] border-[#4285F4]/25"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute right-24 -bottom-10 h-20 w-20 rounded-full bg-[#34A853]"
-        />
-        <div className="relative z-10 max-w-2xl">
-          <span className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-[0.12em] text-[#F9AB00]">
-            <span className="h-[2px] w-7 bg-[#F9AB00]" />
-            ÉQUIPE &amp; CONTRIBUTEURS
-          </span>
-          <h1 className="condensed-banner-title text-5xl md:text-6xl mt-3">
-            COMMUNAUTÉ &amp; <span className="text-[#8AB4F8]">BÉNÉVOLES</span>
-          </h1>
-          <p className="mt-3 text-sm md:text-base text-slate-300 leading-relaxed">
-            Les organisateurs et bénévoles qui rendent chaque édition du DevFest
-            et chaque meetup GDG Lomé possibles. Cliquez sur une fiche pour
-            découvrir leurs missions et leur impact.
-          </p>
-        </div>
-      </section>
+    <div className="animate-fade-up">
+      <PageHero
+        preTitle="ÉQUIPE & BÉNÉVOLES"
+        breadcrumbLabel="Bénévoles"
+        title={
+          <>
+            Les visages de <span className="text-[#4285F4]">GDG Lomé</span>
+          </>
+        }
+        subtitle="Organisateurs, leads de cellules et bénévoles qui font vivre chaque meetup, atelier et édition du DevFest Lomé."
+        accent="green"
+        actions={
+          <Link
+            href="/call-for-benevoles"
+            className="inline-flex items-center gap-2 rounded-full bg-[#34A853] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#2a8f46]"
+          >
+            Rejoindre l&apos;équipe bénévole
+          </Link>
+        }
+      />
+      <div className="apf-container py-10 space-y-8">
 
       {/* Filter Bar */}
       <div className="rounded-2xl p-4 md:p-5 card-surface space-y-4">
@@ -213,6 +210,18 @@ export default function BenevolesPage() {
               </div>
 
               <div className="mt-3 flex flex-wrap items-center justify-center gap-1">
+                {(vol.eventIds || []).slice(0, 2).map((evId) => {
+                  const ev = events.find((e) => e.id === evId);
+                  if (!ev) return null;
+                  return (
+                    <span
+                      key={ev.id}
+                      className="rounded-full bg-[#E6F4EA] text-[#137333] px-2.5 py-0.5 text-[11px] font-semibold"
+                    >
+                      {ev.title}
+                    </span>
+                  );
+                })}
                 {vol.editions.map((ed) => (
                   <span
                     key={ed}
@@ -233,6 +242,7 @@ export default function BenevolesPage() {
             </Link>
           );
         })}
+      </div>
       </div>
     </div>
   );

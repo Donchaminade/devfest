@@ -7,6 +7,26 @@ export type EventCategory =
   | "Workshop";
 
 export type EventStatus = "upcoming" | "past";
+export type RegistrationMode = "external" | "internal";
+
+export type CallType =
+  | "partenariat"
+  | "benevoles"
+  | "speakers"
+  | "medias"
+  | "community-partners";
+
+export interface CallConfig {
+  type: CallType;
+  title: string;
+  subtitle: string;
+  description: string;
+  active: boolean;
+  startsAt: string; // YYYY-MM-DDTHH:mm
+  endsAt: string;   // YYYY-MM-DDTHH:mm
+  closedNotice: string;
+  accentColor: string;
+}
 
 export interface HomeCtaButton {
   id: string;
@@ -22,7 +42,9 @@ export interface SiteSettings {
   registrationLabel: string;
   registrationActive: boolean;
   registrationClosedLabel: string;
+  whatsappCommunityUrl?: string;
   homeCtas?: HomeCtaButton[];
+  calls?: CallConfig[];
 }
 
 export interface ProgramSlot {
@@ -33,9 +55,14 @@ export interface ProgramSlot {
 }
 
 export interface SpeakerItem {
+  id?: string;
+  eventId?: string;
   name: string;
   role: string;
+  company?: string;
   topic?: string;
+  timeSlot?: string;
+  bio?: string;
   category?: string;
   format?: string;
   photo?: string;
@@ -61,6 +88,7 @@ export interface EventItem {
   image: string;
   featured?: boolean;
   status: EventStatus;
+  registrationMode?: RegistrationMode;
   registrationUrl?: string;
   registrationLabel?: string;
   registrationActive?: boolean;
@@ -69,6 +97,26 @@ export interface EventItem {
   recapTags?: string[];
   program?: ProgramSlot[];
   speakers?: SpeakerItem[];
+}
+
+export interface EventRegistrationPayload {
+  fullName: string;
+  email: string;
+  phone: string;
+  organization?: string;
+  notes?: string;
+}
+
+export interface CallApplicationPayload {
+  callType: CallType;
+  fullName: string;
+  email: string;
+  phone: string;
+  organization?: string;
+  roleOrTitle?: string;
+  details: string;
+  links?: string;
+  extra?: Record<string, string>;
 }
 
 export interface SponsorItem {
@@ -122,14 +170,6 @@ export interface GoodieItem {
 }
 
 export type VolunteerCellule = string;
-type LegacyVolunteerCellule =
-  | "Organisation"
-  | "Logistique"
-  | "Communication & Design"
-  | "Technique & Web"
-  | "Accueil & Protocole"
-  | "Partenariats"
-  | "Photo & Vidéo";
 
 export interface VolunteerItem {
   id: string;
@@ -142,6 +182,7 @@ export interface VolunteerItem {
   cellule: VolunteerCellule;
   roles?: string[];
   cellules?: string[];
+  eventIds?: string[];
   editions: string[];
   bio: string;
   contribution: string;

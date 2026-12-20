@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { ArrowRight, Calendar, MapPin, Mic, Sparkles, Users } from "lucide-react";
+import { PageHero } from "@/components/apf/PageHero";
 import { useSiteData } from "@/lib/store";
 
 export default function ArchivesHubPage() {
@@ -10,30 +11,19 @@ export default function ArchivesHubPage() {
   const sorted = [...archives].sort((a, b) => b.year - a.year);
 
   return (
-    <div className="cadre py-8 md:py-10 animate-fade-up space-y-10">
-      <section className="relative overflow-hidden rounded-[28px] bg-[#111827] text-white px-6 py-8 md:px-10 md:py-10">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full border-[16px] border-[#34A853]/25"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute right-28 -bottom-10 h-20 w-20 rounded-full bg-[#EA4335]"
-        />
-        <div className="relative z-10 max-w-2xl">
-          <span className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-[0.12em] text-[#F9AB00]">
-            <span className="h-[2px] w-7 bg-[#F9AB00]" />
-            MÉMOIRE DE LA COMMUNAUTÉ
-          </span>
-          <h1 className="condensed-banner-title text-5xl md:text-6xl mt-3">
-            ARCHIVES <span className="text-[#8AB4F8]">DEVFEST</span>
-          </h1>
-          <p className="mt-3 text-sm md:text-base text-slate-300 leading-relaxed">
-            Retrouvez chaque édition du DevFest Lomé : programme complet,
-            intervenants, galeries photos, partenaires et goodies.
-          </p>
-        </div>
-      </section>
+    <div className="animate-fade-up">
+      <PageHero
+        preTitle="MÉMOIRE DE LA COMMUNAUTÉ"
+        breadcrumbLabel="Archives"
+        title={
+          <>
+            Archives <span className="text-[#4285F4]">DevFest Lomé</span>
+          </>
+        }
+        subtitle="Retrouvez chaque édition du DevFest Lomé : programme complet, intervenants, galeries photos, partenaires et goodies."
+        accent="green"
+      />
+      <div className="apf-container py-10 space-y-10">
 
       {/* Cap sur DevFest 2027 banner */}
       <section className="rounded-[24px] p-6 md:p-8 card-surface flex flex-col md:flex-row md:items-center justify-between gap-6 border-l-4 border-l-[#4285F4]">
@@ -145,6 +135,7 @@ export default function ArchivesHubPage() {
           </Link>
         ))}
       </section>
+      </div>
     </div>
   );
 }

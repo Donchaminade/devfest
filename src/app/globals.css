@@ -501,3 +501,130 @@ main { padding-top: 4.5rem; }
 @media (min-width: 1180px) {
   .apf-burger { display: none; }
 }
+
+
+/* === Uniform APF Inner Pages & Components (GDG Palette) === */
+.apf-container {
+  width: min(92%, 80rem);
+  margin-inline: auto;
+}
+.apf-section {
+  position: relative;
+  padding-block: 3.5rem;
+}
+@media (min-width: 768px) {
+  .apf-section {
+    padding-block: 4.75rem;
+  }
+}
+.apf-page-hero {
+  position: relative;
+  display: flex;
+  min-height: 260px;
+  align-items: flex-end;
+  overflow: hidden;
+  padding-top: 2.5rem;
+  padding-bottom: 3rem;
+  border-bottom: 1px solid var(--border);
+}
+@media (min-width: 768px) {
+  .apf-page-hero {
+    min-height: 330px;
+    padding-top: 3.5rem;
+    padding-bottom: 3.75rem;
+  }
+}
+.apf-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.95rem;
+  border-radius: 9999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+.apf-kicker-light {
+  background: rgba(255, 255, 255, 0.07);
+  color: #E2E8F0;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.apf-kicker-bars {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+}
+.apf-kicker-bars i {
+  display: block;
+  width: 3px;
+  height: 10px;
+  border-radius: 1px;
+  transform: skewX(-18deg);
+}
+.apf-surface-card {
+  border-radius: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(29, 29, 27, 0.03), 0 18px 42px -30px rgba(29, 29, 27, 0.35);
+}
+.apf-pillar {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 1.75rem;
+  box-shadow: 0 1px 2px rgba(29, 29, 27, 0.03), 0 18px 42px -30px rgba(29, 29, 27, 0.35);
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease;
+}
+.apf-pillar:hover {
+  transform: translateY(-4px);
+  border-color: #4285F4;
+}
+.apf-pillar-bar {
+  position: absolute;
+  right: -0.75rem;
+  top: -1.5rem;
+  height: 5.5rem;
+  width: 1.35rem;
+  transform: skewX(-18deg);
+  opacity: 0.9;
+}
+.apf-link-arrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #4285F4;
+  transition: gap 0.2s ease, color 0.2s ease;
+}
+.apf-link-arrow:hover {
+  gap: 0.75rem;
+  color: #2b6ee0;
+}
+.apf-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  padding: 0.3rem;
+}
+.apf-tabs button {
+  border-radius: 9999px;
+  padding: 0.5rem 1.1rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+  transition: all 0.2s ease;
+}
+.apf-tabs button.is-active {
+  background: #4285F4;
+  color: #FFFFFF;
+}

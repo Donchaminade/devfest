@@ -174,3 +174,91 @@ CREATE TABLE IF NOT EXISTS gallery_photos (
 -- ALTER TABLE volunteers ADD COLUMN cellules_json JSON NULL;
 -- ALTER TABLE site_settings ADD COLUMN volunteer_roles_json JSON NULL;
 -- ALTER TABLE site_settings ADD COLUMN volunteer_cellules_json JSON NULL;
+
+-- 11. Speakers liés aux événements de l'Agenda
+CREATE TABLE IF NOT EXISTS event_speakers (
+  id VARCHAR(80) PRIMARY KEY,
+  event_id VARCHAR(80) NOT NULL,
+  name VARCHAR(160) NOT NULL,
+  role VARCHAR(180) NOT NULL DEFAULT '',
+  company VARCHAR(160) NOT NULL DEFAULT '',
+  topic VARCHAR(255) NOT NULL DEFAULT '',
+  time_slot VARCHAR(80) NOT NULL DEFAULT '',
+  bio TEXT NULL,
+  photo VARCHAR(500) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_speaker_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 12. Inscriptions internes par événement
+CREATE TABLE IF NOT EXISTS event_registrations (
+  id VARCHAR(80) PRIMARY KEY,
+  event_id VARCHAR(80) NOT NULL,
+  full_name VARCHAR(180) NOT NULL,
+  email VARCHAR(220) NOT NULL,
+  phone VARCHAR(60) NOT NULL DEFAULT '',
+  organization VARCHAR(180) NOT NULL DEFAULT '',
+  notes TEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_reg_event (event_id),
+  INDEX idx_reg_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 13. Configuration des 5 Calls (Partenariat, Bénévoles, Speakers, Médias, Community Partners)
+CREATE TABLE IF NOT EXISTS call_configs (
+  type VARCHAR(40) PRIMARY KEY,
+  title VARCHAR(180) NOT NULL,
+  subtitle VARCHAR(255) NOT NULL DEFAULT '',
+  description TEXT NULL,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  starts_at VARCHAR(40) NOT NULL DEFAULT '',
+  ends_at VARCHAR(40) NOT NULL DEFAULT '',
+  closed_notice VARCHAR(255) NOT NULL DEFAULT '',
+  accent_color VARCHAR(20) NOT NULL DEFAULT '#4285F4',
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 14. Candidatures aux Calls + statut Retenu / Recalé
+CREATE TABLE IF NOT EXISTS call_applications (
+  id VARCHAR(80) PRIMARY KEY,
+  call_type VARCHAR(40) NOT NULL,
+  full_name VARCHAR(180) NOT NULL,
+  email VARCHAR(220) NOT NULL,
+  phone VARCHAR(60) NOT NULL DEFAULT '',
+  organization VARCHAR(180) NOT NULL DEFAULT '',
+  role_or_title VARCHAR(220) NOT NULL DEFAULT '',
+  details TEXT NULL,
+  links VARCHAR(500) NULL,
+  extra_json JSON NULL,
+  status ENUM('pending', 'accepted', 'rejected') NOT NULL DEFAULT 'pending',
+  decided_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_app_type_status (call_type, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 15. Abonnés Newsletter (CSV + inscriptions)
+CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+  id VARCHAR(80) PRIMARY KEY,
+  email VARCHAR(220) NOT NULL UNIQUE,
+  name VARCHAR(160) NOT NULL DEFAULT '',
+  source VARCHAR(40) NOT NULL DEFAULT 'csv',
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  subscribed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 16. Historique des diffusions Newsletter (MailerLite)
+CREATE TABLE IF NOT EXISTS newsletter_broadcasts (
+  id VARCHAR(80) PRIMARY KEY,
+  subject VARCHAR(255) NOT NULL,
+  body TEXT NOT NULL,
+  poster_url VARCHAR(500) NULL,
+  recipient_count INT NOT NULL DEFAULT 0,
+  via VARCHAR(40) NOT NULL DEFAULT 'mailerlite',
+  mailerlite_campaign_id VARCHAR(120) NULL,
+  sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Migrations douces optionnelles :
+-- ALTER TABLE events ADD COLUMN registration_mode ENUM('external','internal') NOT NULL DEFAULT 'external';
+-- ALTER TABLE volunteers ADD COLUMN event_ids_json JSON NULL;
+-- ALTER TABLE site_settings ADD COLUMN whatsapp_community_url VARCHAR(500) NULL;

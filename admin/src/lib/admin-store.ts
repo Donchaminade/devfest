@@ -12,6 +12,7 @@ export interface AdminSettings {
   registrationLabel: string;
   registrationActive: boolean;
   registrationClosedLabel: string;
+  whatsappCommunityUrl?: string;
   homeCtas: HomeCtaButton[];
   volunteerRoles?: string[];
   volunteerCellules?: string[];
@@ -21,19 +22,46 @@ export interface AdminEvent {
   id: string;
   slug: string;
   title: string;
+  subtitle?: string;
   category: string;
   date: string;
   startTime: string;
   endTime: string;
   venue: string;
+  address?: string;
+  capacity?: number;
   format: string;
   description: string;
   status: "upcoming" | "past";
+  registrationMode: "external" | "internal";
   registrationUrl: string;
   registrationLabel: string;
   registrationActive: boolean;
   image: string;
   featured?: boolean;
+}
+
+export interface AdminSpeaker {
+  id: string;
+  eventId: string;
+  name: string;
+  role: string;
+  company: string;
+  topic: string;
+  timeSlot: string;
+  bio: string;
+  photo: string;
+}
+
+export interface AdminEventRegistration {
+  id: string;
+  eventId: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  organization: string;
+  notes?: string;
+  createdAt: string;
 }
 
 export interface AdminVolunteer {
@@ -49,6 +77,7 @@ export interface AdminVolunteer {
   photo: string;
   roles?: string[];
   cellules?: string[];
+  eventIds?: string[];
 }
 
 export interface AdminGoodie {
@@ -81,6 +110,74 @@ export interface AdminArchive {
   summary: string;
 }
 
+export type AdminCallType =
+  | "partenariat"
+  | "benevoles"
+  | "speakers"
+  | "medias"
+  | "community-partners";
+
+export interface AdminCallConfig {
+  type: AdminCallType;
+  title: string;
+  subtitle: string;
+  description: string;
+  active: boolean;
+  startsAt: string;
+  endsAt: string;
+  closedNotice: string;
+  accentColor: string;
+}
+
+export interface AdminCallApplication {
+  id: string;
+  callType: AdminCallType;
+  fullName: string;
+  email: string;
+  phone: string;
+  organization: string;
+  roleOrTitle: string;
+  details: string;
+  links?: string;
+  extra?: Record<string, string>;
+  status: "pending" | "accepted" | "rejected";
+  createdAt: string;
+  decidedAt?: string;
+}
+
+export interface DecisionTemplates {
+  acceptedSubject: string;
+  acceptedBody: string;
+  rejectedSubject: string;
+  rejectedBody: string;
+}
+
+export interface NewsletterSubscriber {
+  id: string;
+  email: string;
+  name: string;
+  source: "csv" | "manual" | "registration";
+  subscribedAt: string;
+  active: boolean;
+}
+
+export interface NewsletterBroadcast {
+  id: string;
+  subject: string;
+  body: string;
+  posterUrl?: string;
+  recipientCount: number;
+  sentAt: string;
+  via: "mailerlite" | "local";
+}
+
+export interface MailerLiteConfig {
+  apiKey: string;
+  groupId: string;
+  senderName: string;
+  senderEmail: string;
+}
+
 export interface AutomationRule {
   id: number;
   name: string;
@@ -108,10 +205,18 @@ export interface AutomationLog {
 export interface AdminDataBundle {
   settings: AdminSettings;
   events: AdminEvent[];
+  speakers: AdminSpeaker[];
+  registrations: AdminEventRegistration[];
   volunteers: AdminVolunteer[];
   goodies: AdminGoodie[];
   gallery: AdminGalleryPhoto[];
   archives: AdminArchive[];
+  calls: AdminCallConfig[];
+  applications: AdminCallApplication[];
+  decisionTemplates: DecisionTemplates;
+  newsletterSubscribers: NewsletterSubscriber[];
+  newsletterBroadcasts: NewsletterBroadcast[];
+  mailerLite: MailerLiteConfig;
   automations: AutomationRule[];
   logs: AutomationLog[];
 }
@@ -143,6 +248,7 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
     registrationLabel: "S'inscrire maintenant",
     registrationActive: true,
     registrationClosedLabel: "Inscriptions bientôt ouvertes",
+    whatsappCommunityUrl: "https://chat.whatsapp.com/GdgLomeCommunity2027",
     homeCtas: [
       { id: "hero_primary", slot: "Hero · Bouton principal", label: "S'inscrire maintenant", url: "https://gdg.community.dev/gdg-lome/", enabled: true, openInNewTab: true },
       { id: "hero_secondary", slot: "Hero · Bouton secondaire", label: "Explorer l'agenda 2027", url: "/agenda", enabled: true, openInNewTab: false },
@@ -150,177 +256,566 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
       { id: "banner_primary", slot: "Bannière bas · Bouton principal", label: "Rejoindre sur WhatsApp", url: "https://wa.me/22899181626?text=Bonjour%20GDG%20Lom%C3%A9", enabled: true, openInNewTab: true },
       { id: "banner_secondary", slot: "Bannière bas · Bouton secondaire", label: "Boutique Goodies", url: "/boutique", enabled: true, openInNewTab: false },
     ],
+    volunteerRoles: DEFAULT_VOLUNTEER_ROLES,
+    volunteerCellules: DEFAULT_VOLUNTEER_CELLULES,
   },
   events: [
     {
       id: "evt-build-with-ai-2027",
       slug: "build-with-ai-lome-2027",
       title: "Build with AI Lomé 2027",
+      subtitle: "Ateliers pratiques Gemini, Gemma & agents IA",
       category: "Build with AI",
       date: "2027-01-23",
       startTime: "09:00",
       endTime: "15:00",
-      venue: "Institut Français du Togo, Lomé",
-      format: "Atelier pratique",
-      description: "Ateliers pratiques Gemini, Gemma et agents IA en production.",
+      venue: "Blue Zone / Canal Olympia Midè",
+      address: "Cacaveli, Lomé, Togo",
+      capacity: 180,
+      format: "Présentiel · Ateliers & Codelabs",
+      description: "Journée pratique consacrée à Gemini, Gemma et aux agents IA en production.",
       status: "upcoming",
+      registrationMode: "internal",
       registrationUrl: "https://gdg.community.dev/gdg-lome/",
-      registrationLabel: "S'inscrire sur Bevy",
+      registrationLabel: "S'inscrire (Formulaire intégré)",
       registrationActive: true,
-      image: "/images/gallery/io-extended-2026-01.webp",
+      image: "https://devfest-beta.vercel.app/images/posters/build-with-ai-2027.svg",
+      featured: true,
     },
     {
       id: "evt-flutter-firebase-feb-2027",
-      slug: "meetup-flutter-firebase-fevrier-2027",
-      title: "Meetup Flutter & Firebase Offline-First",
+      slug: "meetup-flutter-firebase-fev-2027",
+      title: "Meetup Flutter & Firebase · Offline-first",
+      subtitle: "Architectures mobiles résilientes",
       category: "Meetup",
-      date: "2027-02-13",
-      startTime: "14:30",
-      endTime: "18:00",
-      venue: "Blue Zone (ex-Canal Olympia Mide), Lomé",
-      format: "Présentiel",
-      description: "Apps mobiles résilientes pour le terrain ouest-africain.",
+      date: "2027-02-20",
+      startTime: "14:00",
+      endTime: "17:30",
+      venue: "NunyaLab · Lomé",
+      address: "Adidogomé, Lomé, Togo",
+      capacity: 100,
+      format: "Présentiel · Live Coding",
+      description: "Construire des apps Flutter résilientes hors-ligne avec Firestore et Auth.",
       status: "upcoming",
+      registrationMode: "external",
       registrationUrl: "https://gdg.community.dev/gdg-lome/",
-      registrationLabel: "Réserver ma place",
+      registrationLabel: "Réserver sur Bevy",
       registrationActive: true,
-      image: "/images/gallery/devfest-2026-j2-01.webp",
+      image: "https://devfest-beta.vercel.app/images/posters/flutter-firebase-2027.svg",
+      featured: true,
     },
     {
       id: "evt-cloud-study-jam-mar-2027",
-      slug: "cloud-study-jam-lome-mars-2027",
-      title: "Google Cloud Study Jam · Architecture & Kubernetes",
+      slug: "cloud-study-jam-mars-2027",
+      title: "Cloud Study Jam · Google Cloud & Kubernetes",
+      subtitle: "Codelabs Cloud Run, GKE & FinOps",
       category: "Cloud Study Jam",
-      date: "2027-03-20",
-      startTime: "09:00",
-      endTime: "14:00",
-      venue: "UniPod, Université de Lomé",
-      format: "Workshop",
-      description: "Parcours guidé vers les badges Google Cloud.",
+      date: "2027-03-13",
+      startTime: "09:30",
+      endTime: "15:00",
+      venue: "Lomé Business School",
+      address: "Quartier Administratif, Lomé",
+      capacity: 120,
+      format: "Présentiel · Codelabs",
+      description: "Parcours guidé vers les badges Google Cloud Skill Boost et déploiement conteneurisé.",
       status: "upcoming",
+      registrationMode: "internal",
       registrationUrl: "https://gdg.community.dev/gdg-lome/",
-      registrationLabel: "S'inscrire au Study Jam",
+      registrationLabel: "S'inscrire (Formulaire intégré)",
       registrationActive: true,
-      image: "/images/gallery/devfest-2025-01.webp",
+      image: "https://devfest-beta.vercel.app/images/posters/cloud-study-jam-2027.svg",
+      featured: false,
+    },
+    {
+      id: "evt-wtm-iwd-2027",
+      slug: "wtm-iwd-lome-2027",
+      title: "Women Techmakers · IWD Lomé 2027",
+      subtitle: "Leadership, IA & inclusion tech au Togo",
+      category: "Workshop",
+      date: "2027-04-10",
+      startTime: "09:00",
+      endTime: "16:00",
+      venue: "Hôtel SARAKAWA · Lomé",
+      address: "Boulevard du Mono, Lomé",
+      capacity: 250,
+      format: "Présentiel · Conférence & Mentorat",
+      description: "Célébration annuelle des femmes dans la technologie à Lomé.",
+      status: "upcoming",
+      registrationMode: "external",
+      registrationUrl: "https://gdg.community.dev/gdg-lome/",
+      registrationLabel: "Réserver sur Bevy",
+      registrationActive: true,
+      image: "https://devfest-beta.vercel.app/images/posters/wtm-iwd-2027.svg",
+      featured: true,
+    },
+    {
+      id: "evt-devfest-2026-j1",
+      slug: "devfest-lome-2026-jour-1",
+      title: "DevFest Lomé 2026 · Jour 1 (Conférences)",
+      subtitle: "Blue Zone / Canal Olympia Midè",
+      category: "DevFest",
+      date: "2026-12-12",
+      startTime: "08:30",
+      endTime: "17:30",
+      venue: "Blue Zone / Canal Olympia Midè",
+      address: "Cacaveli, Lomé",
+      capacity: 500,
+      format: "Conférence plénière",
+      description: "Keynotes IA, Cloud, Android et panels avec la communauté tech togolaise.",
+      status: "past",
+      registrationMode: "external",
+      registrationUrl: "https://gdg.community.dev/gdg-lome/",
+      registrationLabel: "Événement passé",
+      registrationActive: false,
+      image: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-01.webp",
+      featured: false,
+    },
+    {
+      id: "evt-devfest-2026-j2",
+      slug: "devfest-lome-2026-jour-2",
+      title: "DevFest Lomé 2026 · Jour 2 (Ateliers & Networking)",
+      subtitle: "Hôtel SARAKAWA",
+      category: "DevFest",
+      date: "2026-12-13",
+      startTime: "09:00",
+      endTime: "16:30",
+      venue: "Hôtel SARAKAWA",
+      address: "Boulevard du Mono, Lomé",
+      capacity: 350,
+      format: "Ateliers pratiques",
+      description: "Codelabs intensifs, demos de projets et remise des prix.",
+      status: "past",
+      registrationMode: "external",
+      registrationUrl: "https://gdg.community.dev/gdg-lome/",
+      registrationLabel: "Événement passé",
+      registrationActive: false,
+      image: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-j2-01.webp",
+      featured: false,
+    },
+  ],
+  speakers: [
+    {
+      id: "spk-1",
+      eventId: "evt-build-with-ai-2027",
+      name: "Séti AFANOU",
+      role: "GDG Lomé Lead & Engineering Manager",
+      company: "GDG Lomé",
+      topic: "Agents Gemini & architectures IA prêtes pour la production",
+      timeSlot: "09:30 - 10:15",
+      bio: "Lead organisateur GDG Lomé, passionné par le cloud, l'ingénierie logicielle et l'adoption concrète de l'IA.",
+      photo: "https://devfest-beta.vercel.app/images/volunteers/seti-afanou.jpg",
+    },
+    {
+      id: "spk-2",
+      eventId: "evt-build-with-ai-2027",
+      name: "Chaminade ADJOLOU",
+      role: "Full Stack Developer & Software Engineer",
+      company: "GDG Lomé",
+      topic: "Atelier pratique : déployer une app Gemini + Next.js en 45 min",
+      timeSlot: "10:30 - 11:30",
+      bio: "Développeur Full Stack web & mobile, formateur communautaire et co-organisateur DevFest Lomé.",
+      photo: "https://devfest-beta.vercel.app/images/volunteers/chaminade-adjolou.jpg",
+    },
+    {
+      id: "spk-3",
+      eventId: "evt-flutter-firebase-feb-2027",
+      name: "Bienvenu AGBAVON",
+      role: "Mobile & Cloud Architect",
+      company: "GDG Lomé",
+      topic: "Offline-first avec Flutter, Firestore et synchronisation temps réel",
+      timeSlot: "14:00 - 15:00",
+      bio: "Spécialiste Flutter et Firebase accompagnant les startups mobiles.",
+      photo: "https://devfest-beta.vercel.app/images/volunteers/bienvenu-agbavon.jpg",
+    },
+    {
+      id: "spk-4",
+      eventId: "evt-cloud-study-jam-mar-2027",
+      name: "Julien KOLOU",
+      role: "Cloud & DevOps Engineer",
+      company: "GDG Lomé",
+      topic: "Kubernetes, Cloud Run et bonnes pratiques FinOps sur Google Cloud",
+      timeSlot: "10:00 - 11:15",
+      bio: "Ingénieur Cloud & SRE, animateur des Cloud Study Jams à Lomé.",
+      photo: "https://devfest-beta.vercel.app/images/volunteers/julien-kolou.jpg",
+    },
+  ],
+  registrations: [
+    {
+      id: "reg-1001",
+      eventId: "evt-build-with-ai-2027",
+      fullName: "Koffi Mensah",
+      email: "koffi.mensah@exemple.tg",
+      phone: "+228 90 11 22 33",
+      organization: "Université de Lomé",
+      notes: "Intéressé par le codelab Gemini API",
+      createdAt: "2026-12-19 15:20",
+    },
+    {
+      id: "reg-1002",
+      eventId: "evt-build-with-ai-2027",
+      fullName: "Afiwa Dogbe",
+      email: "afiwa.dogbe@exemple.tg",
+      phone: "+228 91 44 55 66",
+      organization: "NunyaLab",
+      notes: "Développeuse Python / IA",
+      createdAt: "2026-12-20 09:10",
+    },
+    {
+      id: "reg-1003",
+      eventId: "evt-cloud-study-jam-mar-2027",
+      fullName: "Yao Tchedre",
+      email: "yao.tchedre@exemple.tg",
+      phone: "+228 92 77 88 99",
+      organization: "Sika Digital",
+      notes: "Prépare la certification Cloud Engineer",
+      createdAt: "2026-12-20 10:05",
     },
   ],
   volunteers: [
     {
       id: "vol-seti-afanou",
       slug: "seti-afanou",
-      name: "Seti AFANOU",
-      role: "Organisateur Principal · GDG Lomé Lead",
-      badge: "Responsable",
+      name: "Séti AFANOU",
+      role: "GDG Lomé Lead & Organisateur",
+      badge: "Organisateur",
       cellule: "Organisation",
-      editions: ["DevFest 2026", "DevFest 2023"],
-      contribution: "Pilotage stratégique de GDG Lomé et coordination partenaires.",
-      photo: "/images/leads/seti-afanou.webp",
+      roles: ["Organisateur", "Speaker / Mentor"],
+      cellules: ["Organisation", "Partenariats & Sponsors"],
+      eventIds: ["evt-build-with-ai-2027", "evt-devfest-2026-j1", "evt-devfest-2026-j2"],
+      editions: ["DevFest 2026", "DevFest 2025", "DevFest 2023"],
+      bio: "Lead du chapitre GDG Lomé depuis plusieurs éditions.",
+      contribution: "Direction du chapitre, relations Google et partenariats stratégiques.",
+      photo: "https://devfest-beta.vercel.app/images/volunteers/seti-afanou.jpg",
     },
     {
       id: "vol-chaminade-adjolou",
-      slug: "dondah-chaminade-adjolou",
-      name: "Dondah Chaminade ADJOLOU",
-      role: "Co-Lead GDG Lomé · Ingénieur Logiciel",
-      badge: "Co-Lead",
-      cellule: "Technique & Web",
-      editions: ["DevFest 2026", "Build with AI"],
-      contribution: "Conception des plateformes web DevFest, billetterie et outils communautaires.",
-      photo: "/images/leads/chaminade-adjolou.webp",
+      slug: "chaminade-adjolou",
+      name: "Chaminade ADJOLOU",
+      role: "Co-Organisateur · Lead Technique & Web",
+      badge: "Organisateur",
+      cellule: "Technique & Dev",
+      roles: ["Co-Organisateur", "Lead Cellule", "Speaker / Mentor"],
+      cellules: ["Technique & Dev", "Organisation"],
+      eventIds: ["evt-build-with-ai-2027", "evt-flutter-firebase-feb-2027", "evt-devfest-2026-j1"],
+      editions: ["DevFest 2026", "DevFest 2025"],
+      bio: "Full Stack Developer & Software Engineer, plateforme web & check-in.",
+      contribution: "Architecture web, app de check-in et accompagnement des ateliers.",
+      photo: "https://devfest-beta.vercel.app/images/volunteers/chaminade-adjolou.jpg",
     },
     {
       id: "vol-bienvenu-agbavon",
-      slug: "bienvenu-kokou-agbavon",
-      name: "Bienvenu Kokou AGBAVON",
-      role: "Co-Organizer · Senior Mobile Developer",
-      badge: "Co-Lead",
-      cellule: "Organisation",
-      editions: ["DevFest 2026", "DevFest 2023"],
-      contribution: "Curation du track Mobile & Flutter et supervision des codelabs.",
-      photo: "/images/leads/bienvenu-agbavon.webp",
+      slug: "bienvenu-agbavon",
+      name: "Bienvenu AGBAVON",
+      role: "Co-Organisateur · Mobile & Cloud",
+      badge: "Organisateur",
+      cellule: "Technique & Dev",
+      roles: ["Co-Organisateur", "Speaker / Mentor"],
+      cellules: ["Technique & Dev", "Contenu & Speakers"],
+      eventIds: ["evt-flutter-firebase-feb-2027", "evt-devfest-2026-j2"],
+      editions: ["DevFest 2026", "DevFest 2025"],
+      bio: "Architecte Flutter & Firebase.",
+      contribution: "Animation des codelabs mobiles et sélection des speakers.",
+      photo: "https://devfest-beta.vercel.app/images/volunteers/bienvenu-agbavon.jpg",
     },
     {
       id: "vol-julien-kolou",
       slug: "julien-kolou",
       name: "Julien KOLOU",
-      role: "Co-Organizer · Software Engineer & DevOps",
-      badge: "Co-Lead",
-      cellule: "Communication & Design",
+      role: "Lead Cellule Cloud & Logistique",
+      badge: "Lead Cellule",
+      cellule: "Logistique",
+      roles: ["Lead Cellule", "Bénévole"],
+      cellules: ["Logistique", "Technique & Dev"],
+      eventIds: ["evt-cloud-study-jam-mar-2027", "evt-devfest-2026-j1"],
       editions: ["DevFest 2026", "DevFest 2023"],
-      contribution: "Stratégie digitale, contenus réseaux sociaux et couverture live.",
-      photo: "/images/leads/julien-kolou.webp",
+      bio: "Ingénieur Cloud & SRE, coordination logistique sur site.",
+      contribution: "Déploiement réseau, badges et flux participants.",
+      photo: "https://devfest-beta.vercel.app/images/volunteers/julien-kolou.jpg",
     },
     {
       id: "vol-irene-amedji",
       slug: "irene-amedji",
       name: "Irène AMEDJI",
-      role: "Co-Organizer · IT Community & Project Manager",
-      badge: "Co-Lead",
-      cellule: "Partenariats",
-      editions: ["DevFest 2026", "DevFest 2023"],
-      contribution: "Gestion de projet transversale et suivi des sponsors.",
-      photo: "/images/leads/irene-amedji.webp",
+      role: "Lead Women Techmakers & Communication",
+      badge: "Organisateur",
+      cellule: "Communication & Design",
+      roles: ["Organisateur", "Lead Cellule"],
+      cellules: ["Communication & Design", "Accueil & Check-in"],
+      eventIds: ["evt-wtm-iwd-2027", "evt-devfest-2026-j2"],
+      editions: ["DevFest 2026", "DevFest 2025"],
+      bio: "Ambassadrice Women Techmakers Lomé.",
+      contribution: "Stratégie éditoriale, inclusion et coordination WTM.",
+      photo: "https://devfest-beta.vercel.app/images/volunteers/irene-amedji.jpg",
+    },
+    {
+      id: "vol-exemple-media",
+      slug: "equipe-media-gdg",
+      name: "Komlan ASSOGBA",
+      role: "Bénévole Photo & Vidéo",
+      badge: "Bénévole",
+      cellule: "Communication & Design",
+      roles: ["Bénévole", "Média & Photo"],
+      cellules: ["Communication & Design"],
+      eventIds: ["evt-devfest-2026-j1", "evt-devfest-2026-j2"],
+      editions: ["DevFest 2026"],
+      bio: "Photographe événementiel et monteur aftermovie.",
+      contribution: "Couverture photo complète et capsules vidéo des conférences.",
+      photo: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-04.webp",
     },
   ],
   goodies: [
     {
-      id: "gd-tshirt-devfest",
-      name: "T-shirt Officiel DevFest Lomé",
+      id: "goodie-tshirt-2026",
+      name: "T-shirt Officiel DevFest Lomé 2026",
       category: "Textile",
-      priceLabel: "5 000 F CFA",
-      promoPriceLabel: "4 000 F CFA",
+      priceLabel: "6 000 F CFA",
+      promoPriceLabel: "4 500 F CFA",
       onPromo: true,
       status: "Disponible",
-      sizes: ["S", "M", "L", "XL", "XXL"],
-      description: "Coton premium 100%, sérigraphie officielle GDG Lomé.",
-      image: "/images/goodies/tshirt.webp",
+      sizes: ["S", "M", "L", "XL"],
+      description: "Coton premium blanc sérigraphié aux 4 couleurs GDG Lomé.",
+      image: "https://devfest-beta.vercel.app/images/goodies/tshirt-devfest.webp",
     },
     {
-      id: "gd-gourde-gdg",
-      name: "Gourde Isotherme GDG Lomé",
+      id: "goodie-tote-2026",
+      name: "Tote Bag GDG Lomé Édition Collector",
       category: "Accessoire",
-      priceLabel: "6 500 F CFA",
+      priceLabel: "3 500 F CFA",
+      promoPriceLabel: "",
+      onPromo: false,
       status: "Disponible",
-      sizes: [],
-      description: "Acier inoxydable double paroi 500 ml gravée GDG Lomé.",
-      image: "/images/goodies/gourde.webp",
+      sizes: ["Unique"],
+      description: "Toile épaisse renforcée, format idéal pour ordinateur 15 pouces.",
+      image: "https://devfest-beta.vercel.app/images/goodies/totebag-gdg.webp",
     },
     {
-      id: "gd-casquette-devfest",
-      name: "Casquette DevFest Lomé",
-      category: "Textile",
+      id: "goodie-mug-gdg",
+      name: "Mug Céramique Build with AI",
+      category: "Accessoire",
       priceLabel: "4 000 F CFA",
+      promoPriceLabel: "3 000 F CFA",
+      onPromo: true,
       status: "Précommande",
-      sizes: ["Taille unique"],
-      description: "Casquette structurée brodée aux couleurs de la communauté.",
-      image: "/images/goodies/casquette.webp",
+      sizes: ["330 ml"],
+      description: "Mug mat haute résistance aux couleurs officielles GDG.",
+      image: "https://devfest-beta.vercel.app/images/goodies/mug-gdg.webp",
+    },
+    {
+      id: "goodie-stickers-pack",
+      name: "Pack 12 Stickers Tech & Gemini",
+      category: "Papeterie",
+      priceLabel: "1 500 F CFA",
+      promoPriceLabel: "",
+      onPromo: false,
+      status: "Disponible",
+      sizes: ["Pack"],
+      description: "Vinyle waterproof pour laptop (GDG Lomé, Flutter, Android, Cloud, Gemini).",
+      image: "https://devfest-beta.vercel.app/images/goodies/stickers-pack.webp",
     },
   ],
   gallery: [
-    { id: "gal-1", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-01.webp", caption: "Photo de groupe DevFest Lomé 2026 (Blue Zone)", edition: "DevFest 2026" },
-    { id: "gal-2", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-j2-01.webp", caption: "Jour 2 · Hôtel SARAKAWA", edition: "DevFest 2026" },
-    { id: "gal-3", src: "https://devfest-beta.vercel.app/images/gallery/io-extended-2026-01.webp", caption: "Google I/O Extended Lomé 2026", edition: "Google I/O Extended" },
-    { id: "gal-4", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2025-01.webp", caption: "Communauté DevFest Lomé 2025", edition: "DevFest 2025" },
+    { id: "g1", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-01.webp", caption: "Photo de groupe DevFest Lomé 2026 — Blue Zone", edition: "DevFest 2026" },
+    { id: "g2", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-j2-01.webp", caption: "DevFest Lomé 2026 · Jour 2 Hôtel SARAKAWA", edition: "DevFest 2026" },
+    { id: "g3", src: "https://devfest-beta.vercel.app/images/gallery/io-extended-2026-01.webp", caption: "Google I/O Extended Lomé 2026 · Atelier IA", edition: "Google I/O Extended" },
+    { id: "g4", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2025-01.webp", caption: "Communauté DevFest Lomé 2025", edition: "DevFest 2025" },
+    { id: "g5", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-j2-02.webp", caption: "Panel & networking DevFest 2026", edition: "DevFest 2026" },
+    { id: "g6", src: "https://devfest-beta.vercel.app/images/gallery/io-extended-2026-02.webp", caption: "Codelabs Gemini & Android — I/O Extended", edition: "Google I/O Extended" },
+    { id: "g7", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2025-02.webp", caption: "Conférence plénière DevFest Lomé 2025", edition: "DevFest 2025" },
+    { id: "g8", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-05.webp", caption: "Public & échanges DevFest Lomé 2026", edition: "DevFest 2026" },
+    { id: "g9", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-02.webp", caption: "Keynote d'ouverture DevFest Lomé 2026", edition: "DevFest 2026" },
+    { id: "g10", src: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-03.webp", caption: "Session technique Cloud & IA", edition: "DevFest 2026" },
   ],
   archives: [
     {
       year: 2026,
       title: "DevFest Lomé 2026",
-      theme: "Bâtir l'avenir de l'Agritech grâce à la Tech",
-      dates: "12 & 13 décembre 2026",
-      attendees: "500+",
-      speakersCount: 14,
-      summary: "Jour 1 à la Blue Zone & Jour 2 à l'Hôtel SARAKAWA (entrée gratuite).",
+      theme: "Construire avec l'IA, le Cloud et le Mobile au Togo",
+      dates: "12 & 13 Décembre 2026",
+      attendees: "850+",
+      speakersCount: 24,
+      summary: "Deux jours d'ateliers et conférences entre Blue Zone Midè et Hôtel SARAKAWA.",
     },
     {
       year: 2023,
       title: "DevFest Lomé 2023",
-      theme: "Cloud, Mobile, Cybersécurité & Innovation locale",
+      theme: "Innover ensemble avec les technologies Google",
       dates: "Novembre 2023",
-      attendees: "400+",
-      speakersCount: 21,
-      summary: "21 intervenants, 10 partenaires et toute la communauté développeurs du Togo.",
+      attendees: "500+",
+      speakersCount: 16,
+      summary: "Édition fondatrice de la nouvelle dynamique Android, Web et Cloud à Lomé.",
     },
   ],
+  calls: [
+    {
+      type: "partenariat",
+      title: "Devenir Partenaire / Sponsor",
+      subtitle: "Associez votre marque à la communauté tech du Togo",
+      description: "Visibilité marque, stands dédiés, recrutement de talents et accès VIP.",
+      active: true,
+      startsAt: "2026-12-01T08:00",
+      endsAt: "2027-11-30T23:59",
+      closedNotice: "La campagne de sponsoring pour la saison en cours est clôturée.",
+      accentColor: "#4285F4",
+    },
+    {
+      type: "benevoles",
+      title: "Call for Bénévoles",
+      subtitle: "Rejoignez les cellules opérationnelles de GDG Lomé",
+      description: "Accueil, Logistique, Communication & Design, Technique & Web, Photo & Vidéo.",
+      active: true,
+      startsAt: "2026-12-01T08:00",
+      endsAt: "2027-10-31T23:59",
+      closedNotice: "Le recrutement des bénévoles pour cette session est actuellement fermé.",
+      accentColor: "#34A853",
+    },
+    {
+      type: "speakers",
+      title: "Call for Speakers",
+      subtitle: "Proposez un talk, un atelier pratique ou un retour d'expérience",
+      description: "IA & Gemini, Cloud, Android, Flutter, Web, Sécurité ou Produit.",
+      active: true,
+      startsAt: "2026-12-01T08:00",
+      endsAt: "2027-09-30T23:59",
+      closedNotice: "L'appel à conférenciers est actuellement fermé.",
+      accentColor: "#F9AB00",
+    },
+    {
+      type: "medias",
+      title: "Call for Médias",
+      subtitle: "Couvrez nos événements tech, podcasts, presse et réseaux sociaux",
+      description: "Accréditations presse, accès coulisses, interviews et kits médias officiels.",
+      active: true,
+      startsAt: "2026-12-01T08:00",
+      endsAt: "2027-11-15T23:59",
+      closedNotice: "Les accréditations médias ne sont pas ouvertes pour le moment.",
+      accentColor: "#EA4335",
+    },
+    {
+      type: "community-partners",
+      title: "Call for Community Partners",
+      subtitle: "Clubs tech, associations étudiantes et communautés partenaires",
+      description: "Co-organisons des sessions et renforçons l'écosystème numérique togolais.",
+      active: true,
+      startsAt: "2026-12-01T08:00",
+      endsAt: "2027-11-15T23:59",
+      closedNotice: "Les demandes de partenariat communautaire sont temporairement fermées.",
+      accentColor: "#4285F4",
+    },
+  ],
+  applications: [
+    {
+      id: "APP-2026-01",
+      callType: "benevoles",
+      fullName: "Mawuli Kodjo",
+      email: "mawuli.kodjo@exemple.tg",
+      phone: "+228 90 34 12 88",
+      organization: "Lomé Business School",
+      roleOrTitle: "Cellule Technique & Dev",
+      details: "Étudiant en Licence Pro SI, disponible pour le check-in QR et le support technique des ateliers.",
+      links: "https://github.com/mawuli-dev",
+      extra: { cellule: "Technique & Dev" },
+      status: "pending",
+      createdAt: "2026-12-19 14:15",
+    },
+    {
+      id: "APP-2026-02",
+      callType: "speakers",
+      fullName: "Dr. Akossiwa Agbeko",
+      email: "a.agbeko@tech-lome.tg",
+      phone: "+228 91 22 09 41",
+      organization: "AI Lab Lomé",
+      roleOrTitle: "RAG & Gemini 2.5 pour les langues africaines",
+      details: "Retour d'expérience concret sur l'indexation de corpus locaux et l'évaluation de prompts.",
+      links: "https://linkedin.com/in/akossiwa-agbeko",
+      extra: { format: "Talk technique (25 min)" },
+      status: "accepted",
+      createdAt: "2026-12-18 11:02",
+      decidedAt: "2026-12-19 09:30",
+    },
+    {
+      id: "APP-2026-03",
+      callType: "partenariat",
+      fullName: "Jean-Luc Tossou",
+      email: "jl.tossou@fintech-tg.com",
+      phone: "+228 99 00 45 12",
+      organization: "TogoPay Fintech",
+      roleOrTitle: "Sponsor Gold · Directeur Produit",
+      details: "Souhaite sponsoriser Build with AI 2027 et DevFest 2027 avec un stand recrutement développeurs.",
+      extra: { tier: "Gold" },
+      status: "pending",
+      createdAt: "2026-12-20 08:40",
+    },
+    {
+      id: "APP-2026-04",
+      callType: "medias",
+      fullName: "Sena Amegbo",
+      email: "sena@techtogomag.tg",
+      phone: "+228 93 18 76 54",
+      organization: "Tech Togo Mag",
+      roleOrTitle: "Reportage vidéo & interviews speakers",
+      details: "Rédaction spécialisée tech (45k lecteurs/mois), couverture photo + capsules Reels.",
+      extra: { mediaType: "Vidéo / YouTube / TV" },
+      status: "pending",
+      createdAt: "2026-12-20 09:12",
+    },
+    {
+      id: "APP-2026-05",
+      callType: "community-partners",
+      fullName: "Edem Lawson",
+      email: "edem@pythontogo.org",
+      phone: "+228 98 65 43 21",
+      organization: "Python Togo",
+      roleOrTitle: "Community Lead",
+      details: "Communauté de 350+ développeurs Python, souhaitons co-animer un atelier IA & Data.",
+      extra: { communitySize: "200 – 500 membres" },
+      status: "accepted",
+      createdAt: "2026-12-17 17:45",
+      decidedAt: "2026-12-18 16:00",
+    },
+  ],
+  decisionTemplates: {
+    acceptedSubject: "[GDG Lomé] Félicitations ! Votre candidature {{call_title}} est retenue",
+    acceptedBody:
+      "Bonjour {{full_name}},\n\nExcellente nouvelle ! Votre candidature pour « {{call_title}} » a été retenue par l'équipe GDG Lomé.\n\nNous revenons vers vous très vite sur WhatsApp et par email avec les prochaines étapes et votre briefing d'intégration.\n\nÀ très bientôt,\nL'équipe GDG Lomé",
+    rejectedSubject: "[GDG Lomé] Suite à votre candidature {{call_title}}",
+    rejectedBody:
+      "Bonjour {{full_name}},\n\nMerci chaleureusement pour votre intérêt et le temps consacré à votre candidature pour « {{call_title}} ».\n\nMalheureusement, nous ne pouvons pas donner une suite favorable pour cette session au vu du nombre limité de places. Nous serions ravis de vous retrouver dans la communauté et lors des prochains appels !\n\nBien cordialement,\nL'équipe GDG Lomé",
+  },
+  newsletterSubscribers: [
+    { id: "sub-1", email: "seti@gdglome.org", name: "Séti AFANOU", source: "manual", subscribedAt: "2026-11-10", active: true },
+    { id: "sub-2", email: "chaminade.don.adjolou@gmail.com", name: "Chaminade ADJOLOU", source: "manual", subscribedAt: "2026-11-10", active: true },
+    { id: "sub-3", email: "koffi.mensah@exemple.tg", name: "Koffi Mensah", source: "registration", subscribedAt: "2026-12-01", active: true },
+    { id: "sub-4", email: "afiwa.dogbe@exemple.tg", name: "Afiwa Dogbe", source: "csv", subscribedAt: "2026-12-05", active: true },
+    { id: "sub-5", email: "mawuli.kodjo@exemple.tg", name: "Mawuli Kodjo", source: "csv", subscribedAt: "2026-12-08", active: true },
+    { id: "sub-6", email: "sena@techtogomag.tg", name: "Sena Amegbo", source: "csv", subscribedAt: "2026-12-12", active: true },
+    { id: "sub-7", email: "edem@pythontogo.org", name: "Edem Lawson", source: "csv", subscribedAt: "2026-12-14", active: true },
+    { id: "sub-8", email: "yao.tchedre@exemple.tg", name: "Yao Tchedre", source: "registration", subscribedAt: "2026-12-18", active: true },
+  ],
+  newsletterBroadcasts: [
+    {
+      id: "bc-1",
+      subject: "Merci à tous pour DevFest Lomé 2026 ! Les photos sont en ligne",
+      body: "Bonjour la communauté GDG Lomé ! Plus de 850 développeurs réunis sur deux jours entre Blue Zone et l'Hôtel SARAKAWA. Retrouvez dès maintenant la galerie photo complète et préparez-vous pour Build with AI 2027.",
+      posterUrl: "https://devfest-beta.vercel.app/images/gallery/devfest-2026-01.webp",
+      recipientCount: 8,
+      sentAt: "2026-12-15 10:30",
+      via: "mailerlite",
+    },
+    {
+      id: "bc-2",
+      subject: "Ouverture des Calls 2027 : Bénévoles, Speakers, Médias & Partenaires",
+      body: "La saison 2027 démarre fort ! Que vous souhaitiez animer un talk, rejoindre une cellule bénévole ou devenir sponsor officiel, tous les appels sont ouverts sur /nous-rejoindre.",
+      recipientCount: 8,
+      sentAt: "2026-12-19 16:45",
+      via: "mailerlite",
+    },
+  ],
+  mailerLite: {
+    apiKey: "",
+    groupId: "",
+    senderName: "GDG Lomé",
+    senderEmail: "info@gdglome.org",
+  },
   automations: [
     {
       id: 1,
@@ -330,8 +825,8 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
       days_before: null,
       channel: "email",
       target: "info@gdglome.org",
-      template_subject: "[GDG Lomé] Nouvelle inscription : {{name}}",
-      template_body: "Nouvelle inscription de {{name}} ({{email}}) pour {{event_slug}}.",
+      template_subject: "[GDG Lomé] Nouvelle inscription : {{event_title}}",
+      template_body: "Une nouvelle inscription vient d'être enregistrée pour {{event_title}}.",
     },
     {
       id: 2,
@@ -341,19 +836,19 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
       days_before: null,
       channel: "email",
       target: "info@gdglome.org",
-      template_subject: "[GDG Lomé] Demande Sponsor : {{organization}}",
-      template_body: "{{name}} ({{organization}}) souhaite sponsoriser GDG Lomé.",
+      template_subject: "[GDG Lomé] Nouvelle demande Sponsor",
+      template_body: "Nouveau dossier sponsoring reçu sur le site.",
     },
     {
       id: 3,
-      name: "Alerte nouveau partenaire",
-      trigger_type: "new_partner",
+      name: "Alerte candidature bénévole",
+      trigger_type: "new_volunteer",
       enabled: true,
       days_before: null,
       channel: "email",
       target: "info@gdglome.org",
-      template_subject: "[GDG Lomé] Demande Partenaire : {{organization}}",
-      template_body: "{{name}} propose un partenariat communautaire.",
+      template_subject: "[GDG Lomé] Nouvelle candidature Bénévole",
+      template_body: "Une candidature bénévole attend validation dans l'admin.",
     },
     {
       id: 4,
@@ -366,7 +861,7 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
       channel: "email",
       target: "info@gdglome.org",
       template_subject: "[J-7] {{event_title}} approche !",
-      template_body: "Rappel J-7 avant {{event_title}} ({{event_date}} · {{venue}}).",
+      template_body: "Plus que 7 jours avant {{event_title}} à {{venue}}.",
     },
     {
       id: 5,
@@ -378,7 +873,7 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
       require_poster: true,
       channel: "email",
       target: "info@gdglome.org",
-      template_subject: "[J-3] Dernière ligne droite pour {{event_title}}",
+      template_subject: "[J-3] Derniers préparatifs pour {{event_title}}",
       template_body: "Plus que 3 jours avant {{event_title}}.",
     },
     {
@@ -430,14 +925,27 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
   ],
 };
 
-const STORAGE_KEY = "gdg-lome-admin-data-v1";
+const STORAGE_KEY = "gdg-lome-admin-data-v2";
 
 export function loadLocalAdminData(): AdminDataBundle {
   if (typeof window === "undefined") return INITIAL_ADMIN_DATA;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return INITIAL_ADMIN_DATA;
-    return { ...INITIAL_ADMIN_DATA, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    return {
+      ...INITIAL_ADMIN_DATA,
+      ...parsed,
+      settings: { ...INITIAL_ADMIN_DATA.settings, ...(parsed.settings || {}) },
+      decisionTemplates: {
+        ...INITIAL_ADMIN_DATA.decisionTemplates,
+        ...(parsed.decisionTemplates || {}),
+      },
+      mailerLite: {
+        ...INITIAL_ADMIN_DATA.mailerLite,
+        ...(parsed.mailerLite || {}),
+      },
+    };
   } catch {
     return INITIAL_ADMIN_DATA;
   }

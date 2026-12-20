@@ -6,6 +6,7 @@ require_once __DIR__ . '/lib/response.php';
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/ratelimit.php';
 require_once __DIR__ . '/lib/notifier.php';
+require_once __DIR__ . '/lib/mailerlite.php';
 require_once __DIR__ . '/cron/run_reminders.php';
 
 function decodeJsonList($value): array {

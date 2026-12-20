@@ -1,8 +1,10 @@
 import type {
   ArchiveEdition,
+  CallConfig,
   EventItem,
   GoodieItem,
   SiteSettings,
+  SpeakerItem,
   VolunteerItem,
 } from "./types";
 
@@ -13,7 +15,122 @@ export function buildWhatsAppUrl(message: string): string {
   return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
 }
 
+export const DEFAULT_WHATSAPP_COMMUNITY_URL =
+  "https://chat.whatsapp.com/GdgLomeCommunity2027";
+
+export const DEFAULT_CALL_CONFIGS: CallConfig[] = [
+  {
+    type: "partenariat",
+    title: "Devenir Partenaire / Sponsor",
+    subtitle: "Associez votre marque à la plus grande communauté tech du Togo",
+    description:
+      "Soutenez nos conférences, ateliers et hackathons 2027 : visibilité marque, stands dédiés, recrutement de talents et accès VIP.",
+    active: true,
+    startsAt: "2026-12-01T08:00",
+    endsAt: "2027-11-30T23:59",
+    closedNotice: "La campagne de sponsoring pour la saison en cours est clôturée.",
+    accentColor: "#4285F4",
+  },
+  {
+    type: "benevoles",
+    title: "Call for Bénévoles",
+    subtitle: "Rejoignez les cellules opérationnelles de GDG Lomé",
+    description:
+      "Accueil, Logistique, Communication & Design, Technique & Web, Photo & Vidéo ou Partenariats : contribuez concrètement aux événements.",
+    active: true,
+    startsAt: "2026-12-01T08:00",
+    endsAt: "2027-10-31T23:59",
+    closedNotice: "Le recrutement des bénévoles pour cette session est actuellement fermé.",
+    accentColor: "#34A853",
+  },
+  {
+    type: "speakers",
+    title: "Call for Speakers",
+    subtitle: "Proposez un talk, un atelier pratique ou un retour d'expérience",
+    description:
+      "IA & Gemini, Cloud, Android, Flutter, Web, Sécurité ou Produit : partagez votre expertise devant les développeurs de Lomé.",
+    active: true,
+    startsAt: "2026-12-01T08:00",
+    endsAt: "2027-09-30T23:59",
+    closedNotice: "L'appel à conférenciers est actuellement fermé. Revenez bientôt !",
+    accentColor: "#F9AB00",
+  },
+  {
+    type: "medias",
+    title: "Call for Médias",
+    subtitle: "Couvrez nos événements tech, podcasts, presse et réseaux sociaux",
+    description:
+      "Accréditations presse, accès coulisses, interviews des speakers et kits médias officiels pour les créateurs et rédactions.",
+    active: true,
+    startsAt: "2026-12-01T08:00",
+    endsAt: "2027-11-15T23:59",
+    closedNotice: "Les accréditations médias ne sont pas ouvertes pour le moment.",
+    accentColor: "#EA4335",
+  },
+  {
+    type: "community-partners",
+    title: "Call for Community Partners",
+    subtitle: "Clubs tech, associations étudiantes et communautés partenaires",
+    description:
+      "Co-organisons des sessions, relayons les opportunités et renforçons l'écosystème numérique togolais ensemble.",
+    active: true,
+    startsAt: "2026-12-01T08:00",
+    endsAt: "2027-11-15T23:59",
+    closedNotice: "Les demandes de partenariat communautaire sont temporairement fermées.",
+    accentColor: "#4285F4",
+  },
+];
+
+export const SEED_SPEAKERS: SpeakerItem[] = [
+  {
+    id: "spk-1",
+    eventId: "evt-build-with-ai-2027",
+    name: "Séti AFANOU",
+    role: "GDG Lomé Lead & Engineering Manager",
+    company: "GDG Lomé",
+    topic: "Agents Gemini & architectures IA prêtes pour la production",
+    timeSlot: "09:30 - 10:15",
+    bio: "Lead organisateur GDG Lomé, passionné par le cloud, l'ingénierie logicielle et l'adoption concrète de l'IA en Afrique de l'Ouest.",
+    photo: "/images/volunteers/seti-afanou.jpg",
+  },
+  {
+    id: "spk-2",
+    eventId: "evt-build-with-ai-2027",
+    name: "Chaminade ADJOLOU",
+    role: "Full Stack Developer & Software Engineer",
+    company: "GDG Lomé",
+    topic: "Atelier pratique : déployer une app Gemini + Next.js en 45 min",
+    timeSlot: "10:30 - 11:30",
+    bio: "Développeur Full Stack web & mobile, formateur communautaire et co-organisateur DevFest Lomé.",
+    photo: "/images/volunteers/chaminade-adjolou.jpg",
+  },
+  {
+    id: "spk-3",
+    eventId: "evt-flutter-firebase-feb-2027",
+    name: "Bienvenu AGBAVON",
+    role: "Mobile & Cloud Architect",
+    company: "GDG Lomé",
+    topic: "Offline-first avec Flutter, Firestore et synchronisation temps réel",
+    timeSlot: "14:00 - 15:00",
+    bio: "Spécialiste Flutter et Firebase, accompagnant les startups mobiles sur la performance et la fiabilité hors-ligne.",
+    photo: "/images/volunteers/bienvenu-agbavon.jpg",
+  },
+  {
+    id: "spk-4",
+    eventId: "evt-cloud-study-jam-mar-2027",
+    name: "Julien KOLOU",
+    role: "Cloud & DevOps Engineer",
+    company: "GDG Lomé",
+    topic: "Kubernetes, Cloud Run et bonnes pratiques FinOps sur Google Cloud",
+    timeSlot: "10:00 - 11:15",
+    bio: "Ingénieur Cloud & SRE, animateur des Cloud Study Jams à Lomé.",
+    photo: "/images/volunteers/julien-kolou.jpg",
+  },
+];
+
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
+  whatsappCommunityUrl: DEFAULT_WHATSAPP_COMMUNITY_URL,
+  calls: DEFAULT_CALL_CONFIGS,
   registrationUrl: "https://gdg.community.dev/gdg-lome/",
   registrationLabel: "S'inscrire maintenant",
   registrationActive: true,
@@ -81,6 +198,7 @@ export const BEVY_PARTNERS = [
 export const SEED_EVENTS: EventItem[] = [
   {
     id: "evt-build-with-ai-2027",
+    registrationMode: "internal",
     slug: "build-with-ai-lome-2027",
     title: "Build with AI Lomé 2027",
     subtitle: "Ateliers pratiques Gemini, Gemma & agents IA en production",
@@ -149,6 +267,7 @@ export const SEED_EVENTS: EventItem[] = [
   },
   {
     id: "evt-cloud-study-jam-mar-2027",
+    registrationMode: "internal",
     slug: "cloud-study-jam-lome-mars-2027",
     title: "Google Cloud Study Jam · Architecture & Kubernetes",
     subtitle: "Parcours guidé vers les badges de compétences Google Cloud",
@@ -621,6 +740,7 @@ export const SEED_GOODIES: GoodieItem[] = [
 export const SEED_VOLUNTEERS: VolunteerItem[] = [
   {
     id: "vol-seti-afanou",
+    eventIds: ["evt-build-with-ai-2027","evt-devfest-2026-j1","evt-devfest-2026-j2"],
     slug: "seti-afanou",
     name: "Seti AFANOU",
     role: "Organisateur Principal · GDG Lomé Lead",
@@ -646,6 +766,7 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
   },
   {
     id: "vol-chaminade-adjolou",
+    eventIds: ["evt-build-with-ai-2027","evt-flutter-firebase-feb-2027","evt-devfest-2026-j1"],
     slug: "dondah-chaminade-adjolou",
     name: "Dondah Chaminade ADJOLOU",
     role: "Co-Lead GDG Lomé · Ingénieur Logiciel",
@@ -671,6 +792,7 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
   },
   {
     id: "vol-bienvenu-agbavon",
+    eventIds: ["evt-flutter-firebase-feb-2027","evt-devfest-2026-j2"],
     slug: "bienvenu-kokou-agbavon",
     name: "Bienvenu Kokou AGBAVON",
     role: "Co-Organizer · Senior Mobile Developer",
@@ -694,6 +816,7 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
   },
   {
     id: "vol-julien-kolou",
+    eventIds: ["evt-cloud-study-jam-mar-2027","evt-devfest-2026-j1"],
     slug: "julien-kolou",
     name: "Julien KOLOU",
     role: "Co-Organizer · Software Engineer & DevOps",
@@ -717,6 +840,7 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
   },
   {
     id: "vol-irene-amedji",
+    eventIds: ["evt-wtm-iwd-2027","evt-devfest-2026-j2"],
     slug: "irene-amedji",
     name: "Irène AMEDJI",
     role: "Co-Organizer · IT Community & Project Manager",
@@ -740,6 +864,7 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
   },
   {
     id: "vol-exemple-logistique",
+    eventIds: ["evt-devfest-2026-j1","evt-devfest-2026-j2"],
     slug: "exemple-cellule-logistique",
     name: "Profil exemple · Cellule Logistique",
     role: "Coordinateur terrain & matériel (fiche modèle modifiable)",
@@ -761,6 +886,7 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
   },
   {
     id: "vol-exemple-accueil",
+    eventIds: ["evt-build-with-ai-2027","evt-devfest-2026-j1"],
     slug: "exemple-cellule-accueil",
     name: "Profil exemple · Cellule Accueil & Protocole",
     role: "Hôte d'accueil & check-in (fiche modèle modifiable)",
@@ -782,6 +908,7 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
   },
   {
     id: "vol-exemple-media",
+    eventIds: ["evt-devfest-2026-j1","evt-devfest-2026-j2"],
     slug: "exemple-cellule-photo-video",
     name: "Profil exemple · Cellule Photo & Vidéo",
     role: "Photographe & monteur communautaire (fiche modèle modifiable)",

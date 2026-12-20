@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, Menu, Moon, Sun, X } from "lucide-react";
 import { useSiteData } from "@/lib/store";
-import { buildWhatsAppUrl } from "@/lib/seed-data";
 
 const NAV_LINKS = [
   { href: "/", label: "Accueil" },
@@ -14,12 +13,9 @@ const NAV_LINKS = [
   { href: "/galerie", label: "Galerie" },
   { href: "/boutique", label: "Boutique" },
   { href: "/benevoles", label: "Bénévoles" },
+  { href: "/nous-rejoindre", label: "Nous rejoindre" },
   { href: "/a-propos", label: "À propos" },
 ];
-
-const PARTNERSHIP_URL = buildWhatsAppUrl(
-  "Bonjour GDG Lomé, je souhaite devenir partenaire ou sponsor."
-);
 
 export function Navbar() {
   const pathname = usePathname();
@@ -69,6 +65,13 @@ export function Navbar() {
 
   const isActive = (href: string) => {
     if (href === "/") return pathname === "/";
+    if (href === "/nous-rejoindre") {
+      return (
+        pathname === "/nous-rejoindre" ||
+        pathname.startsWith("/call-for-") ||
+        pathname === "/partenariat"
+      );
+    }
     return pathname === href || pathname.startsWith(href + "/");
   };
 
@@ -77,26 +80,26 @@ export function Navbar() {
   return (
     <>
       <header className={"apf-header" + (scrolled ? " is-scrolled" : "")}>
-        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-lg whitespace-nowrap" aria-label="GDG Lomé · Accueil">
+        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          <Link href="/" className="flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap" aria-label="GDG Lomé · Accueil">
             <img src="/images/logos/gdg-mark.png" alt="Logo GDG Lomé" className="h-8 w-auto object-contain" />
-            <span className="text-[17px] font-bold tracking-tight whitespace-nowrap" style={{ color: "var(--title)" }}>
+            <span className="text-[16px] font-bold tracking-tight whitespace-nowrap" style={{ color: "var(--title)" }}>
               GDG Lomé
             </span>
             <span className="hidden sm:inline-block h-4 w-px" style={{ backgroundColor: "var(--border)" }} />
             <span className="hidden sm:inline-block text-xs font-bold tracking-[0.14em] text-[#4285F4]">2027</span>
           </Link>
 
-          <nav aria-label="Navigation principale" className="hidden min-[1180px]:block">
+          <nav aria-label="Navigation principale" className="hidden min-[1240px]:block">
             <ul className="apf-nav-pill">
               {NAV_LINKS.map((item) => {
                 const active = isActive(item.href);
                 return (
-                  <li key={item.href}>
+                  <li key={item.href} className="shrink-0">
                     <Link
                       href={item.href}
                       aria-current={active ? "page" : undefined}
-                      className={"apf-nav-link" + (active ? " is-active" : "")}
+                      className={"apf-nav-link !px-3 !text-[13px] whitespace-nowrap" + (active ? " is-active" : "")}
                     >
                       {active && <span className="apf-nav-active" />}
                       <span className="relative">{item.label}</span>
@@ -107,7 +110,7 @@ export function Navbar() {
             </ul>
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={toggleTheme}
@@ -117,33 +120,31 @@ export function Navbar() {
               {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
-            <a
-              href={PARTNERSHIP_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden whitespace-nowrap rounded-full border border-[var(--ink)]/15 px-4 py-2 text-sm font-bold tracking-wide text-[var(--ink)] transition-colors hover:bg-[var(--ink)] hover:text-[var(--surface)] 2xl:inline-flex"
+            <Link
+              href="/partenariat"
+              className="hidden whitespace-nowrap rounded-full border border-[var(--ink)]/15 px-3.5 py-2 text-xs font-bold tracking-wide text-[var(--ink)] transition-colors hover:bg-[var(--ink)] hover:text-[var(--surface)] 2xl:inline-flex"
             >
               Partenariat
-            </a>
+            </Link>
 
             {registrationOn ? (
               <a
                 href={settings.registrationUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hidden whitespace-nowrap rounded-full bg-[#4285F4] px-4 py-2 text-sm font-bold tracking-wide text-white transition-colors hover:bg-[#2b6ee0] sm:inline-flex"
+                className="hidden whitespace-nowrap rounded-full bg-[#4285F4] px-4 py-2 text-xs font-bold tracking-wide text-white transition-colors hover:bg-[#2b6ee0] sm:inline-flex"
               >
                 {settings.registrationLabel || "S'inscrire"}
               </a>
             ) : (
-              <span className="hidden whitespace-nowrap rounded-full border border-[var(--border)] px-4 py-2 text-sm font-semibold text-[var(--muted)] sm:inline-flex">
+              <span className="hidden whitespace-nowrap rounded-full border border-[var(--border)] px-3.5 py-2 text-xs font-semibold text-[var(--muted)] sm:inline-flex">
                 {settings.registrationClosedLabel || "Inscriptions fermées"}
               </span>
             )}
 
             <button
               type="button"
-              className="apf-icon-btn apf-burger"
+              className="apf-icon-btn min-[1240px]:!hidden"
               onClick={() => setMenuOpen((v) => !v)}
               aria-label={menuOpen ? "Fermer le menu" : "Ouvrir le menu"}
               aria-expanded={menuOpen}
@@ -159,13 +160,13 @@ export function Navbar() {
         <>
           <button
             type="button"
-            className="apf-menu-backdrop min-[1180px]:hidden"
+            className="apf-menu-backdrop min-[1240px]:hidden"
             aria-label="Fermer le menu"
             onClick={() => setMenuOpen(false)}
           />
           <div
             id="menu-mobile"
-            className="apf-mobile-menu min-[1180px]:hidden"
+            className="apf-mobile-menu min-[1240px]:hidden"
             role="dialog"
             aria-modal="true"
             aria-label="Menu de navigation"
@@ -190,7 +191,7 @@ export function Navbar() {
                         onClick={() => setMenuOpen(false)}
                         aria-current={active ? "page" : undefined}
                         className={
-                          "flex min-h-[48px] items-center justify-between rounded-xl border-l-4 py-2 pl-3 pr-2 font-apf text-xl font-bold " +
+                          "flex min-h-[46px] items-center justify-between rounded-xl border-l-4 py-2 pl-3 pr-2 font-apf text-lg font-bold " +
                           (active
                             ? "border-[#4285F4] bg-[#4285F4]/10 text-[#4285F4]"
                             : "border-transparent text-[var(--ink)]")
@@ -219,15 +220,13 @@ export function Navbar() {
                     {settings.registrationClosedLabel || "Inscriptions fermées"}
                   </span>
                 )}
-                <a
-                  href={PARTNERSHIP_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <Link
+                  href="/partenariat"
                   onClick={() => setMenuOpen(false)}
                   className="inline-flex w-full items-center justify-center rounded-full border border-[var(--ink)]/15 px-5 py-3.5 text-sm font-bold text-[var(--ink)]"
                 >
                   Partenariat
-                </a>
+                </Link>
               </div>
             </nav>
           </div>

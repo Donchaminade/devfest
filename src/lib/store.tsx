@@ -3,17 +3,21 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { loadPublicSiteData } from "./api";
 import {
+  DEFAULT_CALL_CONFIGS,
   DEFAULT_SITE_SETTINGS,
   SEED_ARCHIVES,
   SEED_EVENTS,
   SEED_GOODIES,
+  SEED_SPEAKERS,
   SEED_VOLUNTEERS,
 } from "./seed-data";
 import type {
   ArchiveEdition,
+  CallConfig,
   EventItem,
   GoodieItem,
   SiteSettings,
+  SpeakerItem,
   VolunteerItem,
 } from "./types";
 
@@ -23,6 +27,8 @@ interface SiteDataContextValue {
   archives: ArchiveEdition[];
   goodies: GoodieItem[];
   volunteers: VolunteerItem[];
+  speakers: SpeakerItem[];
+  calls: CallConfig[];
   source: "api" | "seed";
 }
 
@@ -32,6 +38,8 @@ const SiteDataContext = createContext<SiteDataContextValue>({
   archives: SEED_ARCHIVES,
   goodies: SEED_GOODIES,
   volunteers: SEED_VOLUNTEERS,
+  speakers: SEED_SPEAKERS,
+  calls: DEFAULT_CALL_CONFIGS,
   source: "seed",
 });
 
@@ -42,6 +50,8 @@ export function SiteDataProvider({ children }: { children: React.ReactNode }) {
     archives: SEED_ARCHIVES,
     goodies: SEED_GOODIES,
     volunteers: SEED_VOLUNTEERS,
+    speakers: SEED_SPEAKERS,
+    calls: DEFAULT_CALL_CONFIGS,
     source: "seed",
   });
 
