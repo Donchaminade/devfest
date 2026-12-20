@@ -227,7 +227,64 @@ function smtpLogFailure(string $stage, int $code, string $text): void {
     error_log("[GDG SMTP] échec à l'étape {$stage} (code {$code}) : {$safe}");
 }
 
-function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null): bool {
+/**
+ * Construit les en-têtes MIME et le corps (HTML simple ou multipart/mixed avec pièces jointes).
+ *
+ * @param string[] $baseHeaders
+ * @param array<int, array{filename:string, contentType?:string, data:string}> $attachments
+ * @return array{headers: string[], body: string}
+ */
+function buildMimeEmailPayload(array $baseHeaders, string $html, array $attachments = []): array {
+    $validAttachments = [];
+    foreach ($attachments as $att) {
+        if (!is_array($att)) continue;
+        $data = (string)($att['data'] ?? '');
+        $filename = trim((string)($att['filename'] ?? ''));
+        if ($data === '' || $filename === '') continue;
+        $safeFilename = preg_replace('/[^A-Za-z0-9._-]/', '_', $filename) ?: 'piece-jointe.pdf';
+        $contentType = trim((string)($att['contentType'] ?? 'application/octet-stream')) ?: 'application/octet-stream';
+        $validAttachments[] = [
+            'filename' => $safeFilename,
+            'contentType' => $contentType,
+            'data' => $data,
+        ];
+    }
+
+    $headers = $baseHeaders;
+    if (empty($validAttachments)) {
+        $headers[] = 'Content-Type: text/html; charset=UTF-8';
+        $headers[] = 'Content-Transfer-Encoding: base64';
+        return [
+            'headers' => $headers,
+            'body' => chunk_split(base64_encode($html), 76, "\r\n"),
+        ];
+    }
+
+    $boundary = '----=_GDG_Lome_' . bin2hex(random_bytes(12));
+    $headers[] = 'Content-Type: multipart/mixed; boundary="' . $boundary . '"';
+
+    $parts = [];
+    $parts[] = "--{$boundary}\r\n"
+        . "Content-Type: text/html; charset=UTF-8\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\n"
+        . chunk_split(base64_encode($html), 76, "\r\n");
+
+    foreach ($validAttachments as $att) {
+        $parts[] = "--{$boundary}\r\n"
+            . "Content-Type: {$att['contentType']}; name=\"{$att['filename']}\"\r\n"
+            . "Content-Disposition: attachment; filename=\"{$att['filename']}\"\r\n"
+            . "Content-Transfer-Encoding: base64\r\n\r\n"
+            . chunk_split(base64_encode($att['data']), 76, "\r\n");
+    }
+
+    $body = implode("\r\n", $parts) . "\r\n--{$boundary}--\r\n";
+    return [
+        'headers' => $headers,
+        'body' => $body,
+    ];
+}
+
+function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null, array $attachments = []): bool {
     $to = trim($to);
     if (!filter_var($to, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $to)) {
         return false;
@@ -331,7 +388,7 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
         }
 
         $domain = substr(strrchr($fromEmail, '@') ?: '@gdglome.org', 1);
-        $headers = [
+        $baseHeaders = [
             'Date: ' . date('r'),
             'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $domain . '>',
             'From: ' . smtpEncodeHeader($fromName) . " <{$fromEmail}>",
@@ -339,19 +396,17 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
             "To: <{$to}>",
             'Subject: ' . smtpEncodeHeader($subject),
             'MIME-Version: 1.0',
-            'Content-Type: text/html; charset=UTF-8',
-            'Content-Transfer-Encoding: base64',
             'X-Mailer: GDG Lome Notifier',
         ];
         if ($unsubscribeUrl !== null && trim($unsubscribeUrl) !== '') {
             $unsub = trim(preg_replace('/[\r\n<>]+/', '', $unsubscribeUrl) ?? '');
             if ($unsub !== '') {
-                $headers[] = "List-Unsubscribe: <{$unsub}>";
+                $baseHeaders[] = "List-Unsubscribe: <{$unsub}>";
             }
         }
 
-        $body = chunk_split(base64_encode($html), 76, "\r\n");
-        $message = implode("\r\n", $headers) . "\r\n\r\n" . $body;
+        $mime = buildMimeEmailPayload($baseHeaders, $html, $attachments);
+        $message = implode("\r\n", $mime['headers']) . "\r\n\r\n" . $mime['body'];
         $message = preg_replace('/\r\n|\r|\n/', "\r\n", $message) ?? $message;
         // Dot-stuffing : une ligne commençant par « . » est doublée.
         $message = preg_replace('/^\./m', '..', $message) ?? $message;
@@ -378,30 +433,43 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
     return $ok;
 }
 
-function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null): bool {
+function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null, array $attachments = []): bool {
     $to = trim($to);
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
         return false;
     }
     $from = envVal('ALERT_FROM_EMAIL', 'no-reply@gdglome.org');
-    $headers = [
-        "From: GDG Lomé <{$from}>",
-        "Reply-To: info@gdglome.org",
-        "MIME-Version: 1.0",
-        "Content-Type: text/html; charset=UTF-8",
+    $baseHeaders = [
+        'From: ' . smtpEncodeHeader('GDG Lomé') . " <{$from}>",
+        'Reply-To: info@gdglome.org',
+        'MIME-Version: 1.0',
     ];
     if ($unsubscribeUrl !== null && trim($unsubscribeUrl) !== '') {
-        $headers[] = "List-Unsubscribe: <" . trim($unsubscribeUrl) . ">";
+        $baseHeaders[] = 'List-Unsubscribe: <' . trim($unsubscribeUrl) . '>';
     }
 
     $captureFile = trim(envVal('MAIL_CAPTURE_FILE', ''));
     if ($captureFile !== '') {
+        $attMeta = [];
+        foreach ($attachments as $att) {
+            if (!is_array($att)) continue;
+            $attData = (string)($att['data'] ?? '');
+            $attMeta[] = [
+                'filename' => (string)($att['filename'] ?? ''),
+                'contentType' => (string)($att['contentType'] ?? 'application/octet-stream'),
+                'bytes' => strlen($attData),
+                'is_pdf' => str_starts_with($attData, '%PDF-1.4'),
+            ];
+        }
+        $mimePreview = buildMimeEmailPayload($baseHeaders, $html, $attachments);
         $entry = json_encode([
             'to' => $to,
             'subject' => $subject,
             'unsubscribe_url' => $unsubscribeUrl,
             'html_length' => strlen($html),
             'has_poster' => str_contains($html, '<img '),
+            'attachments' => $attMeta,
+            'is_multipart' => str_contains(implode("\n", $mimePreview['headers']), 'multipart/mixed'),
             'sent_at' => date('c'),
         ], JSON_UNESCAPED_UNICODE) . PHP_EOL;
         @file_put_contents($captureFile, $entry, FILE_APPEND);
@@ -409,13 +477,14 @@ function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsub
     }
 
     if (smtpConfigured()) {
-        return sendSmtpHtmlEmail($to, $subject, $html, $unsubscribeUrl);
+        return sendSmtpHtmlEmail($to, $subject, $html, $unsubscribeUrl, $attachments);
     }
 
-    return @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $html, implode("\r\n", $headers));
+    $mime = buildMimeEmailPayload($baseHeaders, $html, $attachments);
+    return @mail($to, smtpEncodeHeader($subject), $mime['body'], implode("\r\n", $mime['headers']));
 }
 
-function sendNotificationEmail(string $to, string $subject, string $body, ?string $posterUrl = null, ?array $extra = null): bool {
+function sendNotificationEmail(string $to, string $subject, string $body, ?string $posterUrl = null, ?array $extra = null, array $attachments = []): bool {
     $opts = [
         'title' => (string)($extra['title'] ?? $subject),
         'badge' => (string)($extra['badge'] ?? 'GDG Lomé · Notification'),
@@ -433,7 +502,7 @@ function sendNotificationEmail(string $to, string $subject, string $body, ?strin
         'unsubscribeUrl' => $extra['unsubscribeUrl'] ?? '',
     ];
     $html = buildGdgEmailHtml($opts);
-    return sendHtmlEmail($to, $subject, $html, $opts['unsubscribeUrl'] ?: null);
+    return sendHtmlEmail($to, $subject, $html, $opts['unsubscribeUrl'] ?: null, $attachments);
 }
 
 function ensureSubscriberUnsubscribeToken(PDO $pdo, array $subscriber): string {
@@ -1427,7 +1496,55 @@ function getDefaultAutomationDefinitions(): array {
             'template_subject' => '[Boutique GDG Lomé] Nouveauté : {{goodie_name}} disponible !',
             'template_body' => "Bonjour {{prenom}},\n\nLa boutique officielle GDG Lomé fait peau neuve ! Découvrez {{goodie_name}} (offre communauté : {{promo_price}}) disponible en quantité limitée.\n\nCommandez le vôtre dès aujourd'hui et portez fièrement les couleurs de la communauté tech de Lomé.",
             'cta_label' => 'Découvrir la boutique Goodies',
-            'cta_url' => $site . '/goodies',
+            'cta_url' => $site . '/boutique',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'order_reserved',
+            'trigger_type' => 'order_reserved',
+            'category' => 'shop',
+            'days_before' => null,
+            'name' => 'Confirmation réservation Goodies (+ reçu PDF)',
+            'description' => "Envoyé automatiquement à l'acheteur dès sa réservation sur /boutique avec le reçu PDF EN ATTENTE DE PAIEMENT en pièce jointe.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => '{{customer_email}}',
+            'template_subject' => '[GDG Lomé] Réservation {{order_number}} enregistrée (+ reçu PDF)',
+            'template_body' => "Bonjour {{prenom}},\n\nMerci pour votre commande sur la Boutique officielle GDG Lomé !\n\nVotre réservation {{order_number}} ({{items_summary}}) d'un montant net de {{total_fcfa}} est bien enregistrée.\n\nVous trouverez en pièce jointe votre reçu PDF (statut : EN ATTENTE DE PAIEMENT). Un membre de l'équipe GDG Lomé vous contactera très rapidement par téléphone ou WhatsApp pour finaliser le règlement et organiser le retrait.",
+            'cta_label' => 'Voir la boutique GDG Lomé',
+            'cta_url' => $site . '/boutique',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'order_paid',
+            'trigger_type' => 'order_paid',
+            'category' => 'shop',
+            'days_before' => null,
+            'name' => 'Confirmation paiement Goodies (+ reçu PDF payé)',
+            'description' => "Envoyé automatiquement quand l'admin coche « Payé », avec le nouveau reçu PDF PAYÉ en pièce jointe (précisant si livré ou en attente de livraison).",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => '{{customer_email}}',
+            'template_subject' => '[GDG Lomé] Paiement confirmé — Commande {{order_number}} (+ reçu PDF PAYÉ)',
+            'template_body' => "Bonjour {{prenom}},\n\nNous confirmons la réception de votre paiement de {{total_fcfa}} pour votre commande {{order_number}} ({{items_summary}}).\n\nStatut de livraison actuel : {{delivery_status_label}}.\n\nVous trouverez en pièce jointe votre nouveau reçu PDF officiel portant la mention PAYÉ. Merci infiniment pour votre soutien à la communauté GDG Lomé !",
+            'cta_label' => 'Contacter l\'équipe sur WhatsApp',
+            'cta_url' => 'https://wa.me/22899181625',
+            'require_poster' => 0,
+        ],
+        [
+            'rule_key' => 'order_delivered',
+            'trigger_type' => 'order_delivered',
+            'category' => 'shop',
+            'days_before' => null,
+            'name' => 'Confirmation livraison Goodies & Merci (+ reçu PDF final)',
+            'description' => "Envoyé automatiquement quand l'admin coche « Livré », avec un message de remerciement et le reçu PDF final PAYÉ & LIVRÉ.",
+            'enabled' => 1,
+            'channel' => 'email',
+            'target' => '{{customer_email}}',
+            'template_subject' => '[GDG Lomé] Commande {{order_number}} livrée — Merci ! (+ reçu PDF)',
+            'template_body' => "Bonjour {{prenom}},\n\nVotre commande {{order_number}} ({{items_summary}}) vous a bien été remise !\n\nUn grand merci pour votre soutien aux activités de la communauté GDG Lomé. Vous trouverez en pièce jointe votre reçu PDF final.\n\nN'hésitez pas à partager une photo avec vos goodies sur les réseaux en taguant @gdglome !",
+            'cta_label' => 'Découvrir nos prochains événements',
+            'cta_url' => $site . '/agenda',
             'require_poster' => 0,
         ],
     ];
@@ -1656,4 +1773,140 @@ function renderAutomationEmailPreview(array $rule, array $overrides = []): array
         'posterUrl' => $posterUrl,
         'html' => $html,
     ];
+}
+
+/**
+ * Envoie un email d'automatisation de commande Goodies (order_reserved, order_paid, order_delivered)
+ * avec le reçu PDF généré à la volée en pièce jointe.
+ */
+function sendGoodieOrderEmail(PDO $pdo, array $order, string $ruleKey): bool {
+    require_once __DIR__ . '/pdf_receipt.php';
+    ensureAutomationsReady($pdo);
+
+    $customerEmail = trim((string)($order['customerEmail'] ?? $order['customer_email'] ?? ''));
+    if (!filter_var($customerEmail, FILTER_VALIDATE_EMAIL)) {
+        return false;
+    }
+
+    $stmt = $pdo->prepare('SELECT * FROM automation_rules WHERE rule_key = ? LIMIT 1');
+    $stmt->execute([$ruleKey]);
+    $rule = $stmt->fetch();
+    if ($rule && empty($rule['enabled'])) {
+        return false;
+    }
+
+    $customerName = trim((string)($order['customerName'] ?? $order['customer_name'] ?? 'Membre GDG Lomé'));
+    $firstName = explode(' ', $customerName)[0] ?: $customerName;
+    $orderNumber = (string)($order['orderNumber'] ?? $order['order_number'] ?? '');
+    $subtotal = (int)($order['subtotalFcfa'] ?? $order['subtotal_fcfa'] ?? 0);
+    $discount = (int)($order['discountFcfa'] ?? $order['discount_fcfa'] ?? 0);
+    $total = (int)($order['totalFcfa'] ?? $order['total_fcfa'] ?? 0);
+    $promoCode = trim((string)($order['promoCode'] ?? $order['promo_code'] ?? ''));
+    $paymentStatus = strtolower((string)($order['paymentStatus'] ?? $order['payment_status'] ?? 'pending'));
+    $deliveryStatus = strtolower((string)($order['deliveryStatus'] ?? $order['delivery_status'] ?? 'pending'));
+
+    $items = $order['items'] ?? [];
+    if (!is_array($items)) {
+        $decoded = json_decode((string)($order['items_json'] ?? '[]'), true);
+        $items = is_array($decoded) ? $decoded : [];
+    }
+    $itemsParts = [];
+    foreach ($items as $it) {
+        if (!is_array($it)) continue;
+        $qty = max(1, (int)($it['qty'] ?? 1));
+        $name = trim((string)($it['name'] ?? 'Goodie'));
+        $var = trim((string)($it['variant'] ?? ''));
+        $itemsParts[] = $qty . '× ' . $name . ($var !== '' ? " ({$var})" : '');
+    }
+    $itemsSummary = !empty($itemsParts) ? implode(', ', $itemsParts) : 'Goodies GDG Lomé';
+
+    $paymentLabel = $paymentStatus === 'paid' ? 'Payé' : ($paymentStatus === 'cancelled' ? 'Annulé' : 'En attente de paiement');
+    $deliveryLabel = $deliveryStatus === 'delivered' ? 'Livré / Remis' : 'En attente de livraison / retrait';
+
+    $vars = [
+        'prenom' => $firstName,
+        'customer_name' => $customerName,
+        'customer_email' => $customerEmail,
+        'order_number' => $orderNumber,
+        'subtotal_fcfa' => number_format($subtotal, 0, ',', ' ') . ' FCFA',
+        'discount_fcfa' => number_format($discount, 0, ',', ' ') . ' FCFA',
+        'total_fcfa' => number_format($total, 0, ',', ' ') . ' FCFA',
+        'promo_code' => $promoCode !== '' ? $promoCode : 'Aucun',
+        'items_summary' => $itemsSummary,
+        'payment_status_label' => $paymentLabel,
+        'delivery_status_label' => $deliveryLabel,
+    ];
+
+    $defaultSubjects = [
+        'order_reserved' => '[GDG Lomé] Réservation {{order_number}} enregistrée (+ reçu PDF)',
+        'order_paid' => '[GDG Lomé] Paiement confirmé — Commande {{order_number}} (+ reçu PDF PAYÉ)',
+        'order_delivered' => '[GDG Lomé] Commande {{order_number}} livrée — Merci ! (+ reçu PDF)',
+    ];
+    $defaultBodies = [
+        'order_reserved' => "Bonjour {{prenom}},\n\nVotre réservation {{order_number}} ({{items_summary}}) d'un montant net de {{total_fcfa}} est bien enregistrée. Retrouvez votre reçu PDF en pièce jointe.",
+        'order_paid' => "Bonjour {{prenom}},\n\nVotre paiement de {{total_fcfa}} pour la commande {{order_number}} est confirmé. Statut livraison : {{delivery_status_label}}. Votre reçu PDF PAYÉ est en pièce jointe.",
+        'order_delivered' => "Bonjour {{prenom}},\n\nVotre commande {{order_number}} a bien été livrée ! Merci pour votre soutien à GDG Lomé. Votre reçu PDF final est en pièce jointe.",
+    ];
+
+    $subject = renderTemplate((string)($rule['template_subject'] ?? $defaultSubjects[$ruleKey] ?? 'Commande GDG Lomé'), $vars);
+    $body = renderTemplate((string)($rule['template_body'] ?? $defaultBodies[$ruleKey] ?? ''), $vars);
+    $ctaLabel = trim((string)($rule['cta_label'] ?? '')) !== '' ? renderTemplate((string)$rule['cta_label'], $vars) : '';
+    $ctaUrl = trim((string)($rule['cta_url'] ?? '')) !== '' ? renderTemplate((string)$rule['cta_url'], $vars) : '';
+
+    $badgeColor = $ruleKey === 'order_delivered' ? '#34A853' : ($ruleKey === 'order_paid' ? '#4285F4' : '#F9AB00');
+    $badgeText = $ruleKey === 'order_delivered'
+        ? 'Boutique GDG Lomé · Livraison confirmée'
+        : ($ruleKey === 'order_paid' ? 'Boutique GDG Lomé · Paiement confirmé' : 'Boutique GDG Lomé · Réservation');
+
+    $meta = [
+        'N° Commande' => $orderNumber,
+        'Articles' => $itemsSummary,
+        'Sous-total' => $vars['subtotal_fcfa'],
+    ];
+    if ($promoCode !== '' && $discount > 0) {
+        $meta['Code promo'] = $promoCode . ' (-' . $vars['discount_fcfa'] . ')';
+    }
+    $meta[$paymentStatus === 'paid' ? 'Montant payé' : 'Net à payer'] = $vars['total_fcfa'];
+    $meta['Paiement'] = $paymentLabel;
+    $meta['Livraison'] = $deliveryLabel;
+
+    $pdfBytes = generateOrderReceiptPdf($order);
+    $attachments = [
+        [
+            'filename' => 'recu-' . preg_replace('/[^A-Za-z0-9_-]/', '', $orderNumber) . '.pdf',
+            'contentType' => 'application/pdf',
+            'data' => $pdfBytes,
+        ],
+    ];
+
+    $sent = sendNotificationEmail($customerEmail, $subject, $body, null, [
+        'title' => $subject,
+        'badge' => $badgeText,
+        'badgeColor' => $badgeColor,
+        'meta' => $meta,
+        'ctaLabel' => $ctaLabel,
+        'ctaUrl' => $ctaUrl,
+        'ctaColor' => $badgeColor,
+    ], $attachments);
+
+    if ($rule && !empty($rule['id'])) {
+        try {
+            $logStmt = $pdo->prepare(
+                'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
+                 VALUES (?, ?, ?, ?, ?, ?, NOW())'
+            );
+            $logStmt->execute([
+                (int)$rule['id'],
+                $orderNumber,
+                $customerEmail,
+                'email',
+                $sent ? 'sent' : 'failed',
+                safeSubstr($subject . ' [PDF: ' . strlen($pdfBytes) . ' octets]', 0, 240),
+            ]);
+        } catch (Throwable $e) {
+            // non-blocking log failure
+        }
+    }
+
+    return $sent;
 }

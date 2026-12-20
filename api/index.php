@@ -2803,6 +2803,423 @@ try {
         ]);
     }
 
+    // =========================================================================
+    // GOODIES ORDERS (Commandes, Chiffre d'affaires & Reçus PDF)
+    // =========================================================================
+    $ensureGoodiesOrdersTable = static function (PDO $pdo): void {
+        static $ready = false;
+        if ($ready) {
+            return;
+        }
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS goodies_orders (
+                id VARCHAR(64) PRIMARY KEY,
+                order_number VARCHAR(32) NOT NULL UNIQUE,
+                customer_name VARCHAR(160) NOT NULL,
+                customer_email VARCHAR(190) NOT NULL,
+                customer_phone VARCHAR(60) NOT NULL,
+                customer_note TEXT NULL,
+                items_json LONGTEXT NOT NULL,
+                subtotal_fcfa INT NOT NULL DEFAULT 0,
+                promo_code VARCHAR(64) NULL,
+                discount_fcfa INT NOT NULL DEFAULT 0,
+                total_fcfa INT NOT NULL DEFAULT 0,
+                payment_status ENUM('pending','paid','cancelled') NOT NULL DEFAULT 'pending',
+                paid_at DATETIME NULL,
+                delivery_status ENUM('pending','delivered') NOT NULL DEFAULT 'pending',
+                delivered_at DATETIME NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_orders_payment (payment_status, created_at),
+                INDEX idx_orders_delivery (delivery_status, created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        $ready = true;
+    };
+
+    $requireOrdersAdmin = static function (PDO $pdo): array {
+        $u = requireAdminUser($pdo);
+        $role = (string)($u['role'] ?? 'editor');
+        $perms = is_array($u['permissions'] ?? null) ? $u['permissions'] : [];
+        if ($role !== 'super_admin' && empty($perms['manage_goodies']) && empty($perms['manage_events'])) {
+            jsonError('Accès refusé pour la gestion des commandes.', 403);
+        }
+        return $u;
+    };
+
+    $formatOrderRow = static function (array $r): array {
+        $decodedItems = json_decode((string)($r['items_json'] ?? '[]'), true);
+        return [
+            'id' => (string)$r['id'],
+            'orderNumber' => (string)$r['order_number'],
+            'customerName' => (string)$r['customer_name'],
+            'customerEmail' => (string)$r['customer_email'],
+            'customerPhone' => (string)$r['customer_phone'],
+            'customerNote' => $r['customer_note'] !== null ? (string)$r['customer_note'] : null,
+            'items' => is_array($decodedItems) ? $decodedItems : [],
+            'subtotalFcfa' => (int)($r['subtotal_fcfa'] ?? 0),
+            'promoCode' => $r['promo_code'] !== null && $r['promo_code'] !== '' ? (string)$r['promo_code'] : null,
+            'discountFcfa' => (int)($r['discount_fcfa'] ?? 0),
+            'totalFcfa' => (int)($r['total_fcfa'] ?? 0),
+            'paymentStatus' => (string)($r['payment_status'] ?? 'pending'),
+            'paidAt' => !empty($r['paid_at']) ? (string)$r['paid_at'] : null,
+            'deliveryStatus' => (string)($r['delivery_status'] ?? 'pending'),
+            'deliveredAt' => !empty($r['delivered_at']) ? (string)$r['delivered_at'] : null,
+            'createdAt' => (string)($r['created_at'] ?? ''),
+            'updatedAt' => !empty($r['updated_at']) ? (string)$r['updated_at'] : null,
+        ];
+    };
+
+    $computeOrdersStats = static function (array $orders): array {
+        $paidCount = 0;
+        $pendingPaymentCount = 0;
+        $deliveredCount = 0;
+        $pendingDeliveryCount = 0;
+        $revenuePaidFcfa = 0;
+        $revenuePendingFcfa = 0;
+        $totalDiscountFcfa = 0;
+        $revenueGrossPaidFcfa = 0;
+
+        foreach ($orders as $o) {
+            $pStatus = (string)($o['paymentStatus'] ?? 'pending');
+            $dStatus = (string)($o['deliveryStatus'] ?? 'pending');
+            $total = (int)($o['totalFcfa'] ?? 0);
+            $subtotal = (int)($o['subtotalFcfa'] ?? 0);
+            $discount = (int)($o['discountFcfa'] ?? 0);
+
+            if ($pStatus === 'paid') {
+                $paidCount++;
+                $revenuePaidFcfa += $total;
+                $revenueGrossPaidFcfa += $subtotal;
+            } elseif ($pStatus === 'pending') {
+                $pendingPaymentCount++;
+                $revenuePendingFcfa += $total;
+            }
+            if ($pStatus !== 'cancelled') {
+                $totalDiscountFcfa += $discount;
+                if ($dStatus === 'delivered') {
+                    $deliveredCount++;
+                } else {
+                    $pendingDeliveryCount++;
+                }
+            }
+        }
+
+        return [
+            'totalOrders' => count($orders),
+            'paidCount' => $paidCount,
+            'pendingPaymentCount' => $pendingPaymentCount,
+            'deliveredCount' => $deliveredCount,
+            'pendingDeliveryCount' => $pendingDeliveryCount,
+            'revenuePaidFcfa' => $revenuePaidFcfa,
+            'revenuePendingFcfa' => $revenuePendingFcfa,
+            'totalDiscountFcfa' => $totalDiscountFcfa,
+            'revenueGrossPaidFcfa' => $revenueGrossPaidFcfa,
+        ];
+    };
+
+    // POST /orders (PUBLIC)
+    if ($method === 'POST' && $path === '/orders') {
+        $ensureGoodiesOrdersTable($pdo);
+        $b = readJsonBody();
+
+        $customerName = trim((string)($b['customerName'] ?? $b['customer_name'] ?? ''));
+        $customerEmail = trim((string)($b['customerEmail'] ?? $b['customer_email'] ?? ''));
+        $customerPhone = trim((string)($b['customerPhone'] ?? $b['customer_phone'] ?? ''));
+        $customerNote = trim((string)($b['customerNote'] ?? $b['customer_note'] ?? ''));
+        $rawItems = $b['items'] ?? null;
+
+        if ($customerName === '' || safeStrlen($customerName) < 2) {
+            jsonError('Veuillez renseigner votre nom complet.', 422);
+        }
+        if (!filter_var($customerEmail, FILTER_VALIDATE_EMAIL)) {
+            jsonError('Veuillez renseigner une adresse email valide pour recevoir votre reçu PDF.', 422);
+        }
+        if ($customerPhone === '' || safeStrlen($customerPhone) < 6) {
+            jsonError('Veuillez renseigner un numéro de téléphone / WhatsApp valide.', 422);
+        }
+        if (!is_array($rawItems) || empty($rawItems)) {
+            jsonError('Votre commande doit contenir au moins un article.', 422);
+        }
+
+        // Load DB goodies for authoritative pricing when available
+        $dbGoodiesById = [];
+        try {
+            foreach ($pdo->query('SELECT id, name, price, price_label, promo_price_label, on_promo FROM goodies')->fetchAll() as $gr) {
+                $dbGoodiesById[(string)$gr['id']] = $gr;
+            }
+        } catch (Throwable $e) {
+            // fallback to client-supplied positive price
+        }
+
+        $parseFcfaLabel = static function (?string $label): int {
+            if ($label === null) return 0;
+            $digits = preg_replace('/[^\d]/', '', $label);
+            return $digits !== '' ? (int)$digits : 0;
+        };
+
+        $normalizedItems = [];
+        $subtotalFcfa = 0;
+        foreach ($rawItems as $it) {
+            if (!is_array($it)) continue;
+            $gid = trim((string)($it['goodieId'] ?? $it['goodie_id'] ?? $it['id'] ?? ''));
+            $qty = max(1, min(99, (int)($it['qty'] ?? $it['quantity'] ?? 1)));
+            $variant = trim((string)($it['variant'] ?? $it['size'] ?? ''));
+            $name = trim((string)($it['name'] ?? ''));
+            $unitPrice = max(0, (int)round((float)($it['unitPriceFcfa'] ?? $it['unit_price_fcfa'] ?? $it['price'] ?? 0)));
+
+            if ($gid !== '' && isset($dbGoodiesById[$gid])) {
+                $gr = $dbGoodiesById[$gid];
+                if ($name === '') {
+                    $name = (string)$gr['name'];
+                }
+                $dbPrice = 0;
+                if (!empty($gr['on_promo']) && !empty($gr['promo_price_label'])) {
+                    $dbPrice = $parseFcfaLabel((string)$gr['promo_price_label']);
+                }
+                if ($dbPrice <= 0 && !empty($gr['price'])) {
+                    $dbPrice = (int)$gr['price'];
+                }
+                if ($dbPrice <= 0 && !empty($gr['price_label'])) {
+                    $dbPrice = $parseFcfaLabel((string)$gr['price_label']);
+                }
+                if ($dbPrice > 0) {
+                    $unitPrice = $dbPrice;
+                }
+            }
+
+            if ($name === '' || $unitPrice <= 0) {
+                jsonError('Article invalide ou prix manquant dans la commande.', 422);
+            }
+
+            $lineTotal = $unitPrice * $qty;
+            $subtotalFcfa += $lineTotal;
+            $normalizedItems[] = [
+                'goodieId' => $gid !== '' ? $gid : null,
+                'name' => $name,
+                'variant' => $variant !== '' ? $variant : 'Standard',
+                'qty' => $qty,
+                'unitPriceFcfa' => $unitPrice,
+                'lineTotalFcfa' => $lineTotal,
+            ];
+        }
+
+        if (empty($normalizedItems) || $subtotalFcfa <= 0) {
+            jsonError('Montant de commande invalide.', 422);
+        }
+
+        // Optional promo code validation & atomic redemption
+        $rawPromo = $normalizePromoCode((string)($b['promoCode'] ?? $b['promo_code'] ?? ''));
+        $appliedPromoCode = null;
+        $discountFcfa = 0;
+        if ($rawPromo !== '') {
+            $ensurePromoCodesTable($pdo);
+            $nowSql = date('Y-m-d H:i:s');
+            $updPromo = $pdo->prepare(
+                'UPDATE promo_codes
+                 SET used_count = used_count + 1
+                 WHERE code = ?
+                   AND active = 1
+                   AND (max_uses IS NULL OR used_count < max_uses)
+                   AND (expires_at IS NULL OR expires_at >= ?)'
+            );
+            $updPromo->execute([$rawPromo, $nowSql]);
+
+            $promoStmt = $pdo->prepare('SELECT * FROM promo_codes WHERE code = ? LIMIT 1');
+            $promoStmt->execute([$rawPromo]);
+            $promoRow = $promoStmt->fetch() ?: null;
+
+            if ($updPromo->rowCount() === 0) {
+                $eval = $evaluatePromoRow($promoRow, $subtotalFcfa);
+                jsonError($eval['ok'] ? "Ce code promo n'est plus utilisable." : $eval['error'], $eval['ok'] ? 422 : $eval['status']);
+            }
+
+            $discountType = (string)$promoRow['discount_type'];
+            $discountValue = (int)$promoRow['discount_value'];
+            $discountFcfa = $discountType === 'percent'
+                ? (int)round($subtotalFcfa * $discountValue / 100)
+                : min($subtotalFcfa, $discountValue);
+            $appliedPromoCode = (string)$promoRow['code'];
+        }
+
+        $totalFcfa = max(0, $subtotalFcfa - $discountFcfa);
+        $orderId = 'ord-' . bin2hex(random_bytes(8));
+        $orderNumber = 'GDG-2027-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 4));
+
+        // Ensure uniqueness on order_number
+        $chkNum = $pdo->prepare('SELECT id FROM goodies_orders WHERE order_number = ? LIMIT 1');
+        $chkNum->execute([$orderNumber]);
+        if ($chkNum->fetch()) {
+            $orderNumber = 'GDG-2027-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
+        }
+
+        $ins = $pdo->prepare(
+            'INSERT INTO goodies_orders
+                (id, order_number, customer_name, customer_email, customer_phone, customer_note, items_json, subtotal_fcfa, promo_code, discount_fcfa, total_fcfa, payment_status, delivery_status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $ins->execute([
+            $orderId,
+            $orderNumber,
+            $customerName,
+            $customerEmail,
+            $customerPhone,
+            $customerNote !== '' ? $customerNote : null,
+            json_encode($normalizedItems, JSON_UNESCAPED_UNICODE),
+            $subtotalFcfa,
+            $appliedPromoCode,
+            $discountFcfa,
+            $totalFcfa,
+            'pending',
+            'pending',
+        ]);
+
+        $getStmt = $pdo->prepare('SELECT * FROM goodies_orders WHERE id = ? LIMIT 1');
+        $getStmt->execute([$orderId]);
+        $order = $formatOrderRow($getStmt->fetch());
+
+        $emailSent = false;
+        try {
+            $emailSent = sendGoodieOrderEmail($pdo, $order, 'order_reserved');
+        } catch (Throwable $e) {
+            error_log('[gdg-lome-orders] échec envoi reçu réservation : ' . $e->getMessage());
+        }
+
+        jsonSuccess([
+            'order' => $order,
+            'emailSent' => $emailSent,
+        ], 201);
+    }
+
+    // GET /admin/orders (RBAC)
+    if ($method === 'GET' && $path === '/admin/orders') {
+        $requireOrdersAdmin($pdo);
+        $ensureGoodiesOrdersTable($pdo);
+        $rows = $pdo->query('SELECT * FROM goodies_orders ORDER BY created_at DESC')->fetchAll();
+        $orders = array_map($formatOrderRow, $rows);
+        jsonSuccess([
+            'orders' => $orders,
+            'stats' => $computeOrdersStats($orders),
+        ]);
+    }
+
+    // GET /admin/orders/:id/receipt.pdf (RBAC)
+    if ($method === 'GET' && preg_match('#^/admin/orders/([^/]+)/receipt\.pdf$#', $path, $m)) {
+        $requireOrdersAdmin($pdo);
+        $ensureGoodiesOrdersTable($pdo);
+        require_once __DIR__ . '/lib/pdf_receipt.php';
+        $stmt = $pdo->prepare('SELECT * FROM goodies_orders WHERE id = ? OR order_number = ? LIMIT 1');
+        $stmt->execute([$m[1], $m[1]]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            jsonError('Commande introuvable.', 404);
+        }
+        $order = $formatOrderRow($row);
+        $pdfBytes = generateOrderReceiptPdf($order);
+        $safeFilename = 'recu-' . preg_replace('/[^A-Za-z0-9_-]/', '', $order['orderNumber']) . '.pdf';
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: inline; filename="' . $safeFilename . '"');
+        header('Content-Length: ' . strlen($pdfBytes));
+        header('Cache-Control: no-store');
+        echo $pdfBytes;
+        exit;
+    }
+
+    // PUT / DELETE /admin/orders/:id (RBAC)
+    if (preg_match('#^/admin/orders/([^/]+)$#', $path, $m)) {
+        $orderId = $m[1];
+        $requireOrdersAdmin($pdo);
+        $ensureGoodiesOrdersTable($pdo);
+
+        if ($method === 'PUT') {
+            $stmt = $pdo->prepare('SELECT * FROM goodies_orders WHERE id = ? LIMIT 1');
+            $stmt->execute([$orderId]);
+            $existing = $stmt->fetch();
+            if (!$existing) {
+                jsonError('Commande introuvable.', 404);
+            }
+
+            $b = readJsonBody();
+            $oldPay = (string)$existing['payment_status'];
+            $oldDel = (string)$existing['delivery_status'];
+
+            $newPay = isset($b['paymentStatus']) ? strtolower(trim((string)$b['paymentStatus'])) : $oldPay;
+            if (!in_array($newPay, ['pending', 'paid', 'cancelled'], true)) {
+                jsonError('Statut de paiement invalide.', 422);
+            }
+
+            $newDel = isset($b['deliveryStatus']) ? strtolower(trim((string)$b['deliveryStatus'])) : $oldDel;
+            if (!in_array($newDel, ['pending', 'delivered'], true)) {
+                jsonError('Statut de livraison invalide.', 422);
+            }
+
+            $newNote = array_key_exists('customerNote', $b)
+                ? (trim((string)($b['customerNote'] ?? '')) !== '' ? trim((string)$b['customerNote']) : null)
+                : $existing['customer_note'];
+
+            $transitionedToPaid = ($oldPay !== 'paid' && $newPay === 'paid');
+            $transitionedToDelivered = ($oldDel !== 'delivered' && $newDel === 'delivered');
+
+            $paidAt = $existing['paid_at'];
+            if ($transitionedToPaid) {
+                $paidAt = date('Y-m-d H:i:s');
+            } elseif ($newPay !== 'paid') {
+                $paidAt = null;
+            }
+
+            $deliveredAt = $existing['delivered_at'];
+            if ($transitionedToDelivered) {
+                $deliveredAt = date('Y-m-d H:i:s');
+            } elseif ($newDel !== 'delivered') {
+                $deliveredAt = null;
+            }
+
+            $upd = $pdo->prepare(
+                'UPDATE goodies_orders
+                 SET payment_status = ?, paid_at = ?, delivery_status = ?, delivered_at = ?, customer_note = ?
+                 WHERE id = ?'
+            );
+            $upd->execute([$newPay, $paidAt, $newDel, $deliveredAt, $newNote, $orderId]);
+
+            $getStmt = $pdo->prepare('SELECT * FROM goodies_orders WHERE id = ? LIMIT 1');
+            $getStmt->execute([$orderId]);
+            $updatedOrder = $formatOrderRow($getStmt->fetch());
+
+            $paymentEmailSent = false;
+            $deliveryEmailSent = false;
+
+            if ($transitionedToPaid) {
+                try {
+                    $paymentEmailSent = sendGoodieOrderEmail($pdo, $updatedOrder, 'order_paid');
+                } catch (Throwable $e) {
+                    error_log('[gdg-lome-orders] échec envoi reçu paiement : ' . $e->getMessage());
+                }
+            }
+            if ($transitionedToDelivered) {
+                try {
+                    $deliveryEmailSent = sendGoodieOrderEmail($pdo, $updatedOrder, 'order_delivered');
+                } catch (Throwable $e) {
+                    error_log('[gdg-lome-orders] échec envoi reçu livraison : ' . $e->getMessage());
+                }
+            }
+
+            jsonSuccess([
+                'order' => $updatedOrder,
+                'paymentEmailSent' => $paymentEmailSent,
+                'deliveryEmailSent' => $deliveryEmailSent,
+            ]);
+        }
+
+        if ($method === 'DELETE') {
+            $del = $pdo->prepare('DELETE FROM goodies_orders WHERE id = ?');
+            $del->execute([$orderId]);
+            if ($del->rowCount() === 0) {
+                jsonError('Commande introuvable.', 404);
+            }
+            jsonSuccess(['deleted' => true]);
+        }
+    }
+
     jsonError('Endpoint introuvable.', 404);
 } catch (Throwable $e) {
     error_log('[gdg-lome-api] ' . $e->getMessage());

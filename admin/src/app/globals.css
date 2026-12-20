@@ -66,3 +66,29 @@ label:has(> input[type="radio"]),
 .adm-btn-soft:disabled {
   cursor: not-allowed;
 }
+
+/* === Impression A4 propre (Commandes Goodies) === */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  aside,
+  header,
+  nav {
+    display: none !important;
+  }
+  main {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+}
