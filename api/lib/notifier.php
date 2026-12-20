@@ -202,7 +202,23 @@ function smtpEncodeHeader(string $value): string {
     if (preg_match('/^[\x20-\x7E]*$/', $value)) {
         return $value;
     }
-    return '=?UTF-8?B?' . base64_encode($value) . '?';
+    // RFC 2047: chunk UTF-8 strings so each encoded word stays <= 75 chars and ends with ?=
+    $chunks = [];
+    $len = function_exists('mb_strlen') ? mb_strlen($value, 'UTF-8') : strlen($value);
+    $chunk = '';
+    for ($i = 0; $i < $len; $i++) {
+        $ch = function_exists('mb_substr') ? mb_substr($value, $i, 1, 'UTF-8') : $value[$i];
+        if (strlen($chunk . $ch) > 42 && $chunk !== '') {
+            $chunks[] = '=?UTF-8?B?' . base64_encode($chunk) . '?=';
+            $chunk = $ch;
+        } else {
+            $chunk .= $ch;
+        }
+    }
+    if ($chunk !== '') {
+        $chunks[] = '=?UTF-8?B?' . base64_encode($chunk) . '?=';
+    }
+    return implode("\r\n ", $chunks);
 }
 
 function smtpLogFailure(string $stage, int $code, string $text): void {
