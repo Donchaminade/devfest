@@ -5920,6 +5920,27 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
         }
         ensureCertificatesReady($pdo);
         $b = readJsonBody();
+        if (array_key_exists('eventId', $b) && (array_key_exists('certificatesEnabled', $b) || array_key_exists('certificates_enabled', $b))) {
+            if ($u['role'] !== 'super_admin' && empty($u['permissions']['manage_events']) && empty($u['permissions']['manage_volunteers'])) {
+                jsonError('Permission insuffisante.', 403);
+            }
+            $eventId = trim((string)$b['eventId']);
+            if ($eventId === '') {
+                jsonError('eventId est requis.', 400);
+            }
+            $evStmt = $pdo->prepare('SELECT id FROM events WHERE id = ? OR slug = ? LIMIT 1');
+            $evStmt->execute([$eventId, $eventId]);
+            $evRow = $evStmt->fetch();
+            if (!$evRow) {
+                jsonError('Événement introuvable.', 404);
+            }
+            $resolvedId = (string)$evRow['id'];
+            $rawVal = array_key_exists('certificatesEnabled', $b) ? $b['certificatesEnabled'] : $b['certificates_enabled'];
+            $certsEnabled = certParseBoolFlag($rawVal, 1);
+            $pdo->prepare('UPDATE events SET certificates_enabled = ? WHERE id = ?')->execute([$certsEnabled, $resolvedId]);
+            auditLog($pdo, $u, 'certificates.event_participation.update', 'events', $resolvedId, ['certificatesEnabled' => $certsEnabled === 1]);
+            jsonSuccess(['eventId' => $resolvedId, 'certificatesEnabled' => $certsEnabled === 1]);
+        }
         $enabled = !empty($b['autoCertificatesJ3']) ? 1 : 0;
         $pdo->exec('INSERT IGNORE INTO site_settings (id) VALUES (1)');
         $stmt = $pdo->prepare('UPDATE site_settings SET auto_certificates_j3 = ? WHERE id = 1');

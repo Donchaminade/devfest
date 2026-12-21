@@ -3950,6 +3950,21 @@ export default function AdminDashboardPage() {
               apiUrl={API_URL}
               readOnly={isReadOnlyUser}
               onNotify={(msg) => setToast(msg)}
+              onEventCertificatesChanged={(eventId, enabled) => {
+                setData((prev) => {
+                  const next = {
+                    ...prev,
+                    events: prev.events.map((ev) =>
+                      ev.id === eventId ? { ...ev, certificatesEnabled: enabled } : ev
+                    ),
+                  };
+                  saveLocalAdminData(next);
+                  return next;
+                });
+                if (editingEvtId === eventId) {
+                  setEvtForm((prev) => ({ ...prev, certificatesEnabled: enabled }));
+                }
+              }}
             />
           )}
 

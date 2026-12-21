@@ -53,6 +53,7 @@ interface CertificatesManagerProps {
   apiUrl: string;
   readOnly?: boolean;
   onNotify?: (msg: string) => void;
+  onEventCertificatesChanged?: (eventId: string, enabled: boolean) => void;
 }
 
 function getToken(): string {
@@ -75,6 +76,7 @@ export function CertificatesManager({
   apiUrl,
   readOnly = false,
   onNotify,
+  onEventCertificatesChanged,
 }: CertificatesManagerProps) {
   const [selectedEventId, setSelectedEventId] = useState<string>("");
   const [certType, setCertType] = useState<"participant" | "volunteer">("volunteer");
@@ -158,17 +160,19 @@ export function CertificatesManager({
     if (readOnly || !data?.event || savingParticipation) return;
     setSavingParticipation(true);
     try {
-      const res = await fetch(apiUrl + "/events/" + encodeURIComponent(data.event.id), {
-        method: "PUT",
+      const eventId = data.event.id;
+      const res = await fetch(apiUrl + "/admin/certificates/settings", {
+        method: "PATCH",
         headers: authHeaders(),
-        body: JSON.stringify({ certificatesEnabled: true }),
+        body: JSON.stringify({ eventId, certificatesEnabled: true }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) {
         throw new Error(json?.error || "Impossible d'activer les attestations de participation.");
       }
+      onEventCertificatesChanged?.(eventId, true);
       onNotify?.("Attestations de participation activées pour « " + data.event.title + " ».");
-      await loadStatus(data.event.id);
+      await loadStatus(eventId);
     } catch (e) {
       onNotify?.(e instanceof Error ? e.message : "Erreur lors de l'activation.");
     } finally {
