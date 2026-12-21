@@ -767,7 +767,7 @@ function sendNewEventAlertToSubscribers(PDO $pdo, array $event): array {
 /**
  * Automatisation 2 : Confirmation ou approbation d'inscription participant.
  */
-function sendParticipantRegistrationEmail(array $event, array $registration, string $mode = 'confirmation', ?PDO $pdo = null): bool {
+function sendParticipantRegistrationEmail(array $event, array $registration, string $mode = 'confirmation', ?PDO $pdo = null, array $attachments = [], ?string $ticketPdfUrl = null): bool {
     $email = trim((string)($registration['email'] ?? ''));
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         return false;
@@ -859,21 +859,28 @@ function sendParticipantRegistrationEmail(array $event, array $registration, str
         }
     }
 
+    $ticketCode = trim((string)($registration['ticket_code'] ?? $registration['ticketCode'] ?? ''));
+    $meta = [
+        'Référence' => $ticketCode !== '' ? $ticketCode : $ref,
+        'Statut' => $statusLabel,
+        'Date' => $dateFormatted,
+        'Horaire' => "{$startTime} – {$endTime} (GMT)",
+        'Lieu' => $venue,
+    ];
+    if ($ticketPdfUrl !== null && $ticketPdfUrl !== '' && $mode === 'confirmation') {
+        $ctaLabel = 'Télécharger mon ticket PDF (QR Code)';
+        $eventUrl = $ticketPdfUrl;
+    }
+
     return sendNotificationEmail($email, $subject, $body, $posterUrl, [
         'title' => $eventTitle,
         'badge' => $badge,
         'badgeColor' => $badgeColor,
-        'meta' => [
-            'Référence' => $ref,
-            'Statut' => $statusLabel,
-            'Date' => $dateFormatted,
-            'Horaire' => "{$startTime} – {$endTime} (GMT)",
-            'Lieu' => $venue,
-        ],
+        'meta' => $meta,
         'ctaLabel' => $ctaLabel,
         'ctaUrl' => $eventUrl,
         'ctaColor' => $ctaColor,
-    ]);
+    ], $attachments);
 }
 
 function sendWebhook(string $url, array $payload): bool {
@@ -2658,4 +2665,108 @@ function sendAdminOtpEmail(string $email, string $name, string $code, string $pu
             : "Le serveur n'a pas pu envoyer l'email.";
     }
     return ['sent' => (bool)$sent, 'transport' => $transport, 'error' => $error];
+}
+
+/**
+ * Email automatique envoyé aux personnes de la liste d'attente quand des places s'ouvrent.
+ */
+function sendWaitlistReopenedEmail(array $event, array $waiter): bool {
+    $email = trim((string)($waiter['email'] ?? ''));
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return false;
+    }
+    $fullName = trim((string)($waiter['full_name'] ?? $waiter['fullName'] ?? 'Participant'));
+    $eventTitle = trim((string)($event['title'] ?? 'Événement GDG Lomé'));
+    $slug = (string)($event['slug'] ?? $event['id'] ?? '');
+    $dateFormatted = formatFrenchEventDate((string)($event['event_date'] ?? $event['date'] ?? ''));
+    $venue = trim((string)($event['venue'] ?? 'Lomé, Togo'));
+    $posterUrl = resolvePublicAssetUrl((string)($event['image'] ?? $event['coverImage'] ?? ''));
+    $eventUrl = publicSiteBaseUrl() . '/agenda/' . rawurlencode($slug);
+
+    $subject = "[GDG Lomé] De nouvelles places viennent de s'ouvrir pour {$eventTitle} !";
+    $body = "Bonjour {$fullName},
+
+"
+        . "Bonne nouvelle ! De nouvelles places viennent de s'ouvrir pour « {$eventTitle} ».
+"
+        . "Vous étiez inscrit(e) sur la liste d'attente : réservez vite votre billet avec QR code avant que la capacité maximale soit de nouveau atteinte.
+
+"
+        . "À très bientôt avec la communauté GDG Lomé !";
+
+    return sendNotificationEmail($email, $subject, $body, $posterUrl, [
+        'title' => $eventTitle,
+        'badge' => 'Places disponibles',
+        'badgeColor' => '#34A853',
+        'meta' => [
+            'Événement' => $eventTitle,
+            'Date' => $dateFormatted,
+            'Lieu' => $venue,
+        ],
+        'ctaLabel' => "Réserver ma place maintenant",
+        'ctaUrl' => $eventUrl,
+        'ctaColor' => '#34A853',
+    ]);
+}
+
+/**
+ * Email automatique de bienvenue envoyé au participant dès son check-in sur place.
+ */
+function sendCheckinWelcomeEmail(array $event, array $registration, int $dayNumber = 1, int $daysCount = 1): bool {
+    $email = trim((string)($registration['email'] ?? ''));
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return false;
+    }
+    $fullName = trim((string)($registration['full_name'] ?? $registration['fullName'] ?? 'Participant'));
+    $ticketCode = trim((string)($registration['ticket_code'] ?? $registration['ticketCode'] ?? $registration['id'] ?? ''));
+    $eventTitle = trim((string)($event['title'] ?? 'Événement GDG Lomé'));
+    $slug = (string)($event['slug'] ?? $event['id'] ?? '');
+    $venue = trim((string)($event['venue'] ?? 'Lomé, Togo'));
+    $posterUrl = resolvePublicAssetUrl((string)($event['image'] ?? $event['coverImage'] ?? ''));
+    $eventUrl = publicSiteBaseUrl() . '/agenda/' . rawurlencode($slug);
+
+    $isMultiDay = $daysCount >= 2;
+    $welcomeHeading = $isMultiDay
+        ? "Bienvenue au Jour {$dayNumber} de {$eventTitle} !"
+        : "Bienvenue à {$eventTitle} !";
+
+    $subject = "[GDG Lomé] {$welcomeHeading}";
+    $body = "Bonjour {$fullName},
+
+"
+        . "{$welcomeHeading}
+
+"
+        . "Votre arrivée a bien été enregistrée par l'équipe d'accueil GDG Lomé.
+"
+        . ($isMultiDay
+            ? "Profitez pleinement de cette journée #{$dayNumber} : sessions, rencontres et partage avec toute la communauté.
+
+"
+            : "Profitez pleinement de l'événement : conférences, échanges et networking avec la communauté tech de Lomé.
+
+")
+        . "Excellente journée avec GDG Lomé !";
+
+    $meta = [
+        'Participant' => $fullName,
+        'Événement' => $eventTitle,
+        'Lieu' => $venue,
+    ];
+    if ($isMultiDay) {
+        $meta['Journée'] = "Jour {$dayNumber} / {$daysCount}";
+    }
+    if ($ticketCode !== '') {
+        $meta['Ticket'] = $ticketCode;
+    }
+
+    return sendNotificationEmail($email, $subject, $body, $posterUrl, [
+        'title' => $welcomeHeading,
+        'badge' => $isMultiDay ? "Check-in Jour {$dayNumber} validé" : 'Check-in validé',
+        'badgeColor' => '#34A853',
+        'meta' => $meta,
+        'ctaLabel' => "Voir le programme de l'événement",
+        'ctaUrl' => $eventUrl,
+        'ctaColor' => '#4285F4',
+    ]);
 }

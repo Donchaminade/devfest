@@ -12,6 +12,7 @@ require_once __DIR__ . '/lib/audit.php';
 require_once __DIR__ . '/lib/staff_reminders.php';
 require_once __DIR__ . '/lib/two_factor.php';
 require_once __DIR__ . '/lib/certificates.php';
+require_once __DIR__ . '/lib/tickets.php';
 require_once __DIR__ . '/cron/run_reminders.php';
 
 function decodeJsonList($value): array {
@@ -101,7 +102,7 @@ function decodeJsonArray($value): array {
     return is_array($decoded) ? array_values($decoded) : [];
 }
 
-function mapEventRow(array $row, array $speakers = []): array {
+function mapEventRow(array $row, array $speakers = [], array $stats = []): array {
     $pick = function (array $keys, $default = null) use ($row) {
         foreach ($keys as $k) {
             if (array_key_exists($k, $row) && $row[$k] !== null) return $row[$k];
@@ -158,6 +159,26 @@ function mapEventRow(array $row, array $speakers = []): array {
         'program' => decodeJsonArray($pick(['program', 'program_json'], [])),
         'speakers' => $mappedSpeakers,
     ];
+    $rawMaxCap = $pick(['maxCapacity', 'max_capacity']);
+    $maxCapacity = ($rawMaxCap !== null && $rawMaxCap !== '' && (int)$rawMaxCap > 0) ? (int)$rawMaxCap : null;
+    $rawDays = $pick(['daysCount', 'days_count'], 1);
+    $daysCount = max(1, min(14, (int)$rawDays));
+    $confirmedCount = array_key_exists('confirmedCount', $stats)
+        ? (int)$stats['confirmedCount']
+        : $out['registered'];
+    if (array_key_exists('confirmedCount', $stats)) {
+        $out['registered'] = $confirmedCount;
+    }
+    $waitlistCount = (int)($stats['waitlistCount'] ?? 0);
+    $remainingSpots = $maxCapacity !== null ? max(0, $maxCapacity - $confirmedCount) : null;
+    $isFull = $maxCapacity !== null && $confirmedCount >= $maxCapacity;
+
+    $out['maxCapacity'] = $maxCapacity;
+    $out['daysCount'] = $daysCount;
+    $out['remainingSpots'] = $remainingSpots;
+    $out['isFull'] = $isFull;
+    $out['waitlistCount'] = $waitlistCount;
+
     if ($registrationMode !== '') $out['registrationMode'] = $registrationMode;
     $out['registeredCount'] = $out['registered'];
     $out['coverImage'] = $out['image'];
@@ -165,6 +186,28 @@ function mapEventRow(array $row, array $speakers = []): array {
     $out['agenda'] = $out['program'];
     if ($out['endDate'] === null) unset($out['endDate']);
     return $out;
+}
+
+function loadEventTicketStats(PDO $pdo): array {
+    ensureTicketsAndCheckinSchema($pdo);
+    $stats = [];
+    try {
+        foreach ($pdo->query("SELECT event_id, COUNT(*) AS cnt FROM event_registrations WHERE status IS NULL OR status IN ('approved', 'confirmed') GROUP BY event_id") as $r) {
+            $eid = (string)$r['event_id'];
+            $stats[$eid]['confirmedCount'] = (int)$r['cnt'];
+        }
+    } catch (Throwable $e) {
+        // non-blocking
+    }
+    try {
+        foreach ($pdo->query("SELECT event_id, COUNT(*) AS cnt FROM event_waitlist WHERE notified_at IS NULL GROUP BY event_id") as $r) {
+            $eid = (string)$r['event_id'];
+            $stats[$eid]['waitlistCount'] = (int)$r['cnt'];
+        }
+    } catch (Throwable $e) {
+        // non-blocking
+    }
+    return $stats;
 }
 
 function loadEventSpeakersByEvent(PDO $pdo): array {
@@ -1591,8 +1634,13 @@ try {
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
             $speakersByEvent = loadEventSpeakersByEvent($pdo);
+            $ticketStats = loadEventTicketStats($pdo);
             $rows = array_map(
-                fn(array $r) => mapEventRow($r, $speakersByEvent[(string)($r['id'] ?? '')] ?? []),
+                fn(array $r) => mapEventRow(
+                    $r,
+                    $speakersByEvent[(string)($r['id'] ?? '')] ?? [],
+                    $ticketStats[(string)($r['id'] ?? '')] ?? ['confirmedCount' => 0, 'waitlistCount' => 0]
+                ),
                 $stmt->fetchAll()
             );
             jsonSuccess($rows);
@@ -1633,10 +1681,18 @@ try {
             $venue = (string)($b['venue'] ?? 'Lomé, Togo');
             $description = (string)($b['description'] ?? ($b['subtitle'] ?? $title));
 
+            ensureTicketsAndCheckinSchema($pdo);
+            $rawMaxCap = array_key_exists('maxCapacity', $b)
+                ? $b['maxCapacity']
+                : (array_key_exists('max_capacity', $b) ? $b['max_capacity'] : null);
+            $maxCap = ($rawMaxCap !== null && $rawMaxCap !== '' && (int)$rawMaxCap > 0) ? (int)$rawMaxCap : null;
+            $daysCount = max(1, min(14, (int)($b['daysCount'] ?? $b['days_count'] ?? 1)));
+            $capVal = $maxCap ?? (($b['capacity'] ?? null) !== null && $b['capacity'] !== '' && (int)$b['capacity'] > 0 ? (int)$b['capacity'] : null);
+
             try {
                 $stmt = $pdo->prepare(
-                    'INSERT INTO events (id, slug, title, subtitle, category, event_date, end_date, start_time, end_time, venue, address, format, description, themes_json, capacity, registered, image, featured, status, registration_url, registration_label, registration_active, registration_mode, whatsapp_message, price_label, program_json)
-                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                    'INSERT INTO events (id, slug, title, subtitle, category, event_date, end_date, start_time, end_time, venue, address, format, description, themes_json, capacity, max_capacity, days_count, registered, image, featured, status, registration_url, registration_label, registration_active, registration_mode, whatsapp_message, price_label, program_json)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
                 );
                 $stmt->execute([
                     $id, $slug, $title, $b['subtitle'] ?? null,
@@ -1644,7 +1700,7 @@ try {
                     $startTime, $endTime,
                     $venue, $b['address'] ?? null,
                     (string)($b['format'] ?? 'Présentiel'), $description,
-                    json_encode($b['themes'] ?? []), $b['capacity'] ?? null, (int)($b['registered'] ?? 0),
+                    json_encode($b['themes'] ?? []), $capVal, $maxCap, $daysCount, (int)($b['registered'] ?? 0),
                     $image,
                     !empty($b['featured']) ? 1 : 0, $status,
                     $b['registrationUrl'] ?? null, $b['registrationLabel'] ?? null,
@@ -1718,30 +1774,110 @@ try {
     if (preg_match('#^/(?:admin/)?events/([^/]+)$#', $path, $m)) {
         $key = urldecode($m[1]);
         if ($method === 'GET') {
+            ensureTicketsAndCheckinSchema($pdo);
             $stmt = $pdo->prepare('SELECT * FROM events WHERE slug = ? OR id = ? LIMIT 1');
             $stmt->execute([$key, $key]);
             $row = $stmt->fetch();
             if (!$row) jsonError('Événement introuvable.', 404);
+            $eid = (string)($row['id'] ?? '');
             $speakersByEvent = loadEventSpeakersByEvent($pdo);
-            jsonSuccess(mapEventRow($row, $speakersByEvent[(string)($row['id'] ?? '')] ?? []));
+            $evStats = [
+                'confirmedCount' => getConfirmedRegistrationCount($pdo, $eid),
+                'waitlistCount' => getEventWaitlistCount($pdo, $eid),
+            ];
+            jsonSuccess(mapEventRow($row, $speakersByEvent[$eid] ?? [], $evStats));
         }
         if ($method === 'PUT') {
             requirePermission($pdo, 'manage_events');
+            ensureTicketsAndCheckinSchema($pdo);
             $b = readJsonBody();
+
+            $prevStmt = $pdo->prepare('SELECT * FROM events WHERE id = ? OR slug = ? LIMIT 1');
+            $prevStmt->execute([$key, $key]);
+            $prevRow = $prevStmt->fetch();
+            if (!$prevRow) {
+                jsonError('Événement introuvable.', 404);
+            }
+            $eventId = (string)$prevRow['id'];
+            $oldMaxCap = ($prevRow['max_capacity'] !== null && (int)$prevRow['max_capacity'] > 0)
+                ? (int)$prevRow['max_capacity']
+                : null;
+
+            $hasMaxCapKey = array_key_exists('maxCapacity', $b) || array_key_exists('max_capacity', $b);
+            if ($hasMaxCapKey) {
+                $rawMaxCap = array_key_exists('maxCapacity', $b) ? $b['maxCapacity'] : $b['max_capacity'];
+                $newMaxCap = ($rawMaxCap !== null && $rawMaxCap !== '' && (int)$rawMaxCap > 0) ? (int)$rawMaxCap : null;
+            } else {
+                $newMaxCap = $oldMaxCap;
+            }
+            $newDaysCount = array_key_exists('daysCount', $b) || array_key_exists('days_count', $b)
+                ? max(1, min(14, (int)($b['daysCount'] ?? $b['days_count'] ?? 1)))
+                : max(1, min(14, (int)($prevRow['days_count'] ?? 1)));
+            $newCapVal = $newMaxCap ?? (array_key_exists('capacity', $b)
+                ? (($b['capacity'] !== null && $b['capacity'] !== '' && (int)$b['capacity'] > 0) ? (int)$b['capacity'] : null)
+                : ($prevRow['capacity'] !== null ? (int)$prevRow['capacity'] : null));
+            $newRegMode = in_array((string)($b['registrationMode'] ?? $b['registration_mode'] ?? ''), ['internal', 'external'], true)
+                ? (string)($b['registrationMode'] ?? $b['registration_mode'])
+                : (string)($prevRow['registration_mode'] ?? 'external');
+            $newEndDate = array_key_exists('endDate', $b) || array_key_exists('end_date', $b)
+                ? (($b['endDate'] ?? $b['end_date']) ?: null)
+                : ($prevRow['end_date'] ?? null);
+
             $stmt = $pdo->prepare(
-                'UPDATE events SET title=?, subtitle=?, category=?, event_date=?, start_time=?, end_time=?, venue=?, format=?, description=?, themes_json=?, image=?, featured=?, status=?, registration_url=?, registration_label=?, registration_active=?, price_label=? WHERE id=? OR slug=?'
+                'UPDATE events SET title=?, subtitle=?, category=?, event_date=?, end_date=?, start_time=?, end_time=?, venue=?, format=?, description=?, themes_json=?, capacity=?, max_capacity=?, days_count=?, image=?, featured=?, status=?, registration_url=?, registration_label=?, registration_active=?, registration_mode=?, price_label=? WHERE id=?'
             );
             $stmt->execute([
-                (string)($b['title'] ?? ''), $b['subtitle'] ?? null, (string)($b['category'] ?? 'Meetup'),
-                (string)($b['date'] ?? date('Y-m-d')), (string)($b['startTime'] ?? '09:00'), (string)($b['endTime'] ?? '16:00'),
-                (string)($b['venue'] ?? ''), (string)($b['format'] ?? 'Présentiel'), (string)($b['description'] ?? ''),
-                json_encode($b['themes'] ?? []), (string)($b['image'] ?? ''),
-                !empty($b['featured']) ? 1 : 0, (string)($b['status'] ?? 'upcoming'),
-                $b['registrationUrl'] ?? null, $b['registrationLabel'] ?? null,
-                isset($b['registrationActive']) ? ($b['registrationActive'] ? 1 : 0) : 1,
-                $b['priceLabel'] ?? null, $key, $key,
+                (string)($b['title'] ?? $prevRow['title'] ?? ''),
+                array_key_exists('subtitle', $b) ? $b['subtitle'] : ($prevRow['subtitle'] ?? null),
+                (string)($b['category'] ?? $prevRow['category'] ?? 'Meetup'),
+                (string)($b['date'] ?? $b['event_date'] ?? $prevRow['event_date'] ?? date('Y-m-d')),
+                $newEndDate,
+                (string)($b['startTime'] ?? $b['start_time'] ?? $prevRow['start_time'] ?? '09:00'),
+                (string)($b['endTime'] ?? $b['end_time'] ?? $prevRow['end_time'] ?? '16:00'),
+                (string)($b['venue'] ?? $prevRow['venue'] ?? ''),
+                (string)($b['format'] ?? $prevRow['format'] ?? 'Présentiel'),
+                (string)($b['description'] ?? $prevRow['description'] ?? ''),
+                array_key_exists('themes', $b) ? json_encode($b['themes'] ?? []) : ($prevRow['themes_json'] ?? '[]'),
+                $newCapVal,
+                $newMaxCap,
+                $newDaysCount,
+                (string)($b['image'] ?? $prevRow['image'] ?? ''),
+                array_key_exists('featured', $b) ? (!empty($b['featured']) ? 1 : 0) : (int)($prevRow['featured'] ?? 0),
+                (string)($b['status'] ?? $prevRow['status'] ?? 'upcoming'),
+                array_key_exists('registrationUrl', $b) ? $b['registrationUrl'] : ($prevRow['registration_url'] ?? null),
+                array_key_exists('registrationLabel', $b) ? $b['registrationLabel'] : ($prevRow['registration_label'] ?? null),
+                array_key_exists('registrationActive', $b) ? ($b['registrationActive'] ? 1 : 0) : (int)($prevRow['registration_active'] ?? 1),
+                $newRegMode,
+                array_key_exists('priceLabel', $b) ? $b['priceLabel'] : ($prevRow['price_label'] ?? null),
+                $eventId,
             ]);
-            jsonSuccess(['updated' => true]);
+
+            // Auto-notify waitlist when capacity increases (or becomes unlimited) and spots are now open
+            $waitlistNotified = 0;
+            $capacityIncreased = ($oldMaxCap !== null) && ($newMaxCap === null || $newMaxCap > $oldMaxCap);
+            if ($capacityIncreased) {
+                $confirmedNow = getConfirmedRegistrationCount($pdo, $eventId);
+                $hasOpenSpots = ($newMaxCap === null) || ($confirmedNow < $newMaxCap);
+                if ($hasOpenSpots) {
+                    $updatedStmt = $pdo->prepare('SELECT * FROM events WHERE id = ? LIMIT 1');
+                    $updatedStmt->execute([$eventId]);
+                    $updatedEvt = $updatedStmt->fetch() ?: $prevRow;
+
+                    $wlStmt = $pdo->prepare('SELECT * FROM event_waitlist WHERE event_id = ? AND notified_at IS NULL ORDER BY created_at ASC');
+                    $wlStmt->execute([$eventId]);
+                    $waiters = $wlStmt->fetchAll();
+                    $markNotified = $pdo->prepare('UPDATE event_waitlist SET notified_at = NOW() WHERE id = ?');
+                    foreach ($waiters as $waiter) {
+                        $sent = sendWaitlistReopenedEmail($updatedEvt, $waiter);
+                        if ($sent) {
+                            $markNotified->execute([(int)$waiter['id']]);
+                            $waitlistNotified++;
+                        }
+                    }
+                }
+            }
+
+            jsonSuccess(['updated' => true, 'waitlistNotified' => $waitlistNotified]);
         }
         if ($method === 'DELETE') {
             requirePermission($pdo, 'manage_events');
@@ -2261,8 +2397,76 @@ try {
         jsonSuccess(['deleted' => true]);
     }
 
-    // 12. Inscription interne sur un événement + liste inscrits & approbation admin
+    // 12. Ticket PDF QR public (GET /tickets/{ticketCode}/pdf)
+    if ($method === 'GET' && preg_match('#^/tickets/([A-Za-z0-9_-]+)/pdf$#', $path, $m)) {
+        ensureTicketsAndCheckinSchema($pdo);
+        $ticketCode = strtoupper(trim($m[1]));
+        $regStmt = $pdo->prepare('SELECT * FROM event_registrations WHERE ticket_code = ? OR id = ? LIMIT 1');
+        $regStmt->execute([$ticketCode, $ticketCode]);
+        $reg = $regStmt->fetch();
+        if (!$reg) {
+            jsonError('Ticket introuvable.', 404);
+        }
+        $evStmt = $pdo->prepare('SELECT * FROM events WHERE id = ? OR slug = ? LIMIT 1');
+        $evStmt->execute([(string)$reg['event_id'], (string)$reg['event_id']]);
+        $ev = $evStmt->fetch() ?: [
+            'id' => (string)$reg['event_id'],
+            'slug' => (string)$reg['event_id'],
+            'title' => 'Événement GDG Lomé',
+            'event_date' => date('Y-m-d'),
+            'days_count' => 1,
+            'start_time' => '09:00',
+            'end_time' => '16:00',
+            'venue' => 'Lomé, Togo',
+        ];
+        $pdfBytes = generateGdgTicketPdf($ev, $reg);
+        $safeCode = preg_replace('/[^A-Za-z0-9_-]+/', '', (string)($reg['ticket_code'] ?: $ticketCode));
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: inline; filename="ticket-gdg-' . $safeCode . '.pdf"');
+        header('Content-Length: ' . strlen($pdfBytes));
+        header('Cache-Control: private, max-age=300');
+        echo $pdfBytes;
+        exit;
+    }
+
+    // 12b. Liste d'attente publique (POST /events/{id}/waitlist)
+    if ($method === 'POST' && preg_match('#^/events/([^/]+)/waitlist$#', $path, $m)) {
+        ensureTicketsAndCheckinSchema($pdo);
+        $eventKey = urldecode($m[1]);
+        $b = readJsonBody();
+        $fullName = trim((string)($b['fullName'] ?? $b['full_name'] ?? ''));
+        $email = strtolower(trim((string)($b['email'] ?? '')));
+        $phone = trim((string)($b['phone'] ?? ''));
+        if ($fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            jsonError('Nom complet et email valide requis pour la liste d\'attente.', 422);
+        }
+
+        $evtStmt = $pdo->prepare('SELECT * FROM events WHERE slug = ? OR id = ? LIMIT 1');
+        $evtStmt->execute([$eventKey, $eventKey]);
+        $evtRow = $evtStmt->fetch();
+        if (!$evtRow) {
+            jsonError('Événement introuvable.', 404);
+        }
+        $eventId = (string)$evtRow['id'];
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO event_waitlist (event_id, full_name, email, phone, notified_at, created_at)
+             VALUES (?, ?, ?, ?, NULL, NOW())
+             ON DUPLICATE KEY UPDATE full_name = VALUES(full_name), phone = COALESCE(NULLIF(VALUES(phone), ""), phone), notified_at = NULL'
+        );
+        $stmt->execute([$eventId, $fullName, $email, $phone !== '' ? $phone : null]);
+
+        jsonSuccess([
+            'waitlisted' => true,
+            'eventId' => $eventId,
+            'waitlistCount' => getEventWaitlistCount($pdo, $eventId),
+            'message' => "Vous êtes inscrit(e) sur la liste d'attente. Nous vous écrirons dès que des places se libèrent.",
+        ], 201);
+    }
+
+    // 12c. Inscription interne directe + capacité max + Ticket PDF QR
     if ($method === 'POST' && preg_match('#^/events/([^/]+)/register$#', $path, $m)) {
+        ensureTicketsAndCheckinSchema($pdo);
         $eventKey = urldecode($m[1]);
         $b = readJsonBody();
         $fullName = trim((string)($b['fullName'] ?? $b['full_name'] ?? ''));
@@ -2278,44 +2482,89 @@ try {
         $eventId = $evtRow ? (string)$evtRow['id'] : $eventKey;
         $eventSlug = $evtRow ? (string)$evtRow['slug'] : $eventKey;
         $eventTitle = $evtRow ? (string)$evtRow['title'] : $eventKey;
+        $maxCap = ($evtRow && $evtRow['max_capacity'] !== null && (int)$evtRow['max_capacity'] > 0)
+            ? (int)$evtRow['max_capacity']
+            : null;
+        $daysCount = $evtRow ? max(1, min(14, (int)($evtRow['days_count'] ?? 1))) : 1;
 
-        $regStatus = in_array((string)($b['status'] ?? ''), ['pending', 'approved'], true)
-            ? (string)$b['status']
-            : 'approved';
+        // Build public base URL for PDF ticket link
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = (string)($_SERVER['HTTP_HOST'] ?? 'api.gdglome.tg');
+        $scriptDir = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? ''))), '/');
+        $apiBase = $scheme . '://' . $host . ($scriptDir !== '' && $scriptDir !== '.' ? $scriptDir : '');
 
-        $ref = 'GDG-' . strtoupper(bin2hex(random_bytes(4)));
-        try {
-            $stmt = $pdo->prepare(
-                'INSERT INTO event_registrations (id, event_id, full_name, email, phone, organization, notes, status) VALUES (?,?,?,?,?,?,?,?)'
-            );
-            $stmt->execute([
-                $ref,
-                $eventId,
-                $fullName,
-                $email,
-                trim((string)($b['phone'] ?? '')),
-                trim((string)($b['organization'] ?? '')),
-                trim((string)($b['notes'] ?? '')),
-                $regStatus,
-            ]);
-        } catch (Throwable $colErr) {
-            $stmt = $pdo->prepare(
-                'INSERT INTO event_registrations (id, event_id, full_name, email, phone, organization, notes) VALUES (?,?,?,?,?,?,?)'
-            );
-            $stmt->execute([
-                $ref,
-                $eventId,
-                $fullName,
-                $email,
-                trim((string)($b['phone'] ?? '')),
-                trim((string)($b['organization'] ?? '')),
-                trim((string)($b['notes'] ?? '')),
-            ]);
+        // Check if already confirmed for this event (avoid taking 2 seats)
+        $dupStmt = $pdo->prepare(
+            "SELECT * FROM event_registrations
+             WHERE event_id = ? AND LOWER(email) = ? AND (status IS NULL OR status IN ('approved', 'confirmed'))
+             LIMIT 1"
+        );
+        $dupStmt->execute([$eventId, $email]);
+        $existingReg = $dupStmt->fetch();
+        if ($existingReg) {
+            $existingCode = (string)($existingReg['ticket_code'] ?? '');
+            if ($existingCode === '') {
+                $existingCode = generateUniqueTicketCode($pdo);
+                $pdo->prepare('UPDATE event_registrations SET ticket_code = ? WHERE id = ?')->execute([$existingCode, (string)$existingReg['id']]);
+            }
+            $confirmedNow = getConfirmedRegistrationCount($pdo, $eventId);
+            $remaining = $maxCap !== null ? max(0, $maxCap - $confirmedNow) : null;
+            $ticketPdfUrl = $apiBase . '/tickets/' . rawurlencode($existingCode) . '/pdf';
+            jsonSuccess([
+                'alreadyRegistered' => true,
+                'reference' => (string)$existingReg['id'],
+                'ticketCode' => $existingCode,
+                'ticketPdfUrl' => $ticketPdfUrl,
+                'status' => 'approved',
+                'remaining' => $remaining,
+                'maxCapacity' => $maxCap,
+                'daysCount' => $daysCount,
+                'registration' => [
+                    'id' => (string)$existingReg['id'],
+                    'eventId' => $eventId,
+                    'fullName' => (string)$existingReg['full_name'],
+                    'email' => (string)$existingReg['email'],
+                    'ticketCode' => $existingCode,
+                    'status' => 'approved',
+                ],
+                'participantEmailSent' => false,
+            ], 200);
         }
 
+        // Enforce max_capacity strictly (zero overbooking!)
+        $confirmedBefore = getConfirmedRegistrationCount($pdo, $eventId);
+        if ($maxCap !== null && $confirmedBefore >= $maxCap) {
+            http_response_code(409);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode([
+                'ok' => false,
+                'full' => true,
+                'remaining' => 0,
+                'maxCapacity' => $maxCap,
+                'message' => 'Complet — Places terminées',
+                'error' => 'Complet — Places terminées',
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        // Direct registration is immediately confirmed
+        $regStatus = 'approved';
+        $ref = 'GDG-' . strtoupper(bin2hex(random_bytes(4)));
+        $ticketCode = generateUniqueTicketCode($pdo);
+        $phone = trim((string)($b['phone'] ?? ''));
+        $organization = trim((string)($b['organization'] ?? ''));
+        $notes = trim((string)($b['notes'] ?? ''));
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO event_registrations (id, event_id, full_name, email, phone, organization, notes, status, ticket_code)
+             VALUES (?,?,?,?,?,?,?,?,?)'
+        );
+        $stmt->execute([$ref, $eventId, $fullName, $email, $phone, $organization, $notes, $regStatus, $ticketCode]);
+
+        $confirmedAfter = getConfirmedRegistrationCount($pdo, $eventId);
         if ($evtRow) {
             try {
-                $pdo->prepare('UPDATE events SET registered = COALESCE(registered, 0) + 1 WHERE id = ?')->execute([$eventId]);
+                $pdo->prepare('UPDATE events SET registered = ? WHERE id = ?')->execute([$confirmedAfter, $eventId]);
             } catch (Throwable $e) {
                 // non-blocking
             }
@@ -2328,32 +2577,51 @@ try {
                 'full_name' => $fullName,
                 'name' => $fullName,
                 'email' => $email,
-                'reference' => $ref,
+                'reference' => $ticketCode,
             ], $eventSlug);
         } catch (Throwable $e) {
             // non-blocking
         }
 
-        // Automatisation 2 : Email HTML de confirmation au participant
+        $eventForTicket = $evtRow ?: [
+            'id' => $eventId,
+            'slug' => $eventSlug,
+            'title' => $eventTitle,
+            'event_date' => date('Y-m-d'),
+            'days_count' => $daysCount,
+            'start_time' => '09:00',
+            'end_time' => '16:00',
+            'venue' => 'Lomé, Togo',
+            'image' => '',
+        ];
+        $regForTicket = [
+            'id' => $ref,
+            'ticket_code' => $ticketCode,
+            'full_name' => $fullName,
+            'email' => $email,
+            'status' => $regStatus,
+        ];
+
+        $ticketPdfUrl = $apiBase . '/tickets/' . rawurlencode($ticketCode) . '/pdf';
+        $attachments = [];
+        try {
+            $pdfBytes = generateGdgTicketPdf($eventForTicket, $regForTicket);
+            $attachments[] = [
+                'filename' => "ticket-gdg-{$ticketCode}.pdf",
+                'contentType' => 'application/pdf',
+                'data' => $pdfBytes,
+            ];
+        } catch (Throwable $e) {
+            // continue even if PDF attachment fails
+        }
+
         $participantEmailSent = sendParticipantRegistrationEmail(
-            $evtRow ?: [
-                'id' => $eventId,
-                'slug' => $eventSlug,
-                'title' => $eventTitle,
-                'event_date' => date('Y-m-d'),
-                'start_time' => '09:00',
-                'end_time' => '16:00',
-                'venue' => 'Lomé, Togo',
-                'image' => '',
-            ],
-            [
-                'id' => $ref,
-                'full_name' => $fullName,
-                'email' => $email,
-                'status' => $regStatus,
-            ],
+            $eventForTicket,
+            $regForTicket,
             'confirmation',
-            $pdo
+            $pdo,
+            $attachments,
+            $ticketPdfUrl
         );
 
         try {
@@ -2365,17 +2633,247 @@ try {
                 $email,
                 'email',
                 $participantEmailSent ? 'sent' : 'failed',
-                safeSubstr("Confirmation inscription ({$regStatus}) : {$eventTitle} [{$ref}]", 0, 240),
+                safeSubstr("Confirmation + Ticket PDF ({$ticketCode}) : {$eventTitle}", 0, 240),
             ]);
         } catch (Throwable $e) {
             // non-blocking
         }
 
+        $remaining = $maxCap !== null ? max(0, $maxCap - $confirmedAfter) : null;
+
         jsonSuccess([
             'reference' => $ref,
+            'ticketCode' => $ticketCode,
+            'ticketPdfUrl' => $ticketPdfUrl,
             'status' => $regStatus,
+            'remaining' => $remaining,
+            'maxCapacity' => $maxCap,
+            'daysCount' => $daysCount,
+            'registration' => [
+                'id' => $ref,
+                'eventId' => $eventId,
+                'fullName' => $fullName,
+                'email' => $email,
+                'phone' => $phone,
+                'organization' => $organization,
+                'ticketCode' => $ticketCode,
+                'status' => $regStatus,
+            ],
             'participantEmailSent' => $participantEmailSent,
         ], 201);
+    }
+
+    // 12d. Admin Check-in multi-jours (super_admin, manage_events, ou manage_checkin)
+    if ($method === 'GET' && preg_match('#^/admin/events/([^/]+)/checkin-list$#', $path, $m)) {
+        $admin = requireAdminUser($pdo);
+        $perms = $admin['permissions'] ?? [];
+        if (($admin['role'] ?? '') !== 'super_admin' && empty($perms['manage_events']) && empty($perms['manage_checkin'])) {
+            jsonError('Permission requise : manage_checkin ou manage_events.', 403);
+        }
+        ensureTicketsAndCheckinSchema($pdo);
+
+        $eventKey = urldecode($m[1]);
+        $evtStmt = $pdo->prepare('SELECT * FROM events WHERE id = ? OR slug = ? LIMIT 1');
+        $evtStmt->execute([$eventKey, $eventKey]);
+        $evtRow = $evtStmt->fetch();
+        if (!$evtRow) {
+            jsonError('Événement introuvable.', 404);
+        }
+
+        $eventId = (string)$evtRow['id'];
+        $daysCount = max(1, min(14, (int)($evtRow['days_count'] ?? 1)));
+        $maxCap = ($evtRow['max_capacity'] !== null && (int)$evtRow['max_capacity'] > 0)
+            ? (int)$evtRow['max_capacity']
+            : null;
+        $q = trim((string)($_GET['q'] ?? ''));
+
+        $sql = "SELECT * FROM event_registrations
+                WHERE (event_id = ? OR event_id = ?)
+                  AND (status IS NULL OR status IN ('approved', 'confirmed'))";
+        $params = [$eventId, (string)$evtRow['slug']];
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            $sql .= ' AND (full_name LIKE ? OR email LIKE ? OR ticket_code LIKE ? OR phone LIKE ? OR id LIKE ?)';
+            array_push($params, $like, $like, $like, $like, $like);
+        }
+        $sql .= ' ORDER BY full_name ASC, created_at DESC';
+        $regStmt = $pdo->prepare($sql);
+        $regStmt->execute($params);
+        $regs = $regStmt->fetchAll();
+
+        $chkStmt = $pdo->prepare('SELECT * FROM event_checkins WHERE event_id = ?');
+        $chkStmt->execute([$eventId]);
+        $allCheckins = $chkStmt->fetchAll();
+
+        $checkinsByReg = [];
+        $dayCounts = [];
+        for ($d = 1; $d <= $daysCount; $d++) {
+            $dayCounts[$d] = 0;
+        }
+        foreach ($allCheckins as $c) {
+            $rid = (string)$c['registration_id'];
+            $dn = (int)$c['day_number'];
+            $isChecked = !isset($c['checked']) || (int)$c['checked'] === 1;
+            if ($isChecked && !empty($c['checked_in_at'])) {
+                if (isset($dayCounts[$dn])) {
+                    $dayCounts[$dn]++;
+                }
+                $checkinsByReg[$rid][(string)$dn] = [
+                    'checkedInAt' => (string)$c['checked_in_at'],
+                    'by' => (string)($c['checked_in_by_name'] ?? ''),
+                    'welcomeEmailSent' => (bool)(int)($c['welcome_email_sent'] ?? 0),
+                ];
+            }
+        }
+
+        $totalRegistered = getConfirmedRegistrationCount($pdo, $eventId);
+        $waitlistCount = getEventWaitlistCount($pdo, $eventId);
+
+        $participants = array_map(static function (array $r) use ($checkinsByReg): array {
+            $rid = (string)$r['id'];
+            return [
+                'id' => $rid,
+                'ticketCode' => (string)($r['ticket_code'] ?: $rid),
+                'fullName' => (string)$r['full_name'],
+                'email' => (string)$r['email'],
+                'phone' => (string)($r['phone'] ?? ''),
+                'organization' => (string)($r['organization'] ?? ''),
+                'registeredAt' => (string)($r['created_at'] ?? ''),
+                'checkins' => $checkinsByReg[$rid] ?? (object)[],
+            ];
+        }, $regs);
+
+        $dayStats = [];
+        for ($d = 1; $d <= $daysCount; $d++) {
+            $dayStats[] = [
+                'dayNumber' => $d,
+                'checkedInCount' => $dayCounts[$d],
+            ];
+        }
+
+        jsonSuccess([
+            'event' => [
+                'id' => $eventId,
+                'slug' => (string)$evtRow['slug'],
+                'title' => (string)$evtRow['title'],
+                'date' => substr((string)$evtRow['event_date'], 0, 10),
+                'endDate' => !empty($evtRow['end_date']) ? substr((string)$evtRow['end_date'], 0, 10) : null,
+                'venue' => (string)($evtRow['venue'] ?? ''),
+                'daysCount' => $daysCount,
+                'maxCapacity' => $maxCap,
+                'registeredCount' => $totalRegistered,
+                'remainingSpots' => $maxCap !== null ? max(0, $maxCap - $totalRegistered) : null,
+                'waitlistCount' => $waitlistCount,
+            ],
+            'dayStats' => $dayStats,
+            'participants' => $participants,
+        ]);
+    }
+
+    if ($method === 'POST' && preg_match('#^/admin/events/([^/]+)/checkin$#', $path, $m)) {
+        $admin = requireAdminUser($pdo);
+        $perms = $admin['permissions'] ?? [];
+        if (($admin['role'] ?? '') !== 'super_admin' && empty($perms['manage_events']) && empty($perms['manage_checkin'])) {
+            jsonError('Permission requise : manage_checkin ou manage_events.', 403);
+        }
+        ensureTicketsAndCheckinSchema($pdo);
+
+        $eventKey = urldecode($m[1]);
+        $evtStmt = $pdo->prepare('SELECT * FROM events WHERE id = ? OR slug = ? LIMIT 1');
+        $evtStmt->execute([$eventKey, $eventKey]);
+        $evtRow = $evtStmt->fetch();
+        if (!$evtRow) {
+            jsonError('Événement introuvable.', 404);
+        }
+
+        $eventId = (string)$evtRow['id'];
+        $daysCount = max(1, min(14, (int)($evtRow['days_count'] ?? 1)));
+        $b = readJsonBody();
+
+        $dayNumber = (int)($b['dayNumber'] ?? $b['day_number'] ?? 1);
+        if ($dayNumber < 1 || $dayNumber > $daysCount) {
+            jsonError("Jour invalide (1 à {$daysCount}).", 422);
+        }
+        $checked = array_key_exists('checked', $b) ? (bool)$b['checked'] : true;
+
+        $registrationId = trim((string)($b['registrationId'] ?? $b['registration_id'] ?? ''));
+        $rawTicketCode = trim((string)($b['ticketCode'] ?? $b['ticket_code'] ?? ''));
+        if ($rawTicketCode !== '' && preg_match('/(GDG-EVT-[A-Z0-9]+)/i', $rawTicketCode, $tm)) {
+            $rawTicketCode = strtoupper($tm[1]);
+        }
+
+        $reg = null;
+        if ($registrationId !== '') {
+            $rStmt = $pdo->prepare('SELECT * FROM event_registrations WHERE id = ? AND (event_id = ? OR event_id = ?) LIMIT 1');
+            $rStmt->execute([$registrationId, $eventId, (string)$evtRow['slug']]);
+            $reg = $rStmt->fetch();
+        } elseif ($rawTicketCode !== '') {
+            $rStmt = $pdo->prepare('SELECT * FROM event_registrations WHERE (UPPER(ticket_code) = ? OR UPPER(id) = ?) AND (event_id = ? OR event_id = ?) LIMIT 1');
+            $rStmt->execute([strtoupper($rawTicketCode), strtoupper($rawTicketCode), $eventId, (string)$evtRow['slug']]);
+            $reg = $rStmt->fetch();
+        } else {
+            jsonError('registrationId ou ticketCode requis.', 422);
+        }
+
+        if (!$reg) {
+            jsonError('Participant introuvable pour cet événement.', 404);
+        }
+
+        $rid = (string)$reg['id'];
+        $staffId = isset($admin['id']) && is_numeric($admin['id']) ? (int)$admin['id'] : null;
+        $staffName = trim((string)($admin['name'] ?? $admin['full_name'] ?? $admin['email'] ?? 'Équipe Check-in'));
+        // Africa/Lome is UTC+0
+        $nowUtc = gmdate('Y-m-d H:i:s');
+
+        $existingChk = $pdo->prepare('SELECT * FROM event_checkins WHERE registration_id = ? AND day_number = ? LIMIT 1');
+        $existingChk->execute([$rid, $dayNumber]);
+        $chkRow = $existingChk->fetch();
+
+        $welcomeEmailSent = false;
+        if ($checked) {
+            $alreadySentWelcome = $chkRow && (int)($chkRow['welcome_email_sent'] ?? 0) === 1;
+            if ($chkRow) {
+                $pdo->prepare(
+                    'UPDATE event_checkins SET checked = 1, checked_in_by_id = ?, checked_in_by_name = ?, checked_in_at = ? WHERE id = ?'
+                )->execute([$staffId, $staffName, $nowUtc, (int)$chkRow['id']]);
+            } else {
+                $pdo->prepare(
+                    'INSERT INTO event_checkins (event_id, registration_id, day_number, checked, checked_in_by_id, checked_in_by_name, checked_in_at, welcome_email_sent)
+                     VALUES (?, ?, ?, 1, ?, ?, ?, 0)'
+                )->execute([$eventId, $rid, $dayNumber, $staffId, $staffName, $nowUtc]);
+            }
+
+            if (!$alreadySentWelcome) {
+                $sent = sendCheckinWelcomeEmail($evtRow, $reg, $dayNumber, $daysCount);
+                if ($sent) {
+                    $pdo->prepare(
+                        'UPDATE event_checkins SET welcome_email_sent = 1 WHERE registration_id = ? AND day_number = ?'
+                    )->execute([$rid, $dayNumber]);
+                    $welcomeEmailSent = true;
+                }
+            }
+        } else {
+            if ($chkRow) {
+                // Keep welcome_email_sent intact so re-checking NEVER sends a duplicate email!
+                $pdo->prepare(
+                    'UPDATE event_checkins SET checked = 0, checked_in_at = NULL WHERE id = ?'
+                )->execute([(int)$chkRow['id']]);
+            }
+        }
+
+        jsonSuccess([
+            'checked' => $checked,
+            'dayNumber' => $dayNumber,
+            'checkedInAt' => $checked ? $nowUtc : null,
+            'checkedInBy' => $checked ? $staffName : null,
+            'welcomeEmailSent' => $welcomeEmailSent,
+            'participant' => [
+                'id' => $rid,
+                'ticketCode' => (string)($reg['ticket_code'] ?: $rid),
+                'fullName' => (string)$reg['full_name'],
+                'email' => (string)$reg['email'],
+            ],
+        ]);
     }
 
     if ($method === 'GET' && preg_match('#^/admin/events/([^/]+)/registrations$#', $path, $m)) {

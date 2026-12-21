@@ -48,6 +48,10 @@ export interface AdminEvent {
   venue: string;
   address?: string;
   capacity?: number;
+  maxCapacity?: number | null;
+  daysCount?: number;
+  remainingSpots?: number | null;
+  waitlistCount?: number;
   format: string;
   description: string;
   status: "upcoming" | "past";
