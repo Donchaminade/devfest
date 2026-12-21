@@ -23,7 +23,7 @@ const inputCls =
 
 export function ContactForm({ contactEmail }: { contactEmail: string }) {
   const [fields, setFields] = useState<Fields>({ name: "", email: "", subject: "", message: "" });
-  const [website, setWebsite] = useState(""); // pot de miel anti-spam
+  const [trap, setTrap] = useState(""); // pot de miel anti-spam
   const [errors, setErrors] = useState<Errors>({});
   const [touched, setTouched] = useState<Partial<Record<keyof Fields, boolean>>>({});
   const [sending, setSending] = useState(false);
@@ -68,7 +68,7 @@ export function ContactForm({ contactEmail }: { contactEmail: string }) {
           email: fields.email.trim(),
           subject: fields.subject.trim(),
           message: fields.message.trim(),
-          website,
+          gdg_extra: trap,
         }),
       });
       const json = await res.json().catch(() => null);
@@ -238,15 +238,18 @@ export function ContactForm({ contactEmail }: { contactEmail: string }) {
 
       {/* Pot de miel anti-spam : invisible pour les visiteurs, rempli uniquement par les robots. */}
       <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
-        <label htmlFor="contact-website">Site web</label>
+        <label htmlFor="contact-gdg-extra">Ne pas remplir</label>
         <input
-          id="contact-website"
-          name="website"
+          id="contact-gdg-extra"
+          name="gdg_extra"
           type="text"
           tabIndex={-1}
           autoComplete="off"
-          value={website}
-          onChange={(e) => setWebsite(e.target.value)}
+          data-lpignore="true"
+          data-1p-ignore="true"
+          data-form-type="other"
+          value={trap}
+          onChange={(e) => setTrap(e.target.value)}
         />
       </div>
 

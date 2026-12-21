@@ -1977,44 +1977,69 @@ try {
         ensureContactSchema($pdo);
         $b = readJsonBody();
         // Pot de miel anti-spam : un robot remplit ce champ caché. On répond comme un succès sans rien enregistrer.
-        $trap = trim((string)($b['website'] ?? $b['company_website'] ?? ''));
+        // Nom neutre (gdg_extra) pour éviter tout remplissage automatique du navigateur ; « website » conservé par compatibilité.
+        $trap = trim((string)($b['gdg_extra'] ?? $b['website'] ?? $b['company_website'] ?? ''));
         if ($trap !== '') {
             jsonSuccess(['ok' => true, 'id' => 0], 201);
         }
-        // Limitation par visiteur : IP transmise par le relais du site public (X-Forwarded-For), sinon REMOTE_ADDR.
-        $visitorIp = analyticsClientIp();
+        // Limitation anti-spam (fenêtre de 15 minutes), vérifiée avant validation mais comptabilisée
+        // uniquement pour les messages acceptés (une saisie invalide ne consomme pas le quota) :
+        //  - 5 messages par visiteur. L'IP transmise par X-Forwarded-For n'est fiable que si elle vient du relais
+        //    du site public ; pour empêcher un contournement en faisant varier cet en-tête, un plafond global
+        //    par adresse de connexion (REMOTE_ADDR) et par adresse email s'applique aussi.
+        $visitorIp = substr(analyticsClientIp(), 0, 40);
+        $remoteIp = substr(clientIp(), 0, 40);
         $since = date('Y-m-d H:i:s', time() - 900);
         $rl = $pdo->prepare('SELECT COUNT(*) AS cnt FROM login_attempts WHERE ip_address = ? AND bucket = ? AND attempted_at >= ?');
-        $rl->execute([substr($visitorIp, 0, 64), 'public_contact', $since]);
-        if ((int)($rl->fetch()['cnt'] ?? 0) >= 5) {
-            jsonError('Trop de messages envoyés. Réessayez dans quelques minutes ou écrivez-nous directement par email.', 429);
+        $tooMany = 'Trop de messages envoyés. Réessayez dans quelques minutes ou écrivez-nous directement par email.';
+        foreach ([[$visitorIp, 'public_contact', 5], [$remoteIp, 'public_contact_src', 40]] as $rule) {
+            [$key, $bucket, $max] = $rule;
+            $rl->execute([$key, $bucket, $since]);
+            if ((int)($rl->fetch()['cnt'] ?? 0) >= $max) jsonError($tooMany, 429);
         }
-        $pdo->prepare('INSERT INTO login_attempts (ip_address, bucket, attempted_at) VALUES (?, ?, NOW())')->execute([substr($visitorIp, 0, 64), 'public_contact']);
-        $name = contactCut(strip_tags((string)($b['name'] ?? '')), 120);
+        $name = contactCut((string)($b['name'] ?? ''), 120);
         $email = strtolower(trim((string)($b['email'] ?? '')));
-        $subject = contactCut(strip_tags((string)($b['subject'] ?? '')), 180);
-        $message = trim((string)($b['message'] ?? ''));
-        $message = contactCut(strip_tags($message), 5000);
+        $subject = contactCut((string)($b['subject'] ?? ''), 180);
+        $message = contactCut((string)($b['message'] ?? ''), 5000);
+        $name = trim(preg_replace('/[\r\n\t]+/', ' ', $name) ?? $name);
+        $subject = trim(preg_replace('/[\r\n\t]+/', ' ', $subject) ?? $subject);
         $len = fn(string $v): int => function_exists('mb_strlen') ? mb_strlen($v, 'UTF-8') : strlen($v);
         if ($len($name) < 2) jsonError('Veuillez indiquer votre nom complet.', 422);
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190 || preg_match('/[
-]/', $email)) {
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190 || preg_match('/[\r\n]/', $email)) {
             jsonError('Veuillez indiquer une adresse email valide.', 422);
         }
         if ($len($subject) < 3) jsonError('Veuillez indiquer le sujet de votre message (3 caractères minimum).', 422);
         if ($len($message) < 10) jsonError('Votre message doit contenir au moins 10 caractères.', 422);
+        $emailKey = 'e:' . substr(hash('sha256', $email), 0, 40);
+        $rl->execute([$emailKey, 'public_contact_email', $since]);
+        if ((int)($rl->fetch()['cnt'] ?? 0) >= 5) jsonError($tooMany, 429);
+        $ins = $pdo->prepare('INSERT INTO login_attempts (ip_address, bucket, attempted_at) VALUES (?, ?, NOW())');
+        $ins->execute([$visitorIp, 'public_contact']);
+        $ins->execute([$remoteIp, 'public_contact_src']);
+        $ins->execute([$emailKey, 'public_contact_email']);
         $stmt = $pdo->prepare('INSERT INTO contact_messages (name, email, subject, message, status, ip_hash) VALUES (?, ?, ?, ?, ?, ?)');
         $stmt->execute([$name, $email, $subject, $message, 'new', contactIpHash()]);
         $id = (int)$pdo->lastInsertId();
+        // Répond au visiteur dès que le message est enregistré, puis envoie la notification email
+        // (l'envoi SMTP peut être lent : le visiteur ne doit pas croire à un échec et renvoyer le formulaire).
+        $recipient = contactNotificationRecipient($pdo);
+        if (function_exists('fastcgi_finish_request')) {
+            http_response_code(201);
+            echo json_encode(['ok' => true, 'data' => ['ok' => true, 'id' => $id]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            fastcgi_finish_request();
+        } else {
+            ignore_user_abort(true);
+        }
         $sent = false;
         try {
-            $sent = sendContactAdminNotificationEmail(['name' => $name, 'email' => $email, 'subject' => $subject, 'message' => $message], contactNotificationRecipient($pdo));
+            $sent = sendContactAdminNotificationEmail(['name' => $name, 'email' => $email, 'subject' => $subject, 'message' => $message], $recipient);
         } catch (Throwable $e) {
             $sent = false;
         }
         if ($sent) {
             try { $pdo->prepare('UPDATE contact_messages SET email_sent = 1 WHERE id = ?')->execute([$id]); } catch (Throwable $e) {}
         }
+        if (function_exists('fastcgi_finish_request')) exit;
         jsonSuccess(['ok' => true, 'id' => $id, 'emailSent' => $sent], 201);
     }
 

@@ -25,7 +25,7 @@ export async function POST(request: Request) {
         ...(userAgent ? { "User-Agent": userAgent } : {}),
         ...(forwardedFor ? { "X-Forwarded-For": forwardedFor } : {}),
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...(body as Record<string, unknown>), website: undefined, company_website: undefined }),
       cache: "no-store",
       signal: AbortSignal.timeout(20000),
     });

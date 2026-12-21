@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   CheckCircle2,
@@ -135,6 +135,16 @@ export function ContactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnaut
   const [loadingInfo, setLoadingInfo] = useState(true);
   const [savingInfo, setSavingInfo] = useState(false);
   const [infoError, setInfoError] = useState("");
+  const [infoLoadFailed, setInfoLoadFailed] = useState(false);
+
+  // Les fonctions reçues de la console (authHeaders, onUnauthorized, onUnreadChange) changent à chaque rendu :
+  // on les lit via une ref pour ne pas relancer les chargements (et écraser une saisie en cours).
+  const cbRef = useRef({ authHeaders, onUnauthorized, onUnreadChange });
+  cbRef.current = { authHeaders, onUnauthorized, onUnreadChange };
+  const savedRef = useRef<ContactFields | null>(null);
+  const draftRef = useRef<ContactFields>(DEFAULT_CONTACT_FIELDS);
+  savedRef.current = saved;
+  draftRef.current = draft;
 
   const loadMessages = useCallback(async () => {
     if (!apiUrl) {
@@ -145,9 +155,9 @@ export function ContactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnaut
     setLoadingMsgs(true);
     setMsgError("");
     try {
-      const res = await fetch(apiUrl + "/admin/contact-messages", { headers: authHeaders(), cache: "no-store" });
+      const res = await fetch(apiUrl + "/admin/contact-messages", { headers: cbRef.current.authHeaders(), cache: "no-store" });
       if (res.status === 401) {
-        onUnauthorized?.();
+        cbRef.current.onUnauthorized?.();
         return;
       }
       const json = await res.json().catch(() => null);
@@ -163,13 +173,13 @@ export function ContactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnaut
       setMessages(list);
       const u = typeof d.unreadCount === "number" ? d.unreadCount : list.filter((m: ContactMessage) => m.status === "new").length;
       setUnread(u);
-      onUnreadChange?.(u);
+      cbRef.current.onUnreadChange?.(u);
     } catch (e) {
       setMsgError(e instanceof Error ? e.message : "Impossible de charger les messages.");
     } finally {
       setLoadingMsgs(false);
     }
-  }, [apiUrl, authHeaders, onUnauthorized, onUnreadChange]);
+  }, [apiUrl]);
 
   const loadInfo = useCallback(async () => {
     if (!apiUrl) {
@@ -178,15 +188,21 @@ export function ContactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnaut
     }
     setLoadingInfo(true);
     setInfoError("");
+    setInfoLoadFailed(false);
     try {
       const res = await fetch(apiUrl + "/contact-info?_=" + Date.now(), { headers: { Accept: "application/json" }, cache: "no-store" });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error("Impossible de lire les coordonnées.");
       const next = normalizeContactFields((json.data ?? json) as Record<string, unknown>);
+      const prevSaved = savedRef.current;
+      const keys = Object.keys(DEFAULT_CONTACT_FIELDS) as (keyof ContactFields)[];
+      const dirtyNow = !!prevSaved && keys.some((k) => draftRef.current[k] !== prevSaved[k]);
       setSaved(next);
-      setDraft(next);
+      // Ne remplace pas une saisie en cours non enregistrée.
+      if (!dirtyNow) setDraft(next);
     } catch (e) {
       setInfoError(e instanceof Error ? e.message : "Impossible de lire les coordonnées.");
+      setInfoLoadFailed(true);
     } finally {
       setLoadingInfo(false);
     }
@@ -210,7 +226,7 @@ export function ContactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnaut
         body: JSON.stringify({ status }),
       });
       if (res.status === 401) {
-        onUnauthorized?.();
+        cbRef.current.onUnauthorized?.();
         return;
       }
       const json = await res.json().catch(() => null);
@@ -268,7 +284,10 @@ export function ContactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnaut
     }
   };
 
-  const dirty = !!saved && (Object.keys(DEFAULT_CONTACT_FIELDS) as (keyof ContactFields)[]).some((k) => draft[k] !== saved[k]);
+  const allKeys = Object.keys(DEFAULT_CONTACT_FIELDS) as (keyof ContactFields)[];
+  const dirty = saved
+    ? allKeys.some((k) => draft[k] !== saved[k])
+    : infoLoadFailed && allKeys.some((k) => draft[k] !== DEFAULT_CONTACT_FIELDS[k]);
 
   const saveInfo = async () => {
     if (!canEdit) return;
@@ -278,7 +297,12 @@ export function ContactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnaut
       const res = await fetch(apiUrl + "/settings", {
         method: "PUT",
         headers: authHeaders(),
-        body: JSON.stringify({ ...draft, contactOnly: true }),
+        // Si la lecture initiale a échoué, n'envoie que les champs modifiés pour ne pas écraser les autres.
+        body: JSON.stringify(
+          saved
+            ? { ...draft, contactOnly: true }
+            : { ...Object.fromEntries(allKeys.filter((k) => draft[k] !== DEFAULT_CONTACT_FIELDS[k]).map((k) => [k, draft[k]])), contactOnly: true }
+        ),
       });
       if (res.status === 401) {
         onUnauthorized?.();
@@ -494,9 +518,6 @@ export function ContactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnaut
                   <div className="flex flex-wrap gap-2 border-t border-[#E5E7EB] px-5 py-3">
                     <a
                       href={mailtoFor(selected)}
-                      onClick={() => {
-                        if (canEdit && selected.status !== "replied") void setStatus(selected, "replied", true);
-                      }}
                       className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#4285F4] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1A73E8]"
                     >
                       <Reply className="h-3.5 w-3.5" aria-hidden="true" />
@@ -564,8 +585,18 @@ export function ContactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnaut
           </div>
 
           {infoError && (
-            <div role="alert" className="mt-4 rounded-xl border border-[#F5C6C2] bg-[#FCE8E6] px-4 py-3 text-sm text-[#C5221F]">
-              {infoError}
+            <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F5C6C2] bg-[#FCE8E6] px-4 py-3 text-sm text-[#C5221F]">
+              <span>{infoError}</span>
+              {infoLoadFailed && (
+                <button
+                  type="button"
+                  onClick={() => void loadInfo()}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#F5C6C2] bg-white px-3 py-1.5 text-xs font-semibold text-[#C5221F] hover:bg-[#FFF5F4] cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Réessayer
+                </button>
+              )}
             </div>
           )}
 

@@ -43,18 +43,26 @@ export function withWhatsAppText(url: string, message: string): string {
   return url + (url.includes("?") ? "&" : "?") + "text=" + encodeURIComponent(message);
 }
 
+// Petit cache mémoire (30 s) : le footer est rendu sur chaque page publique,
+// on évite ainsi un appel API à chaque navigation et on sert la dernière valeur connue si l'API ralentit.
+let cached: { at: number; value: ContactInfo } | null = null;
+const CACHE_TTL_MS = 30_000;
+
 /** Charge les coordonnées depuis l'API GDG Lomé, avec repli sur les valeurs par défaut. */
 export async function fetchContactInfo(): Promise<ContactInfo> {
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return { ...cached.value };
   try {
     const res = await fetch(getServerApiBase() + "/contact-info", {
       headers: { Accept: "application/json" },
       cache: "no-store",
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(2500),
     });
-    if (!res.ok) return { ...DEFAULT_CONTACT_INFO };
+    if (!res.ok) return cached ? { ...cached.value } : { ...DEFAULT_CONTACT_INFO };
     const json = await res.json();
-    return normalizeContactInfo((json?.data ?? json) as Partial<Record<keyof ContactInfo, unknown>>);
+    const value = normalizeContactInfo((json?.data ?? json) as Partial<Record<keyof ContactInfo, unknown>>);
+    cached = { at: Date.now(), value };
+    return { ...value };
   } catch {
-    return { ...DEFAULT_CONTACT_INFO };
+    return cached ? { ...cached.value } : { ...DEFAULT_CONTACT_INFO };
   }
 }
