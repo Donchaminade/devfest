@@ -3,11 +3,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ShoppingBag } from "lucide-react";
 import {
+  fetchServerBoutiqueEnabled,
   fetchServerGoodieBySlug,
   resolveAbsoluteImageUrl,
 } from "@/lib/server-api";
 import { getGoodieSlug } from "@/lib/goodies";
 import { getSiteUrl } from "@/lib/site-url";
+import { BoutiqueClosed } from "@/components/BoutiqueClosed";
 import { GoodieDetailClient } from "./GoodieDetailClient";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +19,15 @@ interface PageProps {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const boutiqueEnabled = await fetchServerBoutiqueEnabled();
+  if (!boutiqueEnabled) {
+    return {
+      title: "Boutique temporairement fermée — GDG Lomé",
+      description:
+        "Aucun goodie n'est actuellement en vente. Revenez bientôt pour découvrir les prochaines collections des éditions GDG Lomé & DevFest.",
+    };
+  }
+
   const { slug } = await params;
   const { item } = await fetchServerGoodieBySlug(slug);
 
@@ -67,6 +78,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 export default async function GoodieDetailPage({ params }: PageProps) {
+  const boutiqueEnabled = await fetchServerBoutiqueEnabled();
+  if (!boutiqueEnabled) {
+    return <BoutiqueClosed />;
+  }
+
   const { slug } = await params;
   const { item, allGoodies } = await fetchServerGoodieBySlug(slug);
 

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useSiteData } from "@/lib/store";
 import { DEFAULT_SITE_SETTINGS } from "@/lib/seed-data";
+import { getSiteUrl } from "@/lib/site-url";
 import { GeneralSponsorsShowcase } from "@/components/SponsorsShowcase";
 import { categoryColor, formatShortDateParts } from "@/lib/format";
 import { TunnelLines } from "@/components/TunnelDecor";
@@ -171,8 +172,26 @@ export default function HomePage() {
     : DEFAULT_SITE_SETTINGS.homeCtas!;
 
   const boutiqueEnabled = settings.boutiqueEnabled !== false;
-  const pointsToBoutique = (cta?: HomeCtaButton) =>
-    !!cta && /^\/boutique(\/|[?#]|$)/.test((cta.url || "").trim());
+  const pointsToBoutique = (cta?: HomeCtaButton) => {
+    if (!cta) return false;
+    const raw = (cta.url || "").trim();
+    if (!raw) return false;
+    if (/^\/boutique(\/|[?#]|$)/i.test(raw)) return true;
+    try {
+      const siteUrl = getSiteUrl();
+      const parsed = new URL(raw, siteUrl);
+      if (!/^https?:$/i.test(parsed.protocol)) return false;
+      if (!/^\/boutique(\/|$)/i.test(parsed.pathname)) return false;
+      const normalizeHost = (host: string) => host.toLowerCase().replace(/^www\./, "");
+      const allowedHosts = new Set<string>([normalizeHost(new URL(siteUrl).hostname)]);
+      if (typeof window !== "undefined" && window.location.hostname) {
+        allowedHosts.add(normalizeHost(window.location.hostname));
+      }
+      return allowedHosts.has(normalizeHost(parsed.hostname));
+    } catch {
+      return false;
+    }
+  };
   const findCta = (id: string) => {
     const cta = ctas.find((c) => c.id === id);
     return !boutiqueEnabled && pointsToBoutique(cta) ? undefined : cta;

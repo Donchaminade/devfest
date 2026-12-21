@@ -159,6 +159,25 @@ export async function fetchServerLostFoundById(id: number): Promise<LostFoundIte
   return items.find((item) => item.id === id) ?? null;
 }
 
+export async function fetchServerBoutiqueEnabled(): Promise<boolean> {
+  const apiBase = getServerApiBase();
+  try {
+    const res = await fetch(`${apiBase}/settings`, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (!res.ok) return true;
+    const json = await res.json();
+    const raw = json?.data ?? json;
+    if (!raw || typeof raw !== "object") return true;
+    const value = (raw as LooseRecord).boutiqueEnabled ?? (raw as LooseRecord).boutique_enabled;
+    if (value === undefined || value === null) return true;
+    return asBool(value, true);
+  } catch {
+    return true;
+  }
+}
+
 export async function fetchServerGoodies(): Promise<GoodieItem[]> {
   const apiBase = getServerApiBase();
   try {

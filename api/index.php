@@ -1240,23 +1240,23 @@ try {
         if ($method === 'PUT') {
             $b = readJsonBody();
             // La gestion de la boutique (manage_goodies) peut activer/désactiver la boutique
-            // sans avoir la permission manage_settings : dans ce cas seul boutiqueEnabled est écrit.
+            // sans avoir la permission manage_settings : uniquement si le payload ne contient que boutiqueEnabled.
             $settingsUser = requireAdminUser($pdo);
             $canManageSettings = $settingsUser['role'] === 'super_admin' || !empty($settingsUser['permissions']['manage_settings']);
-            $boutiqueOnly = false;
-            if (!$canManageSettings) {
-                if (array_key_exists('boutiqueEnabled', $b) && !empty($settingsUser['permissions']['manage_goodies'])) {
-                    $boutiqueOnly = true;
-                } else {
-                    requirePermission($pdo, 'manage_settings');
+            $canManageGoodies = $canManageSettings || !empty($settingsUser['permissions']['manage_goodies']);
+            $isBoutiqueOnlyPayload = is_array($b) && count($b) === 1 && array_key_exists('boutiqueEnabled', $b);
+            if ($isBoutiqueOnlyPayload) {
+                if (!$canManageGoodies) {
+                    requirePermission($pdo, 'manage_goodies');
                 }
-            }
-            if ($boutiqueOnly) {
                 ensureBoutiqueColumn($pdo);
                 $pdo->exec('INSERT IGNORE INTO site_settings (id) VALUES (1)');
                 $bq = $pdo->prepare('UPDATE site_settings SET boutique_enabled = ? WHERE id = 1');
                 $bq->execute([!empty($b['boutiqueEnabled']) ? 1 : 0]);
                 jsonSuccess(['updated' => true]);
+            }
+            if (!$canManageSettings) {
+                requirePermission($pdo, 'manage_settings');
             }
             $stmt = $pdo->prepare(
                 'INSERT INTO site_settings (id, registration_url, registration_label, registration_active, registration_closed_label)

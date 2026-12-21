@@ -370,7 +370,7 @@ export default function AdminDashboardPage() {
     };
   };
 
-  const syncSettingsToApi = async (nextSettings: AdminDataBundle["settings"]) => {
+  const syncSettingsToApi = async (nextSettings: Partial<AdminDataBundle["settings"]>) => {
     if (!API_URL) return;
     setApiSyncStatus("syncing");
     try {
@@ -768,7 +768,9 @@ export default function AdminDashboardPage() {
     setData(next);
     saveLocalAdminData(next);
     if (settingsChanged) {
-      void syncSettingsToApi(next.settings);
+      const settingsPayload: Partial<AdminDataBundle["settings"]> = { ...next.settings };
+      delete settingsPayload.boutiqueEnabled;
+      void syncSettingsToApi(settingsPayload);
     }
     if (msg) notify(msg);
   };
@@ -824,7 +826,21 @@ export default function AdminDashboardPage() {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
-        persist({ ...INITIAL_ADMIN_DATA, ...parsed }, "Configuration importée avec succès.");
+        const importedSettings =
+          parsed?.settings && typeof parsed.settings === "object"
+            ? {
+                ...INITIAL_ADMIN_DATA.settings,
+                ...parsed.settings,
+                boutiqueEnabled: data.settings.boutiqueEnabled,
+              }
+            : {
+                ...INITIAL_ADMIN_DATA.settings,
+                boutiqueEnabled: data.settings.boutiqueEnabled,
+              };
+        persist(
+          { ...INITIAL_ADMIN_DATA, ...parsed, settings: importedSettings },
+          "Configuration importée avec succès."
+        );
       } catch {
         notify("Fichier JSON invalide.");
       }
@@ -3014,8 +3030,18 @@ export default function AdminDashboardPage() {
               {(() => {
                 const boutiqueOn = data.settings.boutiqueEnabled !== false;
                 const setBoutiqueEnabled = (next: boolean) => {
-                  persist(
-                    { ...data, settings: { ...data.settings, boutiqueEnabled: next } },
+                  if (isReadOnlyUser) {
+                    notify("Action bloquée : le rôle Lecteur est en consultation seule.");
+                    return;
+                  }
+                  const nextBundle: AdminDataBundle = {
+                    ...data,
+                    settings: { ...data.settings, boutiqueEnabled: next },
+                  };
+                  setData(nextBundle);
+                  saveLocalAdminData(nextBundle);
+                  void syncSettingsToApi({ boutiqueEnabled: next });
+                  notify(
                     next
                       ? "Boutique réactivée : elle est de nouveau visible sur le site public."
                       : "Boutique désactivée : elle est masquée du site public."
