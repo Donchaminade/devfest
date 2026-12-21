@@ -293,6 +293,7 @@ export default function AdminDashboardPage() {
     bio: "",
     contribution: "",
     photo: "",
+    email: "",
     roles: [] as string[],
     cellules: [] as string[],
     eventIds: [] as string[],
@@ -543,7 +544,7 @@ export default function AdminDashboardPage() {
           fetch(API_URL + "/admin/newsletter/subscribers", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/admin/newsletter/broadcasts", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/speakers", { cache: "no-store" }).catch(() => null),
-          fetch(API_URL + "/volunteers", { cache: "no-store" }).catch(() => null),
+          fetch(API_URL + "/volunteers", { headers, cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/goodies", { cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/archives", { cache: "no-store" }).catch(() => null),
           fetch(API_URL + "/gallery", { cache: "no-store" }).catch(() => null),
@@ -672,6 +673,7 @@ export default function AdminDashboardPage() {
                     roles: Array.isArray(r.roles) ? r.roles.map(String) : undefined,
                     cellules: Array.isArray(r.cellules) ? r.cellules.map(String) : undefined,
                     eventIds: Array.isArray(r.eventIds) ? r.eventIds.map(String) : [],
+                    email: str(r.email),
                   }))
                 : prev.volunteers,
             goodies:
@@ -719,6 +721,13 @@ export default function AdminDashboardPage() {
                     poster_url: r.poster_url ? str(r.poster_url) : r.posterUrl ? str(r.posterUrl) : null,
                     require_poster: Boolean(Number(r.require_poster ?? r.requirePoster ?? 0)),
                     updated_at: r.updated_at ? str(r.updated_at) : null,
+                    interval_days:
+                      r.interval_days === null || r.interval_days === undefined ? null : Number(r.interval_days),
+                    is_recurring: Boolean(r.is_recurring ?? r.isRecurring ?? false),
+                    is_countdown: Boolean(r.is_countdown ?? false),
+                    last_run_at: r.last_run_at ? str(r.last_run_at) : null,
+                    next_run_at: r.next_run_at ? str(r.next_run_at) : null,
+                    audience_count: r.audience_count === undefined || r.audience_count === null ? undefined : Number(r.audience_count),
                   }))
                 : prev.automations,
             events:
@@ -1011,6 +1020,7 @@ export default function AdminDashboardPage() {
       bio: "",
       contribution: "",
       photo: "",
+      email: "",
       roles: [],
       cellules: [],
       eventIds: [],
@@ -1047,6 +1057,7 @@ export default function AdminDashboardPage() {
       photo:
         volForm.photo.trim() ||
         "https://devfest-beta.vercel.app/images/devfest-2026-16.jpg",
+      email: volForm.email.trim().toLowerCase(),
     };
     const nextVols = editingVolId
       ? data.volunteers.map((v) => (v.id === editingVolId ? item : v))
@@ -2620,6 +2631,14 @@ export default function AdminDashboardPage() {
                     className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
                   />
                   <input
+                    type="email"
+                    placeholder="E-mail (pour rappels staff)"
+                    aria-label="E-mail (pour rappels staff)"
+                    value={volForm.email}
+                    onChange={(e) => setVolForm({ ...volForm, email: e.target.value })}
+                    className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                  />
+                  <input
                     type="text"
                     placeholder="Éditions (ex. DevFest 2026, DevFest 2025)"
                     value={volForm.editions}
@@ -2922,6 +2941,7 @@ export default function AdminDashboardPage() {
                                     bio: v.bio || "",
                                     contribution: v.contribution,
                                     photo: v.photo,
+                                    email: v.email || "",
                                     roles: v.roles || [v.role],
                                     cellules: v.cellules || [v.cellule],
                                     eventIds: v.eventIds || [],
