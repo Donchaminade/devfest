@@ -281,17 +281,18 @@ export function LegalPagesManager({ apiUrl, authHeaders, canEdit, onNotify, onUn
             {dirty && <span className="text-[11px] font-semibold text-[#B06000]">Modifications non enregistrées</span>}
             <button
               type="button"
-              onClick={() =>
-                save(
-                  {
-                    legalNoticeTitle: draft.legalNoticeTitle,
-                    legalNoticeContent: draft.legalNoticeContent,
-                    privacyPolicyTitle: draft.privacyPolicyTitle,
-                    privacyPolicyContent: draft.privacyPolicyContent,
-                  },
-                  "Pages légales enregistrées et publiées sur le site."
-                )
-              }
+              onClick={() => {
+                const payload: Partial<LegalFields> = {};
+                for (const k of [titleKey, contentKey]) {
+                  if (!saved || draft[k] !== saved[k]) {
+                    payload[k] = draft[k].trim() === (defaults[k] || "").trim() ? "" : draft[k];
+                  }
+                }
+                void save(
+                  payload,
+                  doc === "legal" ? "Mentions légales enregistrées et publiées sur le site." : "Politique de confidentialité enregistrée et publiée sur le site."
+                );
+              }}
               disabled={!canEdit || saving || loading || !dirty}
               className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#111827] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#1F2937] disabled:opacity-50"
             >

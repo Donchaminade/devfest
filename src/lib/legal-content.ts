@@ -47,6 +47,7 @@ export function parseLegalMarkdown(source: string): LegalBlock[] {
   const blocks: LegalBlock[] = [];
   let paragraph: string[] = [];
   let list: string[] = [];
+  const seen = new Map<string, number>();
   const flushParagraph = () => {
     if (paragraph.length) blocks.push({ type: "paragraph", text: paragraph.join(" ") });
     paragraph = [];
@@ -67,7 +68,10 @@ export function parseLegalMarkdown(source: string): LegalBlock[] {
       flushParagraph();
       flushList();
       const text = h[2].replace(/\s*#+\s*$/, "").trim();
-      blocks.push({ type: "heading", level: h[1].length >= 3 ? 3 : 2, text, id: slugifyHeading(text) });
+      const base = slugifyHeading(text) || "section";
+      const n = (seen.get(base) || 0) + 1;
+      seen.set(base, n);
+      blocks.push({ type: "heading", level: h[1].length >= 3 ? 3 : 2, text, id: n > 1 ? base + "-" + n : base });
       continue;
     }
     const li = /^(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line);

@@ -1876,20 +1876,20 @@ try {
                     requirePermission($pdo, 'manage_settings');
                 }
             }
-            // Pages légales seules (Mentions légales & Confidentialité) : ne pas écraser les réglages d'inscription.
-            $legalOnly = legalHasAnyKey($b) && !array_key_exists('registrationUrl', $b) && !array_key_exists('registrationActive', $b)
-                && !array_key_exists('registrationLabel', $b) && !array_key_exists('registrationClosedLabel', $b);
-            if ($legalOnly) {
-                saveLegalPages($pdo, $b);
-                // Journal d'activité : enregistré automatiquement par auditBeginRequest (PUT /settings).
-                jsonSuccess(['updated' => true] + legalPagesFromDb($pdo));
-            }
             if ($boutiqueOnly) {
                 ensureBoutiqueColumn($pdo);
                 $pdo->exec('INSERT IGNORE INTO site_settings (id) VALUES (1)');
                 $bq = $pdo->prepare('UPDATE site_settings SET boutique_enabled = ? WHERE id = 1');
                 $bq->execute([!empty($b['boutiqueEnabled']) ? 1 : 0]);
                 jsonSuccess(['updated' => true]);
+            }
+            // Pages légales seules (Mentions légales & Confidentialité) : ne pas écraser les réglages d'inscription.
+            $legalOnly = $canManageSettings && legalHasAnyKey($b) && !array_key_exists('registrationUrl', $b) && !array_key_exists('registrationActive', $b)
+                && !array_key_exists('registrationLabel', $b) && !array_key_exists('registrationClosedLabel', $b);
+            if ($legalOnly) {
+                saveLegalPages($pdo, $b);
+                // Journal d'activité : enregistré automatiquement par auditBeginRequest (PUT /settings).
+                jsonSuccess(['updated' => true] + legalPagesFromDb($pdo));
             }
             $stmt = $pdo->prepare(
                 'INSERT INTO site_settings (id, registration_url, registration_label, registration_active, registration_closed_label)
@@ -1930,9 +1930,8 @@ try {
                 $bq = $pdo->prepare('UPDATE site_settings SET boutique_enabled = ? WHERE id = 1');
                 $bq->execute([!empty($b['boutiqueEnabled']) ? 1 : 0]);
             }
-            if (legalHasAnyKey($b)) {
-                saveLegalPages($pdo, $b);
-            }
+            // Les pages légales ne sont écrites que par une sauvegarde dédiée (branche $legalOnly ci-dessus),
+            // afin qu'un enregistrement des réglages généraux (CTA, boutique…) ne réécrase jamais un texte légal plus récent.
             jsonSuccess(['updated' => true]);
         }
     }
