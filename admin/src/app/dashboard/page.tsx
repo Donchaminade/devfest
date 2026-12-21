@@ -305,6 +305,7 @@ export default function AdminDashboardPage() {
     () => getStoredAdminUser() ?? DEFAULT_SUPER_ADMIN_USER
   );
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
+  const passwordChangedRef = useRef(false);
   const mustChangePassword = Boolean(API_URL && currentUser.mustChangePassword);
 
   const canAccessSection = (id: SectionTab, u: AdminUserProfile): boolean => {
@@ -538,7 +539,10 @@ export default function AdminDashboardPage() {
         if (meRes && meRes.ok) {
           const meJson = await meRes.json().catch(() => null);
           if (meJson?.data?.user) {
-            const freshUser = normalizeAdminUser(meJson.data.user);
+            const normalized = normalizeAdminUser(meJson.data.user);
+            const freshUser = passwordChangedRef.current
+              ? { ...normalized, mustChangePassword: false }
+              : normalized;
             setCurrentUser(freshUser);
             saveStoredAdminUser(freshUser);
           }
@@ -3426,6 +3430,7 @@ export default function AdminDashboardPage() {
         userEmail={currentUser.email}
         onClose={() => setPasswordDialogOpen(false)}
         onChanged={(updated) => {
+          passwordChangedRef.current = true;
           const nextUser = updated
             ? { ...updated, mustChangePassword: false }
             : { ...currentUser, mustChangePassword: false };

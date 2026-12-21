@@ -362,23 +362,23 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
     $ok = false;
     $stage = 'bannière';
     try {
-        [, $text, $good] = smtpCommand($fp, null, [220]);
+        [, $reply, $good] = smtpCommand($fp, null, [220]);
         if (!$good) {
-            throw new RuntimeException($text);
+            throw new RuntimeException($reply);
         }
 
         $ehloName = 'gdglome.org';
         $stage = 'EHLO';
-        [, $text, $good] = smtpCommand($fp, "EHLO {$ehloName}", [250]);
+        [, $reply, $good] = smtpCommand($fp, "EHLO {$ehloName}", [250]);
         if (!$good) {
-            throw new RuntimeException($text);
+            throw new RuntimeException($reply);
         }
 
         if (!$implicitSsl && $encryption !== 'none') {
             $stage = 'STARTTLS';
-            [, $text, $good] = smtpCommand($fp, 'STARTTLS', [220]);
+            [, $reply, $good] = smtpCommand($fp, 'STARTTLS', [220]);
             if (!$good) {
-                throw new RuntimeException($text);
+                throw new RuntimeException($reply);
             }
             $crypto = STREAM_CRYPTO_METHOD_TLS_CLIENT;
             if (defined('STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT')) {
@@ -391,21 +391,21 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
                 throw new RuntimeException('négociation TLS échouée');
             }
             $stage = 'EHLO (après STARTTLS)';
-            [, $text, $good] = smtpCommand($fp, "EHLO {$ehloName}", [250]);
+            [, $reply, $good] = smtpCommand($fp, "EHLO {$ehloName}", [250]);
             if (!$good) {
-                throw new RuntimeException($text);
+                throw new RuntimeException($reply);
             }
         }
 
         $stage = 'AUTH LOGIN';
-        [, $text, $good] = smtpCommand($fp, 'AUTH LOGIN', [334]);
+        [, $reply, $good] = smtpCommand($fp, 'AUTH LOGIN', [334]);
         if (!$good) {
-            throw new RuntimeException($text);
+            throw new RuntimeException($reply);
         }
         $stage = 'AUTH utilisateur';
-        [, $text, $good] = smtpCommand($fp, base64_encode($user), [334]);
+        [, $reply, $good] = smtpCommand($fp, base64_encode($user), [334]);
         if (!$good) {
-            throw new RuntimeException($text);
+            throw new RuntimeException($reply);
         }
         $stage = 'AUTH mot de passe';
         [$code, , $good] = smtpCommand($fp, base64_encode($pass), [235]);
@@ -414,19 +414,19 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
         }
 
         $stage = 'MAIL FROM';
-        [, $text, $good] = smtpCommand($fp, "MAIL FROM:<{$fromEmail}>", [250]);
+        [, $reply, $good] = smtpCommand($fp, "MAIL FROM:<{$fromEmail}>", [250]);
         if (!$good) {
-            throw new RuntimeException($text);
+            throw new RuntimeException($reply);
         }
         $stage = 'RCPT TO';
-        [, $text, $good] = smtpCommand($fp, "RCPT TO:<{$to}>", [250, 251]);
+        [, $reply, $good] = smtpCommand($fp, "RCPT TO:<{$to}>", [250, 251]);
         if (!$good) {
-            throw new RuntimeException($text);
+            throw new RuntimeException($reply);
         }
         $stage = 'DATA';
-        [, $text, $good] = smtpCommand($fp, 'DATA', [354]);
+        [, $reply, $good] = smtpCommand($fp, 'DATA', [354]);
         if (!$good) {
-            throw new RuntimeException($text);
+            throw new RuntimeException($reply);
         }
 
         $domain = substr(strrchr($fromEmail, '@') ?: '@gdglome.org', 1);
@@ -458,9 +458,9 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
         if (@fwrite($fp, $message) === false) {
             throw new RuntimeException('écriture impossible');
         }
-        [$code, $text] = smtpReadResponse($fp);
+        [$code, $reply] = smtpReadResponse($fp);
         if ($code !== 250) {
-            throw new RuntimeException($text !== '' ? $text : 'réponse ' . $code);
+            throw new RuntimeException($reply !== '' ? $reply : 'réponse ' . $code);
         }
         $ok = true;
 
