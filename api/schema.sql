@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS events (
   capacity INT NULL,
   max_capacity INT NULL DEFAULT NULL,
   days_count TINYINT NOT NULL DEFAULT 1,
+  certificates_enabled TINYINT(1) NOT NULL DEFAULT 1,
   registered INT DEFAULT 0,
   image VARCHAR(500) NOT NULL DEFAULT '',
   featured TINYINT(1) NOT NULL DEFAULT 0,

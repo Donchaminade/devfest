@@ -25,6 +25,7 @@ interface CertEventItem {
   endDate: string | null;
   venue: string;
   status: string;
+  certificatesEnabled?: boolean;
 }
 
 interface CertRecipient {
@@ -82,6 +83,7 @@ export function CertificatesManager({
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [bulkSending, setBulkSending] = useState(false);
   const [savingAuto, setSavingAuto] = useState(false);
+  const [savingParticipation, setSavingParticipation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<CertStatusPayload | null>(null);
 
@@ -148,6 +150,31 @@ export function CertificatesManager({
     if (!data) return [];
     return certType === "volunteer" ? data.volunteers : data.participants;
   }, [data, certType]);
+
+  const participationDisabled = Boolean(data?.event) && data?.event?.certificatesEnabled === false;
+  const participantActionsBlocked = participationDisabled && certType === "participant";
+
+  const handleEnableParticipation = async () => {
+    if (readOnly || !data?.event || savingParticipation) return;
+    setSavingParticipation(true);
+    try {
+      const res = await fetch(apiUrl + "/events/" + encodeURIComponent(data.event.id), {
+        method: "PUT",
+        headers: authHeaders(),
+        body: JSON.stringify({ certificatesEnabled: true }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || "Impossible d'activer les attestations de participation.");
+      }
+      onNotify?.("Attestations de participation activées pour « " + data.event.title + " ».");
+      await loadStatus(data.event.id);
+    } catch (e) {
+      onNotify?.(e instanceof Error ? e.message : "Erreur lors de l'activation.");
+    } finally {
+      setSavingParticipation(false);
+    }
+  };
 
   const sentCount = useMemo(() => allOfType.filter((r) => r.sent).length, [allOfType]);
   const pendingCount = useMemo(() => allOfType.filter((r) => !r.sent).length, [allOfType]);
@@ -402,6 +429,37 @@ export function CertificatesManager({
         </div>
       </div>
 
+      {participationDisabled && (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F3F4F6] text-[#6B7280]">
+              <Award className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <span className="inline-flex items-center rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-0.5 text-xs font-semibold text-[#374151]">
+                Attestations de participation désactivées pour cet événement
+              </span>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#6B7280]">
+                Les attestations de participation ne peuvent être ni générées ni envoyées tant que l&apos;option est désactivée dans la fiche événement. Les attestations de bénévolat restent disponibles.
+              </p>
+            </div>
+          </div>
+          {!readOnly && (
+            <button
+              type="button"
+              disabled={savingParticipation}
+              onClick={() => void handleEnableParticipation()}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[#4285F4] bg-white px-4 py-2 text-sm font-semibold text-[#1A56DB] transition hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {savingParticipation ? "Activation..." : "Activer les attestations de participation"}
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
         <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4">
           <p className="text-xs font-medium text-[#6B7280]">Éligibles</p>
@@ -473,7 +531,8 @@ export function CertificatesManager({
             {!readOnly && (
               <button
                 type="button"
-                disabled={bulkSending || pendingCount === 0}
+                disabled={bulkSending || pendingCount === 0 || participantActionsBlocked}
+                title={participantActionsBlocked ? "Attestations de participation désactivées pour cet événement" : undefined}
                 onClick={() => void handleBulkSendPending()}
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#4285F4] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#3367D6] disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -562,6 +621,11 @@ export function CertificatesManager({
                       )}
                     </td>
                     <td className="px-5 py-3.5 text-right">
+                      {participantActionsBlocked ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-1 text-xs font-medium text-[#6B7280]">
+                          Participation désactivée
+                        </span>
+                      ) : (
                       <div className="inline-flex items-center gap-2">
                         <a
                           href={buildPreviewUrl({
@@ -599,6 +663,7 @@ export function CertificatesManager({
                           </button>
                         )}
                       </div>
+                      )}
                     </td>
                   </tr>
                 ))}
