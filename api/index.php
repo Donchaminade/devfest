@@ -8,6 +8,7 @@ require_once __DIR__ . '/lib/ratelimit.php';
 require_once __DIR__ . '/lib/notifier.php';
 require_once __DIR__ . '/lib/mailerlite.php';
 require_once __DIR__ . '/lib/xai.php';
+require_once __DIR__ . '/lib/audit.php';
 require_once __DIR__ . '/cron/run_reminders.php';
 
 function decodeJsonList($value): array {
@@ -716,6 +717,9 @@ try {
 
     $pdo = getDb();
 
+    // Journal d'activité : enregistre les mutations réussies des administrateurs authentifiés.
+    auditBeginRequest($pdo, $method, $path);
+
     // 2. Auth & RBAC
     if ($method === 'POST' && $path === '/auth/login') {
         checkRateLimit($pdo, 'admin_login', 5, 900); // max 5 attempts per 15 min
@@ -725,6 +729,7 @@ try {
         $password = (string)($body['password'] ?? '');
 
         if ($email === '' || $password === '') {
+            auditLog($pdo, ['email' => $email !== '' ? $email : null], 'login_failed', 'auth', 'Échec de connexion' . ($email !== '' ? ' pour ' . $email : '') . ' : email ou mot de passe manquant', ['metadata' => ['reason' => 'missing_credentials', 'attempted_email' => $email]]);
             recordAttempt($pdo, 'admin_login');
             jsonError('Email et mot de passe requis.', 400);
         }
@@ -739,6 +744,7 @@ try {
 
         if ($admin && password_verify($password, (string)$admin['password_hash'])) {
             if (!(bool)($admin['active'] ?? 1)) {
+                auditLog($pdo, ['id' => (int)$admin['id'], 'name' => (string)($admin['name'] ?? ''), 'email' => $email, 'role' => (string)($admin['role'] ?? '')], 'login_failed', 'auth', 'Échec de connexion pour ' . $email . ' : compte suspendu', ['resource_type' => 'admin_user', 'resource_id' => (string)$admin['id'], 'metadata' => ['reason' => 'account_suspended', 'attempted_email' => $email]]);
                 jsonError("Ce compte administrateur est suspendu. Contactez l'Admin Principal.", 403);
             }
             $pdo->prepare('UPDATE admins SET last_login_at = NOW() WHERE id = ?')->execute([(int)$admin['id']]);
@@ -756,6 +762,7 @@ try {
             if ($envEmail !== '' && $envHash !== '' && hash_equals($envEmail, $email) && password_verify($password, $envHash)) {
                 if ($admin) {
                     if (!(bool)($admin['active'] ?? 1)) {
+                        auditLog($pdo, ['id' => (int)$admin['id'], 'name' => (string)($admin['name'] ?? ''), 'email' => $email, 'role' => (string)($admin['role'] ?? '')], 'login_failed', 'auth', 'Échec de connexion pour ' . $email . ' : compte suspendu', ['resource_type' => 'admin_user', 'resource_id' => (string)$admin['id'], 'metadata' => ['reason' => 'account_suspended', 'attempted_email' => $email]]);
                         jsonError("Ce compte administrateur est suspendu. Contactez l'Admin Principal.", 403);
                     }
                     $pdo->prepare("UPDATE admins SET role = 'super_admin', password_hash = ?, last_login_at = NOW() WHERE id = ?")
@@ -814,11 +821,17 @@ try {
         }
 
         if ($userPayload === null || $jwtClaims === null) {
+            $failedActor = ['email' => $email];
+            if ($admin) {
+                $failedActor = ['id' => (int)$admin['id'], 'name' => (string)($admin['name'] ?? ''), 'email' => $email, 'role' => (string)($admin['role'] ?? '')];
+            }
+            auditLog($pdo, $failedActor, 'login_failed', 'auth', 'Échec de connexion pour ' . $email . ' : identifiants invalides', ['resource_type' => $admin ? 'admin_user' : null, 'resource_id' => $admin ? (string)$admin['id'] : null, 'metadata' => ['reason' => 'invalid_credentials', 'attempted_email' => $email, 'known_account' => (bool)$admin]]);
             recordAttempt($pdo, 'admin_login');
             jsonError('Identifiants invalides.', 401);
         }
 
         clearAttempts($pdo, 'admin_login');
+        auditLog($pdo, ['id' => $userPayload['id'] ?? null, 'name' => $userPayload['name'] ?? null, 'email' => $userPayload['email'] ?? $email, 'role' => $userPayload['role'] ?? null], 'login_success', 'auth', 'Connexion réussie de ' . (string)($userPayload['name'] ?? $email) . ' (' . adminRoleLabelFr((string)($userPayload['role'] ?? 'viewer')) . ')', ['resource_type' => 'admin_user', 'resource_id' => isset($userPayload['id']) ? (string)$userPayload['id'] : null, 'metadata' => ['must_change_password' => (bool)($userPayload['mustChangePassword'] ?? false)]]);
         $token = issueJwt($jwtClaims);
         jsonSuccess(['token' => $token, 'user' => $userPayload]);
     }
@@ -875,6 +888,7 @@ try {
             }
         }
         if (!$currentOk) {
+            auditLog($pdo, $user, 'password_change_failed', 'auth', (string)$user['name'] . ' a échoué à modifier son mot de passe : mot de passe actuel incorrect', ['resource_type' => 'admin_user', 'resource_id' => (string)$user['id'], 'metadata' => ['reason' => 'wrong_current_password']]);
             recordAttempt($pdo, 'admin_change_password');
             jsonError('Le mot de passe actuel est incorrect.', 400);
         }
@@ -900,10 +914,18 @@ try {
         $stmt = $pdo->prepare('SELECT * FROM admins WHERE email = ? LIMIT 1');
         $stmt->execute([strtolower((string)$user['email'])]);
         $fresh = $stmt->fetch();
+        $wasForced = !empty($user['mustChangePassword']);
+        auditLog($pdo, $fresh ? formatAdminUserRow($fresh) : $user, 'password_changed', 'auth', (string)$user['name'] . ' a modifié son mot de passe' . ($wasForced ? ' (première connexion, mot de passe temporaire remplacé)' : ''), ['resource_type' => 'admin_user', 'resource_id' => (string)($fresh['id'] ?? $user['id']), 'metadata' => ['first_login_change' => $wasForced]]);
         jsonSuccess([
             'changed' => true,
             'user' => $fresh ? formatAdminUserRow($fresh) : array_merge($user, ['mustChangePassword' => false, 'must_change_password' => false]),
         ]);
+    }
+
+    // 2a. Journal d'activité (permission view_audit_logs : Admin Principal par défaut)
+    if ($method === 'GET' && $path === '/admin/audit-logs') {
+        requirePermission($pdo, 'view_audit_logs', "Accès refusé : vous n'avez pas la permission de consulter le journal d'activité.");
+        auditListEndpoint($pdo);
     }
 
     // 2b. Admin Users & Roles Management (Super Admin only)

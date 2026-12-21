@@ -18,7 +18,8 @@ export type AdminPermissionKey =
   | "manage_settings"
   | "manage_automations"
   | "can_delete"
-  | "manage_admins";
+  | "manage_admins"
+  | "view_audit_logs";
 
 export type AdminPermissions = Record<AdminPermissionKey, boolean>;
 
@@ -104,6 +105,7 @@ export const ADMIN_PERMISSION_DEFS: {
   { key: "manage_automations", label: "Automatisations & J-", group: "Système" },
   { key: "can_delete", label: "Supprimer des éléments", group: "Système" },
   { key: "manage_admins", label: "Utilisateurs Admin & Rôles", group: "Système" },
+  { key: "view_audit_logs", label: "Journal d'activité (logs)", group: "Système" },
 ];
 
 export function normalizeRole(raw: unknown): AdminRole {
@@ -130,6 +132,7 @@ export function getRoleDefaultPermissions(role: AdminRole): AdminPermissions {
     manage_automations: false,
     can_delete: false,
     manage_admins: false,
+    view_audit_logs: false,
   };
   if (role === "super_admin") {
     return Object.fromEntries(Object.keys(base).map((k) => [k, true])) as AdminPermissions;
