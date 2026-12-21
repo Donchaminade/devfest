@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Eye, EyeOff, KeyRound, Lock, ShieldCheck, X } from "lucide-react";
 import { API_URL } from "@/lib/admin-store";
 import { AdminUserProfile, normalizeAdminUser } from "@/lib/rbac";
+import { setAlertBlocked } from "@/lib/swal";
 
 interface ChangePasswordDialogProps {
   open: boolean;
@@ -43,6 +44,11 @@ export function ChangePasswordDialog({
       setDone(false);
     }
   }, [open]);
+
+  useEffect(() => {
+    setAlertBlocked(open && forced);
+    return () => setAlertBlocked(false);
+  }, [open, forced]);
 
   useEffect(() => {
     if (!open || forced) return;

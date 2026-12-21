@@ -398,9 +398,11 @@ export function LostFoundManager({
         return;
       }
     }
-    const next = items.filter((it) => it.id !== item.id);
-    setItems(next);
-    saveLocalCache(next);
+    setItems((prev) => {
+      const next = prev.filter((it) => it.id !== item.id);
+      saveLocalCache(next);
+      return next;
+    });
     if (editingId === item.id) resetForm();
     onNotify("Fiche objet supprimée.");
   };

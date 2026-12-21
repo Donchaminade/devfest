@@ -16,7 +16,7 @@ function ensureStyles() {
   const style = document.createElement("style");
   style.id = STYLE_ID;
   style.textContent = `
-.gdg-swal-container { background: rgba(17, 19, 24, 0.38) !important; padding: 16px !important; }
+.gdg-swal-container { background: rgba(17, 19, 24, 0.38) !important; padding: 16px !important; z-index: 90 !important; }
 .gdg-swal-popup {
   width: min(420px, calc(100vw - 32px)) !important;
   max-width: calc(100vw - 32px) !important;
@@ -111,6 +111,16 @@ const base = {
   hideClass: { popup: "gdg-swal-out", backdrop: "swal2-backdrop-hide" },
 };
 
+let alertBlocked = false;
+
+/** Bloque l'ouverture de nouvelles modales SweetAlert2 et ferme immédiatement celle en cours. */
+export function setAlertBlocked(blocked: boolean): void {
+  alertBlocked = blocked;
+  if (blocked && typeof window !== "undefined" && Swal.isVisible()) {
+    Swal.close();
+  }
+}
+
 export interface ConfirmOptions {
   title: string;
   text?: string;
@@ -123,7 +133,7 @@ export interface ConfirmOptions {
 
 /** Confirmation générique. Renvoie true si l'utilisateur confirme. */
 export async function confirmAction(options: ConfirmOptions): Promise<boolean> {
-  if (typeof window === "undefined") return false;
+  if (typeof window === "undefined" || alertBlocked) return false;
   ensureStyles();
   const danger = options.danger === true;
   const result = await Swal.fire({
@@ -142,7 +152,7 @@ export async function confirmAction(options: ConfirmOptions): Promise<boolean> {
       cancelButton: "gdg-swal-btn gdg-swal-btn-cancel",
     },
   });
-  return result.isConfirmed;
+  return !alertBlocked && result.isConfirmed;
 }
 
 export interface ConfirmDeleteOptions {
@@ -179,7 +189,7 @@ export interface AlertOptions {
 
 /** Alerte simple (remplace la boîte native). */
 export async function showAlert(options: AlertOptions | string): Promise<void> {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || alertBlocked) return;
   ensureStyles();
   const opts: AlertOptions = typeof options === "string" ? { title: options } : options;
   await Swal.fire({

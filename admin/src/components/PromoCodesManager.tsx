@@ -306,11 +306,13 @@ export function PromoCodesManager({
           return;
         }
         const saved = json?.data as AdminPromoCode;
-        const next = editingId
-          ? items.map((x) => (x.id === editingId ? saved : x))
-          : [saved, ...items];
-        setItems(next);
-        saveCache(next);
+        setItems((prev) => {
+          const next = editingId
+            ? prev.map((x) => (x.id === editingId ? saved : x))
+            : [saved, ...prev];
+          saveCache(next);
+          return next;
+        });
         onNotify(editingId ? `Code promo ${saved.code} mis à jour.` : `Code promo ${saved.code} créé.`);
         resetForm();
         setSubmitting(false);
@@ -434,9 +436,11 @@ export function PromoCodesManager({
         // continue local removal
       }
     }
-    const next = items.filter((x) => x.id !== item.id);
-    setItems(next);
-    saveCache(next);
+    setItems((prev) => {
+      const next = prev.filter((x) => x.id !== item.id);
+      saveCache(next);
+      return next;
+    });
     if (editingId === item.id) resetForm();
     onNotify(`Code promo ${item.code} supprimé.`);
   };

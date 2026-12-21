@@ -759,17 +759,22 @@ export default function AdminDashboardPage() {
     setTimeout(() => setToast(""), 3200);
   };
 
-  const persist = (next: AdminDataBundle, msg?: string) => {
+  const persist = (
+    nextOrUpdater: AdminDataBundle | ((prev: AdminDataBundle) => AdminDataBundle),
+    msg?: string
+  ) => {
     if (isReadOnlyUser) {
       notify("Action bloquée : le rôle Lecteur est en consultation seule.");
       return;
     }
-    const settingsChanged = next.settings !== data.settings;
-    setData(next);
-    saveLocalAdminData(next);
-    if (settingsChanged) {
-      void syncSettingsToApi(next.settings);
-    }
+    setData((prev) => {
+      const next = typeof nextOrUpdater === "function" ? nextOrUpdater(prev) : nextOrUpdater;
+      saveLocalAdminData(next);
+      if (next.settings !== prev.settings) {
+        void syncSettingsToApi(next.settings);
+      }
+      return next;
+    });
     if (msg) notify(msg);
   };
 
@@ -2207,7 +2212,7 @@ export default function AdminDashboardPage() {
                                   });
                                   if (!confirmed) return;
                                   persist(
-                                    { ...data, events: data.events.filter((x) => x.id !== ev.id) },
+                                    (prev) => ({ ...prev, events: prev.events.filter((x) => x.id !== ev.id) }),
                                     "Événement supprimé."
                                   );
                                   void syncToApi("/events/" + encodeURIComponent(ev.id), "DELETE");
@@ -2251,7 +2256,7 @@ export default function AdminDashboardPage() {
                 });
                 if (!confirmed) return;
                 persist(
-                  { ...data, sponsors: data.sponsors.filter((x) => x.id !== id) },
+                  (prev) => ({ ...prev, sponsors: prev.sponsors.filter((x) => x.id !== id) }),
                   "Sponsor supprimé."
                 );
                 void deleteSponsorFromApi(id);
@@ -2301,7 +2306,7 @@ export default function AdminDashboardPage() {
                 });
                 if (!confirmed) return;
                 persist(
-                  { ...data, speakers: data.speakers.filter((s) => s.id !== id) },
+                  (prev) => ({ ...prev, speakers: prev.speakers.filter((s) => s.id !== id) }),
                   "Speaker supprimé."
                 );
                 void syncToApi("/admin/speakers/" + encodeURIComponent(id), "DELETE");
@@ -2483,7 +2488,7 @@ export default function AdminDashboardPage() {
                                 });
                                 if (!confirmed) return;
                                 persist(
-                                  { ...data, gallery: data.gallery.filter((x) => x.id !== ph.id) },
+                                  (prev) => ({ ...prev, gallery: prev.gallery.filter((x) => x.id !== ph.id) }),
                                   "Photo supprimée."
                                 );
                                 if (/^\d+$/.test(ph.id)) {
@@ -2989,7 +2994,7 @@ export default function AdminDashboardPage() {
                                   });
                                   if (!confirmed) return;
                                   persist(
-                                    { ...data, volunteers: data.volunteers.filter((x) => x.id !== v.id) },
+                                    (prev) => ({ ...prev, volunteers: prev.volunteers.filter((x) => x.id !== v.id) }),
                                     "Bénévole supprimé."
                                   );
                                   void syncToApi("/volunteers/" + encodeURIComponent(v.id), "DELETE");
@@ -3220,7 +3225,7 @@ export default function AdminDashboardPage() {
                                 });
                                 if (!confirmed) return;
                                 persist(
-                                  { ...data, goodies: data.goodies.filter((x) => x.id !== g.id) },
+                                  (prev) => ({ ...prev, goodies: prev.goodies.filter((x) => x.id !== g.id) }),
                                   "Article supprimé."
                                 );
                                 void syncToApi("/goodies/" + encodeURIComponent(g.id), "DELETE");
@@ -3341,10 +3346,10 @@ export default function AdminDashboardPage() {
                   }).catch(() => {});
                 }
                 persist(
-                  {
-                    ...data,
-                    newsletterSubscribers: data.newsletterSubscribers.filter((s) => s.id !== id),
-                  },
+                  (prev) => ({
+                    ...prev,
+                    newsletterSubscribers: prev.newsletterSubscribers.filter((s) => s.id !== id),
+                  }),
                   "Abonné retiré."
                 );
               }}
