@@ -320,8 +320,12 @@ function postEventVerifyFeedbackToken(string $eventId, string $token): ?string {
     return hash_equals($expected, trim($token)) ? $email : null;
 }
 
-function postEventTrackedFeedbackUrl(string $eventId, string $email): string {
-    return apiPublicBaseUrl() . '/events/' . rawurlencode($eventId) . '/feedback-click?token=' . rawurlencode(postEventFeedbackToken($eventId, $email));
+function postEventTrackedFeedbackUrl(string $eventId, string $email, ?int $waveDay = null): string {
+    $url = apiPublicBaseUrl() . '/events/' . rawurlencode($eventId) . '/feedback-click?token=' . rawurlencode(postEventFeedbackToken($eventId, $email));
+    if ($waveDay !== null && in_array($waveDay, POST_EVENT_WAVES, true)) {
+        $url .= '&wave=' . $waveDay;
+    }
+    return $url;
 }
 
 function postEventFirstName(string $name): string {
@@ -373,7 +377,7 @@ function postEventBuildEmail(array $event, array $wave, int $waveDay, array $par
 
 function postEventSendWaveEmail(array $event, array $wave, int $waveDay, array $participant): bool {
     // Lien personnel toujours suivi : le clic enregistre la réponse même si le formulaire est configuré sur une autre vague.
-    $href = postEventTrackedFeedbackUrl((string)$event['id'], $participant['email']);
+    $href = postEventTrackedFeedbackUrl((string)$event['id'], $participant['email'], $waveDay);
     $mail = postEventBuildEmail($event, $wave, $waveDay, $participant, $href);
     return sendNotificationEmail($participant['email'], $mail['subject'], $mail['body'], $mail['poster'], $mail['opts']);
 }
@@ -468,7 +472,7 @@ function runPostEventWaveEmails(PDO $pdo, array $options = []): array {
                 }
                 if ($existing) {
                     // Échec précédent ou réservation expirée : on retente.
-                    $claim = $pdo->prepare("UPDATE post_event_email_logs SET status = 'pending', created_at = NOW(), trigger_mode = ? WHERE event_id = ? AND registration_email = ? AND wave_day = ? AND status <> 'sent'");
+                    $claim = $pdo->prepare("UPDATE post_event_email_logs SET status = 'pending', created_at = NOW(), trigger_mode = ? WHERE event_id = ? AND registration_email = ? AND wave_day = ? AND (status = 'failed' OR (status = 'pending' AND created_at < DATE_SUB(NOW(), INTERVAL 15 MINUTE)))");
                     $claim->execute([$trigger, $eventId, $p['email'], $w]);
                     if ($claim->rowCount() === 0) { $skippedDup++; continue; }
                 } else {
@@ -538,7 +542,7 @@ function postEventStatsForEvent(PDO $pdo, array $event): array {
             'feedbackCompleted' => $done,
             'feedbackSource' => $done ? $completed[$p['email']]['source'] : null,
             'feedbackCompletedAt' => $done ? $completed[$p['email']]['completedAt'] : null,
-            'waves' => $perEmail[$p['email']] ?? new stdClass(),
+            'waves' => (object)($perEmail[$p['email']] ?? []),
         ];
     }
     $today = new DateTimeImmutable('today');
@@ -640,7 +644,12 @@ function handlePostEventEmailRoutes(PDO $pdo, string $method, string $path): boo
         postEventMarkCompleted($pdo, (string)$event['id'], $email, 'link_click');
         $cfg = postEventEffectiveConfig($pdo, $event);
         $target = '';
-        foreach (['0', '1', '2'] as $k) {
+        $clickedWave = (string)($_GET['wave'] ?? '');
+        if (in_array($clickedWave, ['0', '1', '2'], true)) {
+            // Priorité au formulaire configuré sur la vague d'où vient le clic.
+            $target = trim((string)($cfg['waves'][$clickedWave]['feedbackUrl'] ?? ''));
+        }
+        foreach ($target !== '' ? [] : ['0', '1', '2'] as $k) {
             $u = trim((string)($cfg['waves'][$k]['feedbackUrl'] ?? ''));
             if ($u !== '') { $target = $u; break; }
         }
@@ -716,7 +725,7 @@ function handlePostEventEmailRoutes(PDO $pdo, string $method, string $path): boo
             $wave = postEventNormalizeWaves([(string)$w => $body['waveConfig']], $cfg['waves'])[(string)$w];
         }
         $participant = ['id' => 'preview', 'name' => 'Afi Participant', 'email' => 'participant@example.com'];
-        $href = postEventTrackedFeedbackUrl((string)$event['id'], $participant['email']);
+        $href = postEventTrackedFeedbackUrl((string)$event['id'], $participant['email'], $w);
         $mail = postEventBuildEmail($event, $wave, $w, $participant, $href);
         $html = buildGdgEmailHtml(array_merge($mail['opts'], ['body' => $mail['body'], 'posterUrl' => $mail['poster']]));
         jsonSuccess(['subject' => $mail['subject'], 'html' => $html]);

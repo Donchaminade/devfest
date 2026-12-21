@@ -164,9 +164,10 @@ export function PostEventEmailsPanel({ apiUrl, isReadOnly, onNotify }: PostEvent
 
   const base = apiUrl.replace(/\/+$/, "");
 
-  const applyOverview = useCallback((ov: Overview, draftScope: "global" | "event") => {
+  const applyOverview = useCallback((ov: Overview, draftScope: "global" | "event", keepDraft = false) => {
     setData(ov);
     if (ov.selectedEvent) setSelectedEventId(ov.selectedEvent.eventId);
+    if (keepDraft) return;
     if (draftScope === "event" && ov.selectedEvent) {
       setDraftEnabled(ov.selectedEvent.config.overrideEnabled ?? true);
       setDraftWaves(JSON.parse(JSON.stringify(ov.selectedEvent.config.waves)) as WavesMap);
@@ -177,7 +178,7 @@ export function PostEventEmailsPanel({ apiUrl, isReadOnly, onNotify }: PostEvent
   }, []);
 
   const load = useCallback(
-    async (eventId: string | undefined, draftScope: "global" | "event") => {
+    async (eventId: string | undefined, draftScope: "global" | "event", keepDraft = false) => {
       setLoading(true);
       setError(null);
       try {
@@ -185,7 +186,7 @@ export function PostEventEmailsPanel({ apiUrl, isReadOnly, onNotify }: PostEvent
         const res = await fetch(base + "/admin/automations/post-event" + qs, { headers: authHeaders() });
         const json = await res.json();
         if (!res.ok || !json.ok) throw new Error(json.error || "Chargement impossible.");
-        applyOverview(json.data as Overview, draftScope);
+        applyOverview(json.data as Overview, draftScope, keepDraft);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Chargement impossible.");
       } finally {
@@ -216,14 +217,14 @@ export function PostEventEmailsPanel({ apiUrl, isReadOnly, onNotify }: PostEvent
   const onSelectEvent = async (eventId: string) => {
     setSelectedEventId(eventId);
     setRunReport(null);
-    await load(eventId, scope);
+    await load(eventId, scope, scope === "global");
   };
 
   const updateWave = (k: WaveKey, patch: Partial<WaveConfig>) => {
     setDraftWaves((prev) => (prev ? { ...prev, [k]: { ...prev[k], ...patch } } : prev));
   };
 
-  const putConfig = async (body: Record<string, unknown>, okMsg: string) => {
+  const putConfig = async (body: Record<string, unknown>, okMsg: string, keepDraft = false) => {
     setSaving(true);
     try {
       const res = await fetch(base + "/admin/automations/post-event", {
@@ -233,7 +234,7 @@ export function PostEventEmailsPanel({ apiUrl, isReadOnly, onNotify }: PostEvent
       });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Enregistrement impossible.");
-      applyOverview(json.data as Overview, scope);
+      applyOverview(json.data as Overview, scope, keepDraft);
       onNotify(okMsg);
     } catch (e) {
       onNotify(e instanceof Error ? e.message : "Enregistrement impossible.");
@@ -288,7 +289,7 @@ export function PostEventEmailsPanel({ apiUrl, isReadOnly, onNotify }: PostEvent
       if (lines.length === 0) lines.push("Aucune vague active à envoyer.");
       setRunReport((dryRun ? "Simulation — " : "Envoi manuel — ") + lines.join(" | "));
       if (!dryRun) {
-        await load(selectedEventId, scope);
+        await load(selectedEventId, scope, true);
         onNotify("Envoi manuel des emails post-événement terminé.");
       }
     } catch (e) {
@@ -309,7 +310,7 @@ export function PostEventEmailsPanel({ apiUrl, isReadOnly, onNotify }: PostEvent
       });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Mise à jour impossible.");
-      await load(selectedEventId, scope);
+      await load(selectedEventId, scope, true);
       onNotify(
         p.feedbackCompleted
           ? `${p.name} n'est plus marqué comme répondant.`
@@ -380,7 +381,8 @@ export function PostEventEmailsPanel({ apiUrl, isReadOnly, onNotify }: PostEvent
               onChange={(next) =>
                 void putConfig(
                   { enabled: next, selectedEventId },
-                  next ? "Emails post-événement activés." : "Emails post-événement mis en pause."
+                  next ? "Emails post-événement activés." : "Emails post-événement mis en pause.",
+                  true
                 )
               }
             />

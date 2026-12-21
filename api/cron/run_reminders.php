@@ -167,7 +167,18 @@ function runEventReminders(PDO $pdo): array {
                  VALUES (?, ?, ?, ?, ?, ?, NOW())'
             );
 
-            foreach ($registrations as $reg) {
+            // L'ancienne règle « Remerciement & sondage (J+1) » est remplacée par les emails post-événement en 3 temps :
+            // on n'envoie plus ce sondage aux participants quand la nouvelle automatisation est active pour l'événement.
+            $legacyFeedbackReplaced = false;
+            if ((string)($rule['rule_key'] ?? '') === 'post_event_feedback' && function_exists('postEventEffectiveConfig')) {
+                try {
+                    $legacyFeedbackReplaced = (bool)postEventEffectiveConfig($pdo, $evt)['enabled'];
+                } catch (Throwable $e) {
+                    $legacyFeedbackReplaced = false;
+                }
+            }
+
+            foreach ($legacyFeedbackReplaced ? [] : $registrations as $reg) {
                 $pEmail = strtolower(trim((string)($reg['email'] ?? '')));
                 if (!filter_var($pEmail, FILTER_VALIDATE_EMAIL)) {
                     continue;
