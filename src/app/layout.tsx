@@ -7,6 +7,7 @@ import { SiteDataProvider } from "@/lib/store";
 import { GdgChatWidget } from "@/components/GdgChatWidget";
 import { UpcomingEventPopup } from "@/components/UpcomingEventPopup";
 import { getSiteUrl } from "@/lib/site-url";
+import { PageViewTracker } from "@/components/PageViewTracker";
 
 const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
@@ -91,6 +92,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen flex flex-col antialiased">
         <SiteDataProvider>
+          <PageViewTracker />
           <Navbar />
           <main className="flex-1">{children}</main>
           <Footer />

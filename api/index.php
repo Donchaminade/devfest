@@ -751,6 +751,144 @@ function editionPickCurrent(array $editions): ?array {
     return $upcoming[0];
 }
 
+// ---------------------------------------------------------------------------
+// Statistiques de fréquentation du site public (anonymes, sans cookies).
+// Aucune adresse IP n'est conservée : seul un condensat SHA-256 renouvelé
+// chaque jour (date + IP + navigateur + sel secret) identifie un visiteur.
+// Table auto-créée, aucun SQL manuel requis.
+// ---------------------------------------------------------------------------
+function ensurePageViewsTable(PDO $pdo): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS page_views (
+          id BIGINT AUTO_INCREMENT PRIMARY KEY,
+          visitor_hash VARCHAR(64) NOT NULL,
+          path VARCHAR(255) NOT NULL,
+          country VARCHAR(8) DEFAULT NULL,
+          region VARCHAR(120) DEFAULT NULL,
+          city VARCHAR(120) DEFAULT NULL,
+          device_type VARCHAR(24) NOT NULL DEFAULT 'desktop',
+          referrer_host VARCHAR(180) DEFAULT NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          INDEX idx_pv_created (created_at),
+          INDEX idx_pv_country (country),
+          INDEX idx_pv_path (path),
+          INDEX idx_pv_visitor (visitor_hash)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    } catch (Throwable $e) {
+        // non bloquant
+    }
+}
+
+function analyticsCut(string $value, int $max): string {
+    return function_exists('mb_substr') ? mb_substr($value, 0, $max, 'UTF-8') : substr($value, 0, $max);
+}
+
+/** IP du visiteur : premier élément de X-Forwarded-For (transmis par le site public), sinon REMOTE_ADDR. */
+function analyticsClientIp(): string {
+    $xff = (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
+    if ($xff !== '') {
+        $first = trim(explode(',', $xff)[0]);
+        if ($first !== '' && filter_var($first, FILTER_VALIDATE_IP)) return $first;
+    }
+    return clientIp();
+}
+
+function analyticsVisitorHash(string $ip, string $ua): string {
+    $salt = envVal('ANALYTICS_SALT', envVal('JWT_SECRET', 'gdg-lome-analytics'));
+    return hash('sha256', gmdate('Y-m-d') . '|' . $ip . '|' . $ua . '|' . $salt);
+}
+
+function analyticsSanitizePath($raw): string {
+    $p = trim((string)$raw);
+    if ($p === '') return '/';
+    if (preg_match('#^https?://#i', $p)) {
+        $p = (string)(parse_url($p, PHP_URL_PATH) ?: '/');
+    }
+    $p = substr($p, 0, strcspn($p, '?#'));
+    if ($p === '' || $p[0] !== '/') $p = '/' . $p;
+    $p = preg_replace('#/{2,}#', '/', $p) ?? $p;
+    if (strlen($p) > 1) $p = rtrim($p, '/') ?: '/';
+    $p = preg_replace('/[\x00-\x1F\x7F]/', '', $p) ?? '/';
+    return analyticsCut($p, 255);
+}
+
+function analyticsSanitizeCountry($raw): ?string {
+    if (!is_string($raw)) return null;
+    $c = strtoupper(trim($raw));
+    return preg_match('/^[A-Z]{2}$/', $c) === 1 && $c !== 'XX' ? $c : null;
+}
+
+function analyticsSanitizePlace($raw): ?string {
+    if ($raw === null || !is_scalar($raw)) return null;
+    $raw = (string)$raw;
+    if (str_contains($raw, '%')) {
+        $decoded = rawurldecode($raw);
+        if (mb_check_encoding($decoded, 'UTF-8')) $raw = $decoded;
+    }
+    $v = trim(preg_replace('/\s+/u', ' ', (string)$raw) ?? '');
+    if ($v === '') return null;
+    return analyticsCut($v, 120);
+}
+
+/** Domaines du site lui-même : une navigation interne compte comme « Direct ». */
+function analyticsIsOwnHost(string $host): bool {
+    $own = ['devfest-beta.vercel.app', 'devfest.gdglome.org', 'gdglome.org', 'localhost', '127.0.0.1'];
+    if (in_array($host, $own, true)) return true;
+    if (str_ends_with($host, '.gdglome.org')) return true;
+    if (preg_match('/^devfest[a-z0-9-]*\.vercel\.app$/', $host) === 1) return true;
+    return false;
+}
+
+function analyticsReferrerHost($raw): ?string {
+    if (!is_string($raw)) return null;
+    $r = trim($raw);
+    if ($r === '') return null;
+    $host = parse_url($r, PHP_URL_HOST);
+    if (!is_string($host) || $host === '') {
+        if (preg_match('#^[a-z0-9.-]+\.[a-z]{2,}$#i', $r) === 1) $host = $r;
+        else return null;
+    }
+    $host = strtolower($host);
+    if (str_starts_with($host, 'www.')) $host = substr($host, 4);
+    if (analyticsIsOwnHost($host)) return null;
+    // Regroupe les variantes connues sous un nom lisible.
+    $aliases = [
+        'l.facebook.com' => 'facebook.com', 'lm.facebook.com' => 'facebook.com', 'm.facebook.com' => 'facebook.com', 'web.facebook.com' => 'facebook.com',
+        'l.instagram.com' => 'instagram.com',
+        't.co' => 'x.com', 'twitter.com' => 'x.com', 'mobile.twitter.com' => 'x.com',
+        'lnkd.in' => 'linkedin.com', 'com.linkedin.android' => 'linkedin.com',
+        'com.whatsapp' => 'whatsapp.com', 'api.whatsapp.com' => 'whatsapp.com', 'web.whatsapp.com' => 'whatsapp.com', 'wa.me' => 'whatsapp.com', 'chat.whatsapp.com' => 'whatsapp.com',
+    ];
+    if (isset($aliases[$host])) $host = $aliases[$host];
+    if (preg_match('/(^|\.)google\.[a-z.]+$/', $host) === 1) $host = 'google.com';
+    if (preg_match('/(^|\.)linkedin\.com$/', $host) === 1) $host = 'linkedin.com';
+    return analyticsCut($host, 180);
+}
+
+function analyticsDeviceType(string $ua): string {
+    if (preg_match('/ipad|tablet|playbook|silk|kindle|(android(?!.*mobile))/i', $ua) === 1) return 'tablet';
+    if (preg_match('/mobile|android|iphone|ipod/i', $ua) === 1) return 'mobile';
+    return 'desktop';
+}
+
+function analyticsIsBot(string $ua): bool {
+    if (trim($ua) === '') return true;
+    return preg_match('/bot|crawl|spider|slurp|headless|lighthouse|pingdom|uptime|curl|wget|python-requests|go-http-client/i', $ua) === 1;
+}
+
+function analyticsPct(int $part, int $total): float {
+    return $total > 0 ? round($part * 100 / $total, 1) : 0.0;
+}
+
+function analyticsReply(array $payload): never {
+    http_response_code(200);
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 applyCorsAndSecurityHeaders();
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -4703,6 +4841,158 @@ try {
                 $pdo->prepare("UPDATE editions SET status = 'archived' WHERE id = ?")->execute([$editionId]);
                 jsonSuccess(mapEditionRow(editionLoadById($pdo, $editionId)));
             }
+        }
+
+        jsonError('Méthode non autorisée.', 405);
+    }
+
+    // 20. Statistiques de fréquentation du site public (suivi anonyme + synthèse admin)
+    if ($path === '/analytics/track' || $path === '/analytics/summary') {
+        ensurePageViewsTable($pdo);
+
+        if ($method === 'POST' && $path === '/analytics/track') {
+            $b = readJsonBody();
+            $ua = trim((string)(is_string($b['userAgent'] ?? null) ? $b['userAgent'] : ($_SERVER['HTTP_USER_AGENT'] ?? '')));
+            // Le navigateur du visiteur est transmis dans le corps par le site public ;
+            // l'en-tête HTTP de la requête peut être celui du serveur relais.
+            $headerUa = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
+            if (analyticsIsBot($ua) || ($headerUa !== '' && analyticsIsBot($headerUa) && !is_string($b['userAgent'] ?? null))) {
+                analyticsReply(['ok' => true, 'ignored' => true]);
+            }
+            $viewPath = analyticsSanitizePath($b['path'] ?? '/');
+            // Les pages de l'administration ne font pas partie de l'audience publique.
+            if (str_starts_with($viewPath, '/api/')) {
+                analyticsReply(['ok' => true, 'ignored' => true]);
+            }
+            $stmt = $pdo->prepare('INSERT INTO page_views (visitor_hash, path, country, region, city, device_type, referrer_host) VALUES (?, ?, ?, ?, ?, ?, ?)');
+            $stmt->execute([
+                analyticsVisitorHash(analyticsClientIp(), $ua),
+                $viewPath,
+                analyticsSanitizeCountry($b['country'] ?? null),
+                analyticsSanitizePlace($b['region'] ?? null),
+                analyticsSanitizePlace($b['city'] ?? null),
+                analyticsDeviceType($ua),
+                analyticsReferrerHost($b['referrer'] ?? null),
+            ]);
+            analyticsReply(['ok' => true]);
+        }
+
+        if ($method === 'GET' && $path === '/analytics/summary') {
+            requireAdminUser($pdo);
+
+            $daysRaw = strtolower(trim((string)($_GET['days'] ?? '30')));
+            if ($daysRaw === 'all' || $daysRaw === '0') {
+                $days = 0;
+            } elseif (in_array($daysRaw, ['7', '30', '90'], true)) {
+                $days = (int)$daysRaw;
+            } else {
+                $days = 30;
+            }
+
+            $today = (string)$pdo->query('SELECT CURDATE()')->fetchColumn();
+            $where = '';
+            $params = [];
+            if ($days > 0) {
+                $where = ' WHERE created_at >= ?';
+                $params = [date('Y-m-d 00:00:00', strtotime($today . ' -' . ($days - 1) . ' days'))];
+            }
+
+            $q = static function (PDO $pdo, string $sql, array $params): array {
+                $st = $pdo->prepare($sql);
+                $st->execute($params);
+                return $st->fetchAll();
+            };
+
+            $tot = $q($pdo, 'SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS visitors, COUNT(DISTINCT country) AS countries, SUM(device_type = \'mobile\') AS mobile FROM page_views' . $where, $params)[0] ?? [];
+            $pageViews = (int)($tot['views'] ?? 0);
+            $todayRow = $q($pdo, 'SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS visitors FROM page_views WHERE created_at >= ?', [$today . ' 00:00:00'])[0] ?? [];
+
+            $dailyRows = $q($pdo, 'SELECT DATE(created_at) AS d, COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS visitors FROM page_views' . $where . ' GROUP BY DATE(created_at) ORDER BY d ASC', $params);
+            $byDay = [];
+            foreach ($dailyRows as $r) {
+                $byDay[(string)$r['d']] = ['views' => (int)$r['views'], 'uniqueVisitors' => (int)$r['visitors']];
+            }
+            $daily = [];
+            if ($days > 0) {
+                for ($i = $days - 1; $i >= 0; $i--) {
+                    $d = date('Y-m-d', strtotime($today . ' -' . $i . ' days'));
+                    $daily[] = ['date' => $d, 'views' => $byDay[$d]['views'] ?? 0, 'uniqueVisitors' => $byDay[$d]['uniqueVisitors'] ?? 0];
+                }
+            } elseif ($dailyRows) {
+                $start = (string)$dailyRows[0]['d'];
+                $dayTs = strtotime($start);
+                $end = strtotime($today);
+                $guard = 0;
+                while ($dayTs <= $end && $guard < 4000) {
+                    $d = date('Y-m-d', $dayTs);
+                    $daily[] = ['date' => $d, 'views' => $byDay[$d]['views'] ?? 0, 'uniqueVisitors' => $byDay[$d]['uniqueVisitors'] ?? 0];
+                    $dayTs = strtotime('+1 day', $dayTs);
+                    $guard++;
+                }
+            }
+
+            $countries = array_map(static fn($r) => [
+                'country' => (string)$r['country'],
+                'views' => (int)$r['views'],
+                'uniqueVisitors' => (int)$r['visitors'],
+            ], $q($pdo, 'SELECT country, COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS visitors FROM page_views' . ($where === '' ? ' WHERE' : $where . ' AND') . ' country IS NOT NULL GROUP BY country ORDER BY views DESC, visitors DESC, country ASC LIMIT 25', $params));
+
+            $regions = array_map(static fn($r) => [
+                'country' => $r['country'] !== null ? (string)$r['country'] : null,
+                'region' => (string)$r['region'],
+                'views' => (int)$r['views'],
+                'uniqueVisitors' => (int)$r['visitors'],
+            ], $q($pdo, 'SELECT country, region, COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS visitors FROM page_views' . ($where === '' ? ' WHERE' : $where . ' AND') . ' region IS NOT NULL GROUP BY country, region ORDER BY views DESC, visitors DESC, region ASC LIMIT 25', $params));
+
+            $cities = array_map(static fn($r) => [
+                'country' => $r['country'] !== null ? (string)$r['country'] : null,
+                'region' => $r['region'] !== null ? (string)$r['region'] : null,
+                'city' => (string)$r['city'],
+                'views' => (int)$r['views'],
+                'uniqueVisitors' => (int)$r['visitors'],
+            ], $q($pdo, 'SELECT country, region, city, COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS visitors FROM page_views' . ($where === '' ? ' WHERE' : $where . ' AND') . ' city IS NOT NULL GROUP BY country, region, city ORDER BY views DESC, visitors DESC, city ASC LIMIT 25', $params));
+
+            $topPages = array_map(static fn($r) => [
+                'path' => (string)$r['path'],
+                'views' => (int)$r['views'],
+                'uniqueVisitors' => (int)$r['visitors'],
+            ], $q($pdo, 'SELECT path, COUNT(*) AS views, COUNT(DISTINCT visitor_hash) AS visitors FROM page_views' . $where . ' GROUP BY path ORDER BY views DESC, visitors DESC, path ASC LIMIT 20', $params));
+
+            $deviceRows = $q($pdo, 'SELECT device_type, COUNT(*) AS views FROM page_views' . $where . ' GROUP BY device_type', $params);
+            $deviceCounts = ['desktop' => 0, 'mobile' => 0, 'tablet' => 0];
+            foreach ($deviceRows as $r) {
+                $k = (string)$r['device_type'];
+                if (!isset($deviceCounts[$k])) $k = 'desktop';
+                $deviceCounts[$k] += (int)$r['views'];
+            }
+            $devices = [];
+            foreach ($deviceCounts as $k => $v) {
+                $devices[] = ['device' => $k, 'views' => $v, 'sharePct' => analyticsPct($v, $pageViews)];
+            }
+
+            $referrers = array_map(static fn($r) => [
+                'source' => (string)$r['source'],
+                'views' => (int)$r['views'],
+            ], $q($pdo, "SELECT COALESCE(referrer_host, 'Direct') AS source, COUNT(*) AS views FROM page_views" . $where . ' GROUP BY source ORDER BY views DESC, source ASC LIMIT 15', $params));
+
+            jsonSuccess([
+                'rangeDays' => $days,
+                'totals' => [
+                    'pageViews' => $pageViews,
+                    'uniqueVisitors' => (int)($tot['visitors'] ?? 0),
+                    'countriesCount' => (int)($tot['countries'] ?? 0),
+                    'mobileSharePct' => analyticsPct((int)($tot['mobile'] ?? 0), $pageViews),
+                    'todayViews' => (int)($todayRow['views'] ?? 0),
+                    'todayVisitors' => (int)($todayRow['visitors'] ?? 0),
+                ],
+                'daily' => $daily,
+                'countries' => $countries,
+                'regions' => $regions,
+                'cities' => $cities,
+                'topPages' => $topPages,
+                'devices' => $devices,
+                'referrers' => $referrers,
+            ]);
         }
 
         jsonError('Méthode non autorisée.', 405);

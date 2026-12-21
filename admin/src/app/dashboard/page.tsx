@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation";
 import {
   Archive,
+  BarChart3,
   Layers,
   Bell,
   Calendar,
@@ -57,6 +58,7 @@ import { DataTableShell } from "@/components/DataTableShell";
 import { SpeakersManager } from "@/components/SpeakersManager";
 import { SponsorsManager } from "@/components/SponsorsManager";
 import { LostFoundManager } from "@/components/LostFoundManager";
+import { AnalyticsDashboard } from "@/components/AnalyticsDashboard";
 import { EditionsManager } from "@/components/EditionsManager";
 import { PromoCodesManager } from "@/components/PromoCodesManager";
 import OrdersManager from "@/components/OrdersManager";
@@ -82,6 +84,7 @@ import {
 
 type SectionTab =
   | "overview"
+  | "analytics"
   | "ctas"
   | "events"
   | "speakers"
@@ -106,6 +109,7 @@ const NAV_GROUPS: {
     title: "PILOTAGE",
     items: [
       { id: "overview", label: "Vue d'ensemble", icon: LayoutDashboard },
+      { id: "analytics", label: "Statistiques", icon: BarChart3 },
       { id: "ctas", label: "Boutons CTA & Liens", icon: MousePointerClick },
     ],
   },
@@ -142,6 +146,7 @@ const NAV_GROUPS: {
 
 const TAB_LABELS: Record<SectionTab, string> = {
   overview: "Vue d'ensemble",
+  analytics: "Statistiques",
   ctas: "Boutons CTA & Inscriptions",
   events: "Événements & Agenda",
   speakers: "Speakers par événement",
@@ -331,7 +336,7 @@ export default function AdminDashboardPage() {
   const mustChangePassword = Boolean(API_URL && currentUser.mustChangePassword);
 
   const canAccessSection = (id: SectionTab, u: AdminUserProfile): boolean => {
-    if (id === "overview") return true;
+    if (id === "overview" || id === "analytics") return true;
     if (u.role === "super_admin") return true;
     if (id === "users") return false;
     if (id === "audit-logs") return hasPermission(u, "view_audit_logs");
@@ -2258,6 +2263,9 @@ export default function AdminDashboardPage() {
               }}
             />
           )}
+
+          {/* STATISTIQUES & AUDIENCE */}
+          {tab === "analytics" && <AnalyticsDashboard apiUrl={API_URL} />}
 
           {/* OBJETS PERDUS & TROUVÉS */}
           {tab === "lost-found" && (
