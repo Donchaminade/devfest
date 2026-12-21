@@ -568,6 +568,15 @@ export default function HomePage() {
             </div>
           ))}
         </div>
+        <div className="mt-8 flex justify-center">
+          <Link
+            href="/impact"
+            className="gdg-btn-outline inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-bold"
+          >
+            Découvrir notre impact en chiffres
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
       </section>
 
       {/* 6. DARK EDITORIAL SECTION — Les bâtisseurs de GDG Lomé */}

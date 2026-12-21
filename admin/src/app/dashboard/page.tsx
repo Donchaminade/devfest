@@ -41,6 +41,7 @@ import {
   Users,
   X,
   MessageCircle,
+  TrendingUp,
 } from "lucide-react";
 import {
   API_URL,
@@ -65,6 +66,7 @@ import { DataTableShell } from "@/components/DataTableShell";
 import { SpeakersManager } from "@/components/SpeakersManager";
 import { SponsorsManager } from "@/components/SponsorsManager";
 import { ContactManager } from "@/components/ContactManager";
+import { ImpactManager } from "@/components/ImpactManager";
 import { LegalPagesManager } from "@/components/LegalPagesManager";
 import {
   MaintenanceManager,
@@ -107,6 +109,7 @@ type SectionTab =
   | "legal"
   | "maintenance"
   | "contact"
+  | "impact"
   | "events"
   | "checkin"
   | "speakers"
@@ -137,6 +140,7 @@ const NAV_GROUPS: {
       { id: "legal", label: "Mentions légales & Confidentialité", icon: Scale },
       { id: "maintenance", label: "Mode maintenance", icon: Wrench },
       { id: "contact", label: "Contact & Réseaux", icon: MessageCircle, contactBadge: true },
+      { id: "impact", label: "Impact communautaire", icon: TrendingUp },
     ],
   },
   {
@@ -173,6 +177,7 @@ const NAV_GROUPS: {
 ];
 
 const TAB_LABELS: Record<SectionTab, string> = {
+  impact: "Impact communautaire",
   overview: "Vue d'ensemble",
   analytics: "Statistiques",
   ctas: "Boutons CTA & Inscriptions",
@@ -429,6 +434,7 @@ export default function AdminDashboardPage() {
     if (id === "legal") return hasPermission(u, "manage_settings") || u.role === "viewer";
     if (id === "maintenance") return hasPermission(u, "manage_settings");
     if (id === "contact") return hasPermission(u, "manage_settings") || u.role === "viewer";
+    if (id === "impact") return hasPermission(u, "manage_settings") || hasPermission(u, "manage_archives") || u.role === "viewer";
     if (id === "automations") return hasPermission(u, "manage_automations");
     if (u.role === "viewer") return true;
     if (id === "events") return hasPermission(u, "manage_events");
@@ -2726,6 +2732,22 @@ export default function AdminDashboardPage() {
               onNotify={notify}
               onUnauthorized={handleLogout}
               onUnreadChange={setContactUnread}
+            />
+          )}
+
+          {/* IMPACT COMMUNAUTAIRE */}
+          {tab === "impact" && (
+            <ImpactManager
+              apiUrl={API_URL}
+              authHeaders={authHeaders}
+              canEdit={
+                !isReadOnlyUser &&
+                (currentUser.role === "super_admin" ||
+                  hasPermission(currentUser, "manage_settings") ||
+                  hasPermission(currentUser, "manage_archives"))
+              }
+              onNotify={notify}
+              onUnauthorized={handleLogout}
             />
           )}
 

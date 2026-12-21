@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowRight, Code2, Mail, HeartHandshake, Sparkles, Users } from "lucide-react";
+import { ArrowRight, BarChart3, Code2, Mail, HeartHandshake, Sparkles, Users } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
 import { BrandBars } from "@/components/apf/BrandBars";
 import { CONTACT_EMAIL } from "@/lib/seed-data";
@@ -109,6 +109,16 @@ export default function AProposPage() {
                 <p className="mt-2 text-sm font-medium text-white/75">{st.label}</p>
               </div>
             ))}
+          </div>
+          <div className="mt-8 flex justify-center">
+            <Link
+              href="/impact"
+              className="gdg-btn-ondark inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-2.5 text-sm font-bold text-white"
+            >
+              <BarChart3 className="h-4 w-4" aria-hidden="true" />
+              Voir notre impact par édition
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
           </div>
         </div>
       </section>

@@ -18,6 +18,7 @@ const STATIC_ROUTES: {
   { path: "/benevoles", changeFrequency: "weekly", priority: 0.7 },
   { path: "/nous-rejoindre", changeFrequency: "weekly", priority: 0.8 },
   { path: "/a-propos", changeFrequency: "monthly", priority: 0.6 },
+  { path: "/impact", changeFrequency: "monthly", priority: 0.6 },
   { path: "/partenariat", changeFrequency: "monthly", priority: 0.7 },
   { path: "/objets-perdus", changeFrequency: "weekly", priority: 0.5 },
   { path: "/call-for-speakers", changeFrequency: "weekly", priority: 0.7 },

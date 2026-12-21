@@ -554,3 +554,21 @@ CREATE TABLE IF NOT EXISTS contact_messages (
   INDEX idx_contact_messages_status (status),
   INDEX idx_contact_messages_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Tableau d'impact public GDG Lomé (page /impact) — création idempotente et valeurs par défaut dans lib/impact.php
+-- (les valeurs par défaut ne sont insérées que si la table est vide : les éditions existantes ou modifiées ne sont jamais écrasées)
+CREATE TABLE IF NOT EXISTS impact_metrics (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  year INT NOT NULL,
+  label VARCHAR(120) NOT NULL DEFAULT '',
+  members_count INT UNSIGNED NOT NULL DEFAULT 0,
+  events_count INT UNSIGNED NOT NULL DEFAULT 0,
+  attendees_count INT UNSIGNED NOT NULL DEFAULT 0,
+  speakers_count INT UNSIGNED NOT NULL DEFAULT 0,
+  volunteers_count INT UNSIGNED NOT NULL DEFAULT 0,
+  highlight VARCHAR(255) NULL,
+  is_published TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_impact_metrics_year (year)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

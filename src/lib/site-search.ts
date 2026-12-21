@@ -80,6 +80,7 @@ const SITE_PAGES: PageDef[] = [
   { href: "/objets-perdus", title: "Objets perdus", subtitle: "Objets perdus & trouvés lors des événements", keywords: "trouves lost found" },
   { href: "/nous-rejoindre", title: "Nous rejoindre", subtitle: "Appels à participation", keywords: "rejoindre call participation" },
   { href: "/a-propos", title: "À propos", subtitle: "À propos de GDG Lomé", keywords: "about mission presentation" },
+  { href: "/impact", title: "Notre impact", subtitle: "Chiffres clés de GDG Lomé par édition : membres, événements, participants, speakers", keywords: "impact chiffres statistiques bilan communaute membres participants speakers benevoles evolution" },
   { href: "/partenariat", title: "Partenariat", subtitle: "Devenir partenaire ou sponsor", keywords: "sponsor sponsoring partenaire" },
   { href: "/call-for-speakers", title: "Call for Speakers", subtitle: "Proposer un talk ou un atelier", keywords: "intervenant talk conference" },
   { href: "/call-for-benevoles", title: "Call for Bénévoles", subtitle: "Rejoindre les cellules bénévoles", keywords: "volunteer benevolat" },
