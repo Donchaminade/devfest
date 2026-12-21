@@ -23,6 +23,7 @@ const ADMIN_PERMISSION_KEYS = [
     'manage_automations',
     'can_delete',
     'manage_admins',
+    'view_audit_logs',
 ];
 
 function base64UrlEncode(string $data): string {

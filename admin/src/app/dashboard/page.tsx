@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Archive,
@@ -24,6 +24,7 @@ import {
   ChevronRight,
   Play,
   Plus,
+  ScrollText,
   Shield,
   ShoppingBag,
   Star,
@@ -64,6 +65,7 @@ import { CallsManager } from "@/components/CallsManager";
 import { NewsletterChat } from "@/components/NewsletterChat";
 import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
 import { AdminUsersManager } from "@/components/AdminUsersManager";
+import { AuditAccessDenied, AuditLogsManager } from "@/components/AuditLogsManager";
 import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
 import {
   ADMIN_ROLE_META,
@@ -92,7 +94,8 @@ type SectionTab =
   | "editions"
   | "lost-found"
   | "automations"
-  | "users";
+  | "users"
+  | "audit-logs";
 
 const NAV_GROUPS: {
   title: string;
@@ -131,6 +134,7 @@ const NAV_GROUPS: {
     items: [
       { id: "automations", label: "Automatisations & J-", icon: Bell },
       { id: "users", label: "Utilisateurs & Rôles", icon: Shield },
+      { id: "audit-logs", label: "Journal d'activité", icon: ScrollText },
     ],
   },
 ];
@@ -151,6 +155,7 @@ const TAB_LABELS: Record<SectionTab, string> = {
   "lost-found": "Objets perdus & trouvés",
   automations: "Automatisations & J-",
   users: "Utilisateurs Admin & Rôles",
+  "audit-logs": "Journal d'activité",
 };
 
 const PAGE_SIZE = 6;
@@ -212,7 +217,23 @@ function normalizeAdminEvent(
 
 export default function AdminDashboardPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<SectionTab>("overview");
+  const [tab, setTabState] = useState<SectionTab>("overview");
+  // Navigation synchronisée avec ?section=… : un accès direct par URL reste possible et passe par le même contrôle de permission.
+  const setTab = useCallback((next: SectionTab) => {
+    setTabState(next);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (next === "overview") url.searchParams.delete("section");
+      else url.searchParams.set("section", next);
+      window.history.replaceState(window.history.state, "", url.toString());
+    }
+  }, []);
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("section");
+    if (requested && Object.prototype.hasOwnProperty.call(TAB_LABELS, requested)) {
+      setTabState(requested as SectionTab);
+    }
+  }, []);
   const [mobileMenu, setMobileMenu] = useState(false);
   const desktopNavRef = useRef<HTMLElement | null>(null);
   const mobileNavRef = useRef<HTMLElement | null>(null);
@@ -311,6 +332,7 @@ export default function AdminDashboardPage() {
     if (id === "overview") return true;
     if (u.role === "super_admin") return true;
     if (id === "users") return false;
+    if (id === "audit-logs") return hasPermission(u, "view_audit_logs");
     if (id === "ctas") return hasPermission(u, "manage_settings");
     if (id === "automations") return hasPermission(u, "manage_automations");
     if (u.role === "viewer") return true;
@@ -1208,7 +1230,7 @@ export default function AdminDashboardPage() {
       {/* Dark Sidebar (#111318) strictly in GDG palette */}
       {/* Dark Sidebar (#111318) strictly in GDG palette */}
       <aside className="hidden lg:flex fixed inset-y-0 left-0 z-30 h-dvh max-h-dvh overflow-hidden w-[268px] shrink-0 flex-col bg-[#111318] text-white border-r border-white/10">
-        <div className="flex shrink-0 items-center gap-3 px-4 py-3.5 border-b border-white/10">
+        <div className="flex shrink-0 items-center gap-3 px-4 py-3 border-b border-white/10">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] border border-white/10">
             <img src="/images/logos/gdg-mark.png" alt="Logo GDG Lomé" className="h-5 w-auto object-contain" />
           </div>
@@ -1223,11 +1245,11 @@ export default function AdminDashboardPage() {
         <nav
           ref={desktopNavRef}
           aria-label="Navigation principale"
-          className="flex-1 min-h-0 overflow-y-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex-1 min-h-0 overflow-y-auto px-3 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {visibleNavGroups.map((grp, gi) => (
             <div key={grp.title}>
-              <p className={(gi > 0 ? "mt-2.5 " : "mt-0 ") + "mb-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400/90"}>
+              <p className={(gi > 0 ? "mt-1.5 " : "mt-0 ") + "mb-0.5 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400/90"}>
                 {grp.title}
               </p>
               <ul className="space-y-0.5">
@@ -1241,7 +1263,7 @@ export default function AdminDashboardPage() {
                         onClick={() => setTab(item.id)}
                         aria-current={active ? "page" : undefined}
                         className={
-                          "flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[13px] font-medium leading-5 transition-colors " +
+                          "flex w-full items-center justify-between rounded-lg px-3 py-[5px] text-[13px] font-medium leading-5 transition-colors " +
                           (active
                             ? "bg-[#4285F4] text-white"
                             : "text-slate-200 hover:bg-white/[0.06] hover:text-white")
@@ -1265,7 +1287,7 @@ export default function AdminDashboardPage() {
           ))}
         </nav>
 
-        <div className="shrink-0 space-y-1 border-t border-white/10 px-3 py-2.5">
+        <div className="shrink-0 space-y-0.5 border-t border-white/10 px-3 py-2">
           <div className="flex items-center gap-2.5 px-1">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4285F4]/20 text-[11px] font-semibold text-[#8AB4F8] border border-[#4285F4]/30">
               {getUserInitials(currentUser.name)}
@@ -1280,7 +1302,7 @@ export default function AdminDashboardPage() {
           <button
             type="button"
             onClick={() => setPasswordDialogOpen(true)}
-            className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12.5px] font-medium leading-5 text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white"
+            className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-1 text-[12.5px] font-medium leading-5 text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white"
           >
             <KeyRound className="h-4 w-4 shrink-0 text-slate-400" />
             <span className="whitespace-nowrap">Changer mon mot de passe</span>
@@ -1288,7 +1310,7 @@ export default function AdminDashboardPage() {
           <button
             type="button"
             onClick={handleLogout}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-medium leading-5 text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white"
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-1 text-[13px] font-medium leading-5 text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white"
           >
             <LogOut className="h-4 w-4 text-slate-400" />
             Déconnexion
@@ -3313,6 +3335,13 @@ export default function AdminDashboardPage() {
               onNotify={notify}
             />
           )}
+
+          {tab === "audit-logs" &&
+            (hasPermission(currentUser, "view_audit_logs") ? (
+              <AuditLogsManager authHeaders={authHeaders} onUnauthorized={handleLogout} />
+            ) : (
+              <AuditAccessDenied />
+            ))}
 
           {tab === "users" && currentUser.role === "super_admin" && (
             <AdminUsersManager
