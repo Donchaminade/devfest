@@ -15,6 +15,7 @@ import type {
   EventCategory,
   EventItem,
   EventRegistrationPayload,
+  EventWaitlistPayload,
   GoodieItem,
   LostFoundItem,
   PromoCodeValidationData,
@@ -102,6 +103,25 @@ export function normalizeEvent(input: unknown, idx = 0): EventItem {
       ? undefined
       : Number(capacityRaw);
   const registered = Number(raw.registered ?? raw.registeredCount ?? raw.registered_count ?? 0);
+  const maxCapRaw = raw.maxCapacity ?? raw.max_capacity;
+  const maxCapacity =
+    maxCapRaw === null || maxCapRaw === undefined || maxCapRaw === "" || Number(maxCapRaw) <= 0
+      ? null
+      : Number(maxCapRaw);
+  const daysRaw = Number(raw.daysCount ?? raw.days_count ?? 1);
+  const daysCount = Number.isFinite(daysRaw) && daysRaw >= 1 ? Math.min(14, Math.floor(daysRaw)) : 1;
+  const remRaw = raw.remainingSpots ?? raw.remaining_spots;
+  const remainingSpots =
+    remRaw !== undefined && remRaw !== null && remRaw !== ""
+      ? Math.max(0, Number(remRaw))
+      : maxCapacity !== null
+      ? Math.max(0, maxCapacity - (Number.isFinite(registered) ? registered : 0))
+      : null;
+  const isFull =
+    raw.isFull !== undefined
+      ? Boolean(raw.isFull)
+      : maxCapacity !== null && (remainingSpots ?? 0) <= 0;
+  const waitlistCount = Number(raw.waitlistCount ?? raw.waitlist_count ?? 0) || 0;
   const mode = asString(raw.registrationMode ?? raw.registration_mode);
   const image = asString(raw.image ?? raw.coverImage ?? raw.cover_image);
   const themes = asStringList(raw.themes ?? raw.themes_json ?? raw.highlights);
@@ -136,6 +156,11 @@ export function normalizeEvent(input: unknown, idx = 0): EventItem {
     description: asString(raw.description),
     themes,
     capacity: capacity !== undefined && Number.isFinite(capacity) ? capacity : undefined,
+    maxCapacity,
+    daysCount,
+    remainingSpots,
+    isFull,
+    waitlistCount,
     registered: Number.isFinite(registered) ? registered : 0,
     image,
     featured: asBool(raw.featured, false),
@@ -364,10 +389,21 @@ export async function loadPublicSiteData(): Promise<{
   };
 }
 
+export interface EventRegistrationResult {
+  ok: boolean;
+  full?: boolean;
+  reference: string;
+  ticketCode?: string;
+  ticketPdfUrl?: string;
+  remaining?: number | null;
+  message?: string;
+  via: "api" | "local";
+}
+
 export async function submitEventRegistration(
   eventId: string,
   payload: EventRegistrationPayload
-): Promise<{ ok: boolean; reference: string; via: "api" | "local" }> {
+): Promise<EventRegistrationResult> {
   const reference = `GDG-${Date.now().toString(36).toUpperCase()}`;
   if (API_BASE) {
     try {
@@ -376,12 +412,42 @@ export async function submitEventRegistration(
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify(payload),
       });
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 409 && json?.full) {
+        return {
+          ok: false,
+          full: true,
+          reference: "",
+          remaining: 0,
+          message: json?.message || "Complet — Places terminées",
+          via: "api",
+        };
+      }
       if (res.ok) {
-        const json = await res.json().catch(() => ({}));
-        return { ok: true, reference: json?.data?.reference || reference, via: "api" };
+        const d = json?.data || {};
+        const ticketCode = d.ticketCode || d.reference || reference;
+        const ticketPdfUrl =
+          d.ticketPdfUrl ||
+          (ticketCode ? `${API_BASE}/tickets/${encodeURIComponent(ticketCode)}/pdf` : undefined);
+        return {
+          ok: true,
+          reference: d.reference || ticketCode,
+          ticketCode,
+          ticketPdfUrl,
+          remaining: d.remaining ?? null,
+          via: "api",
+        };
+      }
+      if (res.status >= 400 && res.status < 500) {
+        return {
+          ok: false,
+          reference: "",
+          message: json?.error || json?.message || "Impossible de valider l'inscription.",
+          via: "api",
+        };
       }
     } catch {
-      // Fallback to local storage below
+      // Fallback to local storage below when API is unreachable
     }
   }
   if (typeof window !== "undefined") {
@@ -399,7 +465,41 @@ export async function submitEventRegistration(
       // ignore quota errors
     }
   }
-  return { ok: true, reference, via: "local" };
+  return { ok: true, reference, ticketCode: reference, via: "local" };
+}
+
+export async function submitEventWaitlist(
+  eventId: string,
+  payload: EventWaitlistPayload
+): Promise<{ ok: boolean; message?: string }> {
+  if (API_BASE) {
+    try {
+      const res = await fetch(`${API_BASE}/events/${encodeURIComponent(eventId)}/waitlist`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        return {
+          ok: true,
+          message:
+            json?.data?.message ||
+            "Vous êtes inscrit(e) sur la liste d'attente. Nous vous préviendrons dès qu'une place se libère.",
+        };
+      }
+      return {
+        ok: false,
+        message: json?.error || json?.message || "Impossible d'enregistrer votre demande.",
+      };
+    } catch {
+      return { ok: false, message: "Connexion au serveur indisponible. Réessayez dans un instant." };
+    }
+  }
+  return {
+    ok: true,
+    message: "Vous êtes inscrit(e) sur la liste d'attente.",
+  };
 }
 
 export async function submitCallApplication(

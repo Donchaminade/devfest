@@ -24,6 +24,7 @@ import {
   Mic,
   MousePointerClick,
   PackageSearch,
+  QrCode,
   ChevronRight,
   Play,
   Plus,
@@ -67,6 +68,7 @@ import OrdersManager from "@/components/OrdersManager";
 import { AutomationsManager } from "@/components/AutomationsManager";
 import { CallsManager } from "@/components/CallsManager";
 import { CertificatesManager } from "@/components/CertificatesManager";
+import { CheckinManager } from "@/components/CheckinManager";
 import { NewsletterChat } from "@/components/NewsletterChat";
 import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
 import { AdminUsersManager } from "@/components/AdminUsersManager";
@@ -81,6 +83,7 @@ import {
   getStoredAdminUser,
   getUserInitials,
   hasPermission,
+  isCheckinOnlyUser,
   normalizeAdminUser,
   saveStoredAdminUser,
 } from "@/lib/rbac";
@@ -90,6 +93,7 @@ type SectionTab =
   | "analytics"
   | "ctas"
   | "events"
+  | "checkin"
   | "speakers"
   | "sponsors"
   | "gallery"
@@ -121,6 +125,7 @@ const NAV_GROUPS: {
     title: "CONTENU & COMMUNAUTÉ",
     items: [
       { id: "events", label: "Événements & Agenda", icon: Calendar },
+      { id: "checkin", label: "Participants & Check-in", icon: QrCode },
       { id: "speakers", label: "Speakers", icon: Mic },
       { id: "sponsors", label: "Sponsors & Partenaires", icon: Handshake },
       { id: "gallery", label: "Galerie Médias", icon: ImageIcon },
@@ -154,6 +159,7 @@ const TAB_LABELS: Record<SectionTab, string> = {
   analytics: "Statistiques",
   ctas: "Boutons CTA & Inscriptions",
   events: "Événements & Agenda",
+  checkin: "Participants & Check-in",
   speakers: "Speakers par événement",
   sponsors: "Sponsors & Partenaires",
   gallery: "Galerie Photos & Vidéos",
@@ -202,6 +208,17 @@ function normalizeAdminEvent(
     capacityRaw === null || capacityRaw === undefined || capacityRaw === ""
       ? undefined
       : Number(capacityRaw);
+  const maxCapRaw = raw.maxCapacity ?? raw.max_capacity ?? local?.maxCapacity;
+  const maxCapacity =
+    maxCapRaw === null || maxCapRaw === undefined || maxCapRaw === "" || Number(maxCapRaw) <= 0
+      ? null
+      : Number(maxCapRaw);
+  const daysRaw = Number(raw.daysCount ?? raw.days_count ?? local?.daysCount ?? 1);
+  const daysCount = Number.isFinite(daysRaw) && daysRaw >= 1 ? Math.min(14, Math.floor(daysRaw)) : 1;
+  const waitlistCount = Number(raw.waitlistCount ?? raw.waitlist_count ?? local?.waitlistCount ?? 0) || 0;
+  const remRaw = raw.remainingSpots ?? raw.remaining_spots;
+  const remainingSpots =
+    remRaw === null || remRaw === undefined || remRaw === "" ? null : Number(remRaw);
   return {
     ...(local ?? {}),
     id,
@@ -215,6 +232,10 @@ function normalizeAdminEvent(
     venue: str(raw.venue, local?.venue ?? "Lomé, Togo"),
     address: str(raw.address, local?.address ?? "") || undefined,
     capacity: capacity !== undefined && Number.isFinite(capacity) ? capacity : undefined,
+    maxCapacity,
+    daysCount,
+    waitlistCount,
+    remainingSpots,
     format: str(raw.format, local?.format ?? "Présentiel"),
     description: str(raw.description, local?.description ?? ""),
     status,
@@ -277,6 +298,8 @@ export default function AdminDashboardPage() {
     venue: "Lomé, Togo",
     address: "",
     capacity: "150",
+    maxCapacity: "",
+    daysCount: "1",
     status: "upcoming" as "upcoming" | "past",
     registrationMode: "internal" as "external" | "internal",
     registrationUrl: "https://gdg.community.dev/gdg-lome/",
@@ -359,6 +382,10 @@ export default function AdminDashboardPage() {
   const mustChangePassword = Boolean(API_URL && currentUser.mustChangePassword);
 
   const canAccessSection = (id: SectionTab, u: AdminUserProfile): boolean => {
+    // Strict role-filtered sidebar for Check-in volunteers: ONLY Participants & Check-in!
+    if (isCheckinOnlyUser(u)) {
+      return id === "checkin";
+    }
     if (id === "overview" || id === "analytics") return true;
     if (u.role === "super_admin") return true;
     if (id === "users") return false;
@@ -367,6 +394,7 @@ export default function AdminDashboardPage() {
     if (id === "automations") return hasPermission(u, "manage_automations");
     if (u.role === "viewer") return true;
     if (id === "events") return hasPermission(u, "manage_events");
+    if (id === "checkin") return hasPermission(u, "manage_checkin") || hasPermission(u, "manage_events");
     if (id === "speakers") return hasPermission(u, "manage_speakers");
     if (id === "sponsors") return hasPermission(u, "manage_sponsors");
     if (id === "gallery") return hasPermission(u, "manage_gallery");
@@ -389,6 +417,21 @@ export default function AdminDashboardPage() {
   }, [currentUser]);
 
   const isReadOnlyUser = currentUser.role === "viewer";
+
+  useEffect(() => {
+    if (isCheckinOnlyUser(currentUser)) {
+      if (tab !== "checkin") {
+        setTab("checkin");
+      }
+      return;
+    }
+    if (!canAccessSection(tab, currentUser)) {
+      const firstAllowed = visibleNavGroups[0]?.items[0]?.id;
+      if (firstAllowed && firstAllowed !== tab) {
+        setTab(firstAllowed);
+      }
+    }
+  }, [currentUser, tab, setTab, visibleNavGroups]);
 
   const authHeaders = () => {
     const token = typeof window !== "undefined" ? localStorage.getItem("gdg-admin-token") || "" : "";
@@ -967,6 +1010,8 @@ export default function AdminDashboardPage() {
       venue: "Lomé, Togo",
       address: "",
       capacity: "150",
+      maxCapacity: "",
+      daysCount: "1",
       status: "upcoming",
       registrationMode: "internal",
       registrationUrl: "https://gdg.community.dev/gdg-lome/",
@@ -997,7 +1042,9 @@ export default function AdminDashboardPage() {
       endTime: evtForm.endTime,
       venue: evtForm.venue.trim(),
       address: evtForm.address.trim(),
-      capacity: Number(evtForm.capacity) || 120,
+      capacity: evtForm.maxCapacity.trim() ? Number(evtForm.maxCapacity) || undefined : Number(evtForm.capacity) || undefined,
+      maxCapacity: evtForm.maxCapacity.trim() && Number(evtForm.maxCapacity) > 0 ? Number(evtForm.maxCapacity) : null,
+      daysCount: Math.max(1, Math.min(14, Number(evtForm.daysCount) || 1)),
       format: "Présentiel",
       description: evtForm.subtitle.trim() || evtForm.title.trim(),
       status: evtForm.status,
@@ -1015,6 +1062,7 @@ export default function AdminDashboardPage() {
     };
 
     let notificationsSent = 0;
+    let waitlistNotified = 0;
     if (API_URL) {
       setApiSyncStatus("syncing");
       try {
@@ -1037,6 +1085,7 @@ export default function AdminDashboardPage() {
         if (res.ok) {
           const json = await res.json().catch(() => null);
           notificationsSent = Number(json?.data?.notificationsSent ?? 0);
+          waitlistNotified = Number(json?.data?.waitlistNotified ?? 0);
           setApiSyncStatus("connected");
         } else {
           setApiSyncStatus("error");
@@ -1050,7 +1099,9 @@ export default function AdminDashboardPage() {
       ? data.events.map((x) => (x.id === editingEvtId ? evt : x))
       : [evt, ...data.events];
     const msg = isEdit
-      ? "Événement mis à jour."
+      ? waitlistNotified > 0
+        ? "Événement mis à jour · " + waitlistNotified + " personne(s) en liste d'attente notifiée(s) par email."
+        : "Événement mis à jour."
       : notificationsSent > 0
       ? "Événement créé · " + notificationsSent + " abonné(s) newsletter notifié(s) par email."
       : "Événement créé.";
@@ -2086,13 +2137,29 @@ export default function AdminDashboardPage() {
                     onChange={(e) => setEvtForm({ ...evtForm, venue: e.target.value })}
                     className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
                   />
-                  <input
-                    type="number"
-                    placeholder="Capacité"
-                    value={evtForm.capacity}
-                    onChange={(e) => setEvtForm({ ...evtForm, capacity: e.target.value })}
-                    className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
-                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder="Capacité max (vide = illimité)"
+                      title="Capacité maximale (laisser vide pour illimité)"
+                      value={evtForm.maxCapacity}
+                      onChange={(e) => setEvtForm({ ...evtForm, maxCapacity: e.target.value, capacity: e.target.value })}
+                      className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                    />
+                    <select
+                      aria-label="Durée en jours"
+                      value={evtForm.daysCount}
+                      onChange={(e) => setEvtForm({ ...evtForm, daysCount: e.target.value })}
+                      className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-2.5 py-2 text-xs font-semibold text-[#161519]"
+                    >
+                      <option value="1">Durée : 1 jour</option>
+                      <option value="2">Durée : 2 jours</option>
+                      <option value="3">Durée : 3 jours</option>
+                      <option value="4">Durée : 4 jours</option>
+                      <option value="5">Durée : 5 jours</option>
+                    </select>
+                  </div>
                 </div>
 
                 {!editingEvtId && (
@@ -2256,8 +2323,18 @@ export default function AdminDashboardPage() {
                                 onClick={() => setViewRegsEvtId(ev.id)}
                                 className="ml-2 text-[11px] font-bold text-[#4285F4] hover:underline"
                               >
-                                {regCount} inscrit{regCount > 1 ? "s" : ""}
+                                {regCount}{ev.maxCapacity ? " / " + ev.maxCapacity : ""} inscrit{regCount > 1 ? "s" : ""}
                               </button>
+                              {(ev.daysCount ?? 1) > 1 && (
+                                <span className="ml-1.5 rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10px] font-bold text-[#475569]">
+                                  {ev.daysCount} jours
+                                </span>
+                              )}
+                              {(ev.waitlistCount ?? 0) > 0 && (
+                                <span className="ml-1.5 rounded-full bg-[#FEF7E0] px-2 py-0.5 text-[10px] font-bold text-[#B06000]">
+                                  {ev.waitlistCount} en attente
+                                </span>
+                              )}
                             </td>
                             <td className="px-4 py-3">
                               <span
@@ -2285,7 +2362,9 @@ export default function AdminDashboardPage() {
                                     endTime: ev.endTime,
                                     venue: ev.venue,
                                     address: ev.address || "",
-                                    capacity: String(ev.capacity || 120),
+                                    capacity: ev.capacity ? String(ev.capacity) : "",
+                                    maxCapacity: ev.maxCapacity ? String(ev.maxCapacity) : "",
+                                    daysCount: String(ev.daysCount || 1),
                                     status: ev.status,
                                     registrationMode: ev.registrationMode || "external",
                                     registrationUrl: ev.registrationUrl,
@@ -3823,6 +3902,15 @@ export default function AdminDashboardPage() {
           )}
 
           {/* ÉDITIONS · CYCLE DE VIE */}
+          {tab === "checkin" && (
+            <CheckinManager
+              apiUrl={API_URL}
+              events={data.events}
+              authHeaders={authHeaders}
+              onToast={(msg) => setToast(msg)}
+            />
+          )}
+
           {tab === "certificates" && (
             <CertificatesManager
               apiUrl={API_URL}

@@ -3,6 +3,7 @@ export type AdminRole =
   | "organizer"
   | "content_editor"
   | "moderator"
+  | "checkin_volunteer"
   | "viewer";
 
 export type AdminPermissionKey =
@@ -11,6 +12,7 @@ export type AdminPermissionKey =
   | "manage_sponsors"
   | "manage_gallery"
   | "manage_volunteers"
+  | "manage_checkin"
   | "manage_goodies"
   | "manage_archives"
   | "manage_calls"
@@ -74,6 +76,13 @@ export const ADMIN_ROLE_META: Record<
       "Consulte le tableau de bord, approuve/rejette les candidatures (Calls) et gère les bénévoles.",
     badgeClass: "bg-[#FCE8E6] text-[#C5221F] border-[#EA4335]/30",
   },
+  checkin_volunteer: {
+    label: "Bénévole Check-in",
+    shortLabel: "Check-in",
+    description:
+      "Accès dédié uniquement à l'onglet Participants & Check-in (scan QR code et pointage multi-jours).",
+    badgeClass: "bg-[#E0F2FE] text-[#0369A1] border-[#0EA5E9]/30",
+  },
   viewer: {
     label: "Lecteur",
     shortLabel: "Lecteur",
@@ -88,6 +97,7 @@ export const ADMIN_ROLE_ORDER: AdminRole[] = [
   "organizer",
   "content_editor",
   "moderator",
+  "checkin_volunteer",
   "viewer",
 ];
 
@@ -102,6 +112,7 @@ export const ADMIN_PERMISSION_DEFS: {
   { key: "manage_gallery", label: "Galerie Photos", group: "Contenu" },
   { key: "manage_archives", label: "Archives DevFest", group: "Contenu" },
   { key: "manage_volunteers", label: "Bénévoles", group: "Communauté" },
+  { key: "manage_checkin", label: "Participants & Check-in (QR)", group: "Communauté" },
   { key: "manage_goodies", label: "Boutique Goodies", group: "Communauté" },
   { key: "manage_calls", label: "Calls & Candidatures", group: "Communauté" },
   { key: "manage_newsletter", label: "Newsletter & Diffusions", group: "Communauté" },
@@ -115,7 +126,7 @@ export const ADMIN_PERMISSION_DEFS: {
 export function normalizeRole(raw: unknown): AdminRole {
   const s = String(raw || "").trim().toLowerCase();
   if (s === "admin" || s === "superadmin" || s === "super_admin") return "super_admin";
-  if (s === "organizer" || s === "content_editor" || s === "moderator" || s === "viewer") {
+  if (s === "organizer" || s === "content_editor" || s === "moderator" || s === "checkin_volunteer" || s === "viewer") {
     return s;
   }
   return "viewer";
@@ -128,6 +139,7 @@ export function getRoleDefaultPermissions(role: AdminRole): AdminPermissions {
     manage_sponsors: false,
     manage_gallery: false,
     manage_volunteers: false,
+    manage_checkin: false,
     manage_goodies: false,
     manage_archives: false,
     manage_calls: false,
@@ -149,6 +161,7 @@ export function getRoleDefaultPermissions(role: AdminRole): AdminPermissions {
       manage_sponsors: true,
       manage_gallery: true,
       manage_volunteers: true,
+      manage_checkin: true,
       manage_goodies: true,
       manage_archives: true,
       manage_calls: true,
@@ -171,6 +184,12 @@ export function getRoleDefaultPermissions(role: AdminRole): AdminPermissions {
       ...base,
       manage_calls: true,
       manage_volunteers: true,
+    };
+  }
+  if (role === "checkin_volunteer") {
+    return {
+      ...base,
+      manage_checkin: true,
     };
   }
   return base;
@@ -284,4 +303,12 @@ export function clearStoredAdminUser(): void {
   } catch {
     // ignore
   }
+}
+
+export function isCheckinOnlyUser(user: AdminUserProfile | null): boolean {
+  if (!user || !user.active || user.role === "super_admin") return false;
+  if (!hasPermission(user, "manage_checkin")) return false;
+  return (Object.keys(user.permissions) as AdminPermissionKey[]).every(
+    (k) => k === "manage_checkin" || !user.permissions[k]
+  );
 }

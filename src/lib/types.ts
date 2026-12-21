@@ -102,6 +102,11 @@ export interface EventItem {
   description: string;
   themes: string[];
   capacity?: number;
+  maxCapacity?: number | null;
+  daysCount?: number;
+  remainingSpots?: number | null;
+  isFull?: boolean;
+  waitlistCount?: number;
   registered?: number;
   image: string;
   featured?: boolean;
@@ -123,6 +128,12 @@ export interface EventRegistrationPayload {
   phone: string;
   organization?: string;
   notes?: string;
+}
+
+export interface EventWaitlistPayload {
+  fullName: string;
+  email: string;
+  phone?: string;
 }
 
 export interface CallApplicationPayload {

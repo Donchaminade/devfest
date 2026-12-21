@@ -6,6 +6,7 @@ const ADMIN_VALID_ROLES = [
     'organizer',
     'content_editor',
     'moderator',
+    'checkin_volunteer',
     'viewer',
 ];
 
@@ -15,6 +16,7 @@ const ADMIN_PERMISSION_KEYS = [
     'manage_sponsors',
     'manage_gallery',
     'manage_volunteers',
+    'manage_checkin',
     'manage_goodies',
     'manage_archives',
     'manage_calls',
@@ -100,6 +102,7 @@ function roleDefaultPermissions(string $role): array {
             'manage_sponsors' => true,
             'manage_gallery' => true,
             'manage_volunteers' => true,
+            'manage_checkin' => true,
             'manage_goodies' => true,
             'manage_archives' => true,
             'manage_calls' => true,
@@ -120,6 +123,11 @@ function roleDefaultPermissions(string $role): array {
         return array_merge($allFalse, [
             'manage_calls' => true,
             'manage_volunteers' => true,
+        ]);
+    }
+    if ($r === 'checkin_volunteer') {
+        return array_merge($allFalse, [
+            'manage_checkin' => true,
         ]);
     }
     return $allFalse;

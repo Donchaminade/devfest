@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS events (
   description TEXT NOT NULL,
   themes_json JSON NULL,
   capacity INT NULL,
+  max_capacity INT NULL DEFAULT NULL,
+  days_count TINYINT NOT NULL DEFAULT 1,
   registered INT DEFAULT 0,
   image VARCHAR(500) NOT NULL DEFAULT '',
   featured TINYINT(1) NOT NULL DEFAULT 0,
@@ -436,4 +438,30 @@ CREATE TABLE IF NOT EXISTS certificate_deliveries (
   INDEX idx_cert_event (event_id),
   INDEX idx_cert_code (verification_code),
   INDEX idx_cert_type (recipient_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS event_waitlist (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_id VARCHAR(80) NOT NULL,
+  full_name VARCHAR(160) NOT NULL,
+  email VARCHAR(190) NOT NULL,
+  phone VARCHAR(60) NULL,
+  notified_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_event_waitlist_email (event_id, email),
+  INDEX idx_waitlist_event_notified (event_id, notified_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS event_checkins (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_id VARCHAR(80) NOT NULL,
+  registration_id VARCHAR(80) NOT NULL,
+  day_number TINYINT NOT NULL,
+  checked TINYINT(1) NOT NULL DEFAULT 1,
+  checked_in_by_id INT NULL,
+  checked_in_by_name VARCHAR(160) NOT NULL DEFAULT '',
+  checked_in_at DATETIME NULL,
+  welcome_email_sent TINYINT(1) NOT NULL DEFAULT 0,
+  UNIQUE KEY uniq_reg_day (registration_id, day_number),
+  INDEX idx_checkins_event_day (event_id, day_number)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

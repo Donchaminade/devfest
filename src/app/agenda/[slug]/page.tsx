@@ -17,11 +17,14 @@ import {
   Share2,
   Ticket,
   Users,
+  Bell,
+  QrCode,
+  AlertCircle,
 } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
 import { EventSponsorsSection } from "@/components/SponsorsShowcase";
 import { useSiteData } from "@/lib/store";
-import { submitEventRegistration } from "@/lib/api";
+import { submitEventRegistration, submitEventWaitlist } from "@/lib/api";
 import { buildWhatsAppUrl } from "@/lib/seed-data";
 import { categoryColor, formatShortDateParts } from "@/lib/format";
 
@@ -36,7 +39,20 @@ export default function EventDetailPage() {
   const [organization, setOrganization] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [regError, setRegError] = useState<string | null>(null);
   const [confirmedRef, setConfirmedRef] = useState<string | null>(null);
+  const [ticketCode, setTicketCode] = useState<string | null>(null);
+  const [ticketPdfUrl, setTicketPdfUrl] = useState<string | null>(null);
+  const [localRemaining, setLocalRemaining] = useState<number | null | undefined>(undefined);
+  const [forcedFull, setForcedFull] = useState(false);
+
+  // Waitlist state
+  const [wlName, setWlName] = useState("");
+  const [wlEmail, setWlEmail] = useState("");
+  const [wlPhone, setWlPhone] = useState("");
+  const [wlSubmitting, setWlSubmitting] = useState(false);
+  const [wlConfirmed, setWlConfirmed] = useState<string | null>(null);
+  const [wlError, setWlError] = useState<string | null>(null);
 
   const eventSpeakers = useMemo(() => {
     if (!evt) return [];
@@ -85,10 +101,23 @@ export default function EventDetailPage() {
     }
   };
 
+  const maxCapacity = evt.maxCapacity ?? null;
+  const daysCount = Math.max(1, evt.daysCount ?? 1);
+  const remainingSpots =
+    localRemaining !== undefined
+      ? localRemaining
+      : evt.remainingSpots !== undefined
+      ? evt.remainingSpots
+      : maxCapacity !== null
+      ? Math.max(0, maxCapacity - (evt.registered ?? 0))
+      : null;
+  const isEventFull = forcedFull || Boolean(evt.isFull) || (maxCapacity !== null && (remainingSpots ?? 0) <= 0);
+
   const handleInternalRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !email.trim()) return;
     setSubmitting(true);
+    setRegError(null);
     const res = await submitEventRegistration(evt.id, {
       fullName: fullName.trim(),
       email: email.trim(),
@@ -97,7 +126,42 @@ export default function EventDetailPage() {
       notes: notes.trim(),
     });
     setSubmitting(false);
-    if (res.ok) setConfirmedRef(res.reference);
+    if (res.full) {
+      setForcedFull(true);
+      setLocalRemaining(0);
+      return;
+    }
+    if (res.ok) {
+      setConfirmedRef(res.reference);
+      setTicketCode(res.ticketCode || res.reference);
+      setTicketPdfUrl(res.ticketPdfUrl || null);
+      if (res.remaining !== undefined) {
+        setLocalRemaining(res.remaining);
+      }
+    } else if (res.message) {
+      setRegError(res.message);
+    }
+  };
+
+  const handleWaitlistSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wlName.trim() || !wlEmail.trim()) return;
+    setWlSubmitting(true);
+    setWlError(null);
+    const res = await submitEventWaitlist(evt.id, {
+      fullName: wlName.trim(),
+      email: wlEmail.trim(),
+      phone: wlPhone.trim() || undefined,
+    });
+    setWlSubmitting(false);
+    if (res.ok) {
+      setWlConfirmed(
+        res.message ||
+          "Vous êtes inscrit(e) sur la liste d'attente. Nous vous écrirons dès que des places se libèrent."
+      );
+    } else {
+      setWlError(res.message || "Erreur lors de l'inscription sur la liste d'attente.");
+    }
   };
 
   return (
@@ -148,7 +212,32 @@ export default function EventDetailPage() {
                     >
                       {evt.format}
                     </span>
-                    {evt.capacity && (
+                    <span
+                      className="etiquette rounded-full border px-3 py-1 inline-flex items-center gap-1"
+                      style={{ borderColor: "var(--border)", color: "var(--muted)" }}
+                    >
+                      <Calendar className="h-3 w-3 text-[#4285F4]" />
+                      {daysCount > 1 ? `${daysCount} jours` : "1 jour"}
+                    </span>
+                    {maxCapacity !== null ? (
+                      isEventFull ? (
+                        <span className="etiquette rounded-full bg-[#FCE8E6] text-[#C5221F] border border-[#EA4335]/30 px-3 py-1 inline-flex items-center gap-1 font-bold">
+                          <AlertCircle className="h-3 w-3" />
+                          Complet — Places terminées
+                        </span>
+                      ) : (
+                        <span
+                          className={`etiquette rounded-full border px-3 py-1 inline-flex items-center gap-1 font-semibold ${
+                            (remainingSpots ?? 0) <= 10
+                              ? "bg-[#FEF7E0] text-[#B06000] border-[#F9AB00]/40"
+                              : "bg-[#E6F4EA] text-[#137333] border-[#34A853]/30"
+                          }`}
+                        >
+                          <Users className="h-3 w-3" />
+                          {remainingSpots} {remainingSpots === 1 ? "place restante" : "places restantes"}
+                        </span>
+                      )
+                    ) : evt.capacity ? (
                       <span
                         className="etiquette rounded-full border px-3 py-1 inline-flex items-center gap-1"
                         style={{ borderColor: "var(--border)", color: "var(--muted)" }}
@@ -156,7 +245,7 @@ export default function EventDetailPage() {
                         <Users className="h-3 w-3 text-[#34A853]" />
                         {evt.capacity} places
                       </span>
-                    )}
+                    ) : null}
                   </div>
 
                   <p className="text-base leading-relaxed" style={{ color: "var(--ink)" }}>
@@ -249,7 +338,12 @@ export default function EventDetailPage() {
               )}
 
               {isInternalReg && (
-                <div id="inscription-formulaire" className="apf-surface-card p-6 md:p-8 border-t-4 border-t-[#4285F4]">
+                <div
+                  id="inscription-formulaire"
+                  className={`apf-surface-card p-6 md:p-8 border-t-4 ${
+                    isEventFull && !confirmedRef ? "border-t-[#EA4335]" : "border-t-[#4285F4]"
+                  }`}
+                >
                   {confirmedRef ? (
                     <div className="space-y-5">
                       <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E6F4EA] text-[#1E8E3E]">
@@ -261,22 +355,36 @@ export default function EventDetailPage() {
                           Votre place est réservée, {fullName} !
                         </h2>
                         <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
-                          Nous avons bien enregistré votre inscription à <strong>{evt.title}</strong> ({dt.full}, {evt.startTime} – {evt.endTime}) à <strong>{evt.venue}</strong>.
+                          Votre billet personnel avec QR code pour <strong>{evt.title}</strong> ({dt.full}, {evt.startTime} – {evt.endTime}) à <strong>{evt.venue}</strong> est prêt et vous a également été envoyé par email.
                         </p>
                       </div>
 
                       <div
-                        className="rounded-xl border px-4 py-3 text-xs font-mono-badge flex items-center justify-between"
+                        className="rounded-xl border px-4 py-3 text-xs font-mono-badge flex items-center justify-between gap-2"
                         style={{ borderColor: "var(--border)", backgroundColor: "var(--surface-subtle)" }}
                       >
-                        <span style={{ color: "var(--muted)" }}>Code de confirmation</span>
-                        <span className="font-bold text-[#4285F4]">{confirmedRef}</span>
+                        <span style={{ color: "var(--muted)" }}>Code Ticket QR</span>
+                        <span className="font-bold text-[#1967D2] text-sm tracking-wide">
+                          {ticketCode || confirmedRef}
+                        </span>
                       </div>
 
                       <div className="flex flex-wrap gap-3">
+                        {ticketPdfUrl && (
+                          <a
+                            href={ticketPdfUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-2 rounded-full bg-[#4285F4] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#2b6ee0]"
+                          >
+                            <QrCode className="h-4 w-4" />
+                            Télécharger mon ticket PDF (QR Code)
+                          </a>
+                        )}
                         <a
                           href="/api/agenda.ics"
-                          className="inline-flex items-center gap-2 rounded-full bg-[#4285F4] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#2b6ee0]"
+                          className="inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-xs font-bold hover:bg-slate-50"
+                          style={{ borderColor: "var(--border)", color: "var(--title)" }}
                         >
                           <Download className="h-4 w-4" />
                           Ajouter au calendrier (.ics)
@@ -288,21 +396,130 @@ export default function EventDetailPage() {
                           className="inline-flex items-center gap-2 rounded-full bg-[#34A853] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#2a8f46]"
                         >
                           <MessageCircle className="h-4 w-4" />
-                          Partager / Confirmer sur WhatsApp
+                          Partager sur WhatsApp
                         </a>
                       </div>
                     </div>
+                  ) : isEventFull ? (
+                    <div className="space-y-5">
+                      <div className="rounded-2xl border border-[#EA4335]/25 bg-[#FCE8E6]/60 p-4 flex items-start gap-3">
+                        <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#C5221F] border border-[#EA4335]/20">
+                          <AlertCircle className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-[#C5221F]">
+                            Complet — Places terminées
+                          </p>
+                          <p className="text-xs mt-1 leading-relaxed text-[#5F6368]">
+                            Toutes les {maxCapacity} places pour <strong>{evt.title}</strong> sont actuellement réservées. Inscrivez-vous sur la liste d&apos;attente : si de nouvelles places s&apos;ouvrent, vous recevrez un email en priorité.
+                          </p>
+                        </div>
+                      </div>
+
+                      {wlConfirmed ? (
+                        <div className="rounded-2xl border border-[#34A853]/30 bg-[#E6F4EA]/70 p-5 space-y-2">
+                          <div className="inline-flex items-center gap-2 text-sm font-bold text-[#137333]">
+                            <CheckCircle2 className="h-4 w-4" />
+                            Inscription sur la liste d&apos;attente confirmée
+                          </div>
+                          <p className="text-xs leading-relaxed text-[#137333]/90">{wlConfirmed}</p>
+                        </div>
+                      ) : (
+                        <form onSubmit={handleWaitlistSubmit} className="space-y-4">
+                          <div>
+                            <span className="etiquette font-bold text-[#4285F4]">Liste d&apos;attente</span>
+                            <h2 className="font-apf text-xl font-bold mt-1" style={{ color: "var(--title)" }}>
+                              Prévenez-moi si des places se libèrent
+                            </h2>
+                          </div>
+
+                          {wlError && (
+                            <div className="rounded-xl border border-[#EA4335]/30 bg-[#FCE8E6] px-3.5 py-2.5 text-xs font-semibold text-[#C5221F]">
+                              {wlError}
+                            </div>
+                          )}
+
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                                Nom complet *
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={wlName}
+                                onChange={(e) => setWlName(e.target.value)}
+                                placeholder="Ex. Yao Komlan"
+                                className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none focus:border-[#4285F4]"
+                                style={{ borderColor: "var(--border)", backgroundColor: "var(--surface-subtle)", color: "var(--ink)" }}
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                                Adresse email *
+                              </label>
+                              <input
+                                type="email"
+                                required
+                                value={wlEmail}
+                                onChange={(e) => setWlEmail(e.target.value)}
+                                placeholder="yao@exemple.com"
+                                className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none focus:border-[#4285F4]"
+                                style={{ borderColor: "var(--border)", backgroundColor: "var(--surface-subtle)", color: "var(--ink)" }}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                              Téléphone / WhatsApp (optionnel)
+                            </label>
+                            <input
+                              type="tel"
+                              value={wlPhone}
+                              onChange={(e) => setWlPhone(e.target.value)}
+                              placeholder="+228 90 00 00 00"
+                              className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none focus:border-[#4285F4]"
+                              style={{ borderColor: "var(--border)", backgroundColor: "var(--surface-subtle)", color: "var(--ink)" }}
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={wlSubmitting}
+                            className="inline-flex items-center gap-2 rounded-full bg-[#111827] px-6 py-3 text-sm font-bold text-white hover:bg-[#1f2937] disabled:opacity-60"
+                          >
+                            <Bell className="h-4 w-4" />
+                            {wlSubmitting ? "Enregistrement..." : "Rejoindre la liste d'attente"}
+                          </button>
+                        </form>
+                      )}
+                    </div>
                   ) : (
                     <form onSubmit={handleInternalRegister} className="space-y-4">
-                      <div>
-                        <span className="etiquette font-bold text-[#4285F4]">Inscription intégrée</span>
-                        <h2 className="font-apf text-xl md:text-2xl font-bold mt-1" style={{ color: "var(--title)" }}>
-                          Réservez votre place directement
-                        </h2>
-                        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-                          Confirmation instantanée avec récapitulatif et fichier calendrier .ics.
-                        </p>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <span className="etiquette font-bold text-[#4285F4]">Inscription directe</span>
+                          <h2 className="font-apf text-xl md:text-2xl font-bold mt-1" style={{ color: "var(--title)" }}>
+                            Réservez votre place directement
+                          </h2>
+                          <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                            Confirmation immédiate avec ticket PDF personnel (QR code) envoyé par email.
+                          </p>
+                        </div>
+                        {maxCapacity !== null && remainingSpots !== null && (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F0FE] text-[#1967D2] px-3 py-1 text-xs font-bold">
+                            <Users className="h-3.5 w-3.5" />
+                            {remainingSpots} / {maxCapacity} places restantes
+                          </span>
+                        )}
                       </div>
+
+                      {regError && (
+                        <div className="rounded-xl border border-[#EA4335]/30 bg-[#FCE8E6] px-3.5 py-2.5 text-xs font-semibold text-[#C5221F]">
+                          {regError}
+                        </div>
+                      )}
 
                       <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
@@ -382,7 +599,7 @@ export default function EventDetailPage() {
                         className="inline-flex items-center gap-2 rounded-full bg-[#4285F4] px-6 py-3 text-sm font-bold text-white hover:bg-[#2b6ee0] disabled:opacity-60"
                       >
                         <Send className="h-4 w-4" />
-                        {submitting ? "Validation..." : "Confirmer mon inscription"}
+                        {submitting ? "Validation..." : "Confirmer mon inscription & obtenir mon ticket QR"}
                       </button>
                     </form>
                   )}
