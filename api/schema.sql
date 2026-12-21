@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS admins (
   permissions_json TEXT NULL,
   active TINYINT(1) NOT NULL DEFAULT 1,
   must_change_password TINYINT(1) NOT NULL DEFAULT 0,
+  two_factor_enabled TINYINT(1) NOT NULL DEFAULT 1,
   last_login_at DATETIME NULL,
   created_by INT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -370,4 +371,39 @@ CREATE TABLE IF NOT EXISTS settings (
   key_name VARCHAR(100) PRIMARY KEY,
   value_json LONGTEXT NOT NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Double authentification par OTP e-mail (créées automatiquement par l'API au premier accès).
+CREATE TABLE IF NOT EXISTS admin_otp_codes (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  admin_id INT NOT NULL,
+  purpose VARCHAR(32) NOT NULL,
+  challenge_token_hash CHAR(64) NULL,
+  code_hash CHAR(64) NOT NULL,
+  attempts INT NOT NULL DEFAULT 0,
+  max_attempts INT NOT NULL DEFAULT 5,
+  expires_at DATETIME NOT NULL,
+  used_at DATETIME NULL,
+  ip_address VARCHAR(64) NULL,
+  user_agent VARCHAR(400) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_otp_admin_purpose (admin_id, purpose),
+  INDEX idx_otp_challenge (challenge_token_hash),
+  INDEX idx_otp_expires (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS admin_trusted_devices (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  admin_id INT NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  device_label VARCHAR(190) NULL,
+  ip_address VARCHAR(64) NULL,
+  user_agent VARCHAR(400) NULL,
+  expires_at DATETIME NOT NULL,
+  last_used_at DATETIME NULL,
+  revoked_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_trusted_token (token_hash),
+  INDEX idx_trusted_admin (admin_id),
+  INDEX idx_trusted_expires (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
