@@ -245,6 +245,19 @@ function ensureGalleryTable(PDO $pdo): void {
           sort_order INT NOT NULL DEFAULT 0,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $cols = $pdo->query('SHOW COLUMNS FROM gallery_photos')->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('media_type', $cols, true)) {
+            $pdo->exec("ALTER TABLE gallery_photos ADD COLUMN media_type VARCHAR(16) NOT NULL DEFAULT 'photo' AFTER edition");
+        }
+        if (!in_array('video_url', $cols, true)) {
+            $pdo->exec("ALTER TABLE gallery_photos ADD COLUMN video_url VARCHAR(600) DEFAULT NULL AFTER media_type");
+        }
+        if (!in_array('video_provider', $cols, true)) {
+            $pdo->exec("ALTER TABLE gallery_photos ADD COLUMN video_provider VARCHAR(24) DEFAULT NULL AFTER video_url");
+        }
+        if (!in_array('description', $cols, true)) {
+            $pdo->exec("ALTER TABLE gallery_photos ADD COLUMN description TEXT DEFAULT NULL AFTER caption");
+        }
         $count = (int)$pdo->query('SELECT COUNT(*) FROM gallery_photos')->fetchColumn();
         if ($count === 0 && !$exists) {
             // Premiere creation : on reprend les photos actuellement affichees sur /galerie.
@@ -281,6 +294,29 @@ function ensureGalleryTable(PDO $pdo): void {
     } catch (Throwable $e) {
         // non bloquant
     }
+}
+
+function detectVideoMeta(string $url): array {
+    $u = trim($url);
+    if ($u === '') return ['provider' => 'direct', 'thumb' => ''];
+    if (preg_match('#(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|embed/)|youtu\.be/)([A-Za-z0-9_-]{6,20})#i', $u, $m)) {
+        $id = $m[1];
+        return [
+            'provider' => 'youtube',
+            'thumb' => 'https://img.youtube.com/vi/' . $id . '/hqdefault.jpg',
+        ];
+    }
+    if (preg_match('#drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:.*&)?id=)([A-Za-z0-9_-]{10,})#i', $u, $m)) {
+        $id = $m[1];
+        return [
+            'provider' => 'drive',
+            'thumb' => 'https://drive.google.com/thumbnail?id=' . $id . '&sz=w800',
+        ];
+    }
+    if (preg_match('#vimeo\.com/(?:video/)?(\d+)#i', $u)) {
+        return ['provider' => 'vimeo', 'thumb' => ''];
+    }
+    return ['provider' => 'direct', 'thumb' => ''];
 }
 
 function ensureSponsoringColumns(PDO $pdo): void {
@@ -467,6 +503,20 @@ function ensureEditionsTable(PDO $pdo): void {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    try {
+        $cols = $pdo->query('SHOW COLUMNS FROM editions')->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('start_date', $cols, true)) {
+            $pdo->exec('ALTER TABLE editions ADD COLUMN start_date DATETIME NULL AFTER description');
+        }
+        if (!in_array('end_date', $cols, true)) {
+            $pdo->exec('ALTER TABLE editions ADD COLUMN end_date DATETIME NULL AFTER start_date');
+        }
+        if (!in_array('registration_url', $cols, true)) {
+            $pdo->exec("ALTER TABLE editions ADD COLUMN registration_url VARCHAR(512) DEFAULT '' AFTER cover_image");
+        }
+    } catch (Throwable $e) {
+        // non bloquant
+    }
     seedEditionsIfEmpty($pdo);
 }
 
@@ -579,6 +629,28 @@ function editionProgramCount($program): int {
     return $count;
 }
 
+function editionIsEnded(array $r): bool {
+    $status = strtolower((string)($r['status'] ?? 'draft'));
+    if (in_array($status, ['archived', 'completed', 'past'], true)) return true;
+    $endRaw = trim((string)($r['end_date'] ?? ''));
+    if ($endRaw === '') return false;
+    try {
+        $tz = new DateTimeZone('Africa/Lome');
+        $normalized = str_replace('T', ' ', $endRaw);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $normalized)) {
+            $normalized .= ' 23:59:59';
+        } elseif (preg_match('/^\d{4}-\d{2}-\d{2} 00:00:00$/', $normalized)) {
+            $normalized = substr($normalized, 0, 10) . ' 23:59:59';
+        }
+        $endDt = new DateTimeImmutable($normalized, $tz);
+        $nowDt = new DateTimeImmutable('now', $tz);
+        return $endDt < $nowDt;
+    } catch (Throwable $e) {
+        $ts = strtotime($endRaw);
+        return $ts !== false && $ts < time();
+    }
+}
+
 function mapEditionRow(array $r): array {
     $program = editionJsonDecode($r['program_json'] ?? null);
     $gallery = editionJsonDecode($r['gallery_json'] ?? null);
@@ -621,6 +693,7 @@ function mapEditionRow(array $r): array {
         'registrationUrl' => (string)($r['registration_url'] ?? ''),
         'status' => $status,
         'effectiveStatus' => $status,
+        'isEnded' => editionIsEnded($r),
         'program' => $program ?: ['days' => []],
         'programCount' => editionProgramCount($program),
         'gallery' => $gallery,
@@ -1469,7 +1542,31 @@ try {
         $settings = $settings + sponsoringFromRow(is_array($row) ? $row : null);
         $settings['boutiqueEnabled'] = is_array($row) && array_key_exists('boutique_enabled', $row) && $row['boutique_enabled'] !== null ? (bool)(int)$row['boutique_enabled'] : true;
         $settings['calls'] = $calls;
-        jsonSuccess(['settings' => $settings, 'calls' => $calls]);
+        $activeEdition = null;
+        try {
+            reconcileEditionLifecycle($pdo);
+            $edRows = $pdo->query("SELECT * FROM editions WHERE status <> 'draft' ORDER BY year DESC")->fetchAll();
+            $edList = array_map('mapEditionRow', $edRows);
+            $picked = editionPickCurrent($edList) ?? ($edList[0] ?? null);
+            if ($picked) {
+                $activeEdition = [
+                    'id' => $picked['id'],
+                    'year' => $picked['year'],
+                    'slug' => $picked['slug'],
+                    'name' => $picked['name'],
+                    'startDate' => $picked['startDate'],
+                    'endDate' => $picked['endDate'],
+                    'registrationUrl' => $picked['registrationUrl'],
+                    'status' => $picked['status'],
+                    'effectiveStatus' => $picked['effectiveStatus'],
+                    'isEnded' => (bool)$picked['isEnded'],
+                    'isComingSoon' => (bool)$picked['isComingSoon'],
+                ];
+            }
+        } catch (Throwable $e) {
+            $activeEdition = null;
+        }
+        jsonSuccess(['settings' => $settings, 'calls' => $calls, 'activeEdition' => $activeEdition]);
     }
 
     // 4. Events CRUD
@@ -2983,30 +3080,79 @@ try {
         ensureGalleryTable($pdo);
         if (($path === '/gallery' || $path === '/admin/gallery')) {
             if ($method === 'GET') {
-                $rows = $pdo->query('SELECT id, src, caption, edition, sort_order FROM gallery_photos ORDER BY sort_order ASC, id ASC')->fetchAll();
+                $rows = $pdo->query('SELECT id, src, caption, description, edition, sort_order, media_type, video_url, video_provider FROM gallery_photos ORDER BY sort_order ASC, id ASC')->fetchAll();
                 jsonSuccess(array_map(static function (array $r): array {
+                    $mediaType = (($r['media_type'] ?? 'photo') === 'video') ? 'video' : 'photo';
+                    $videoUrl = (string)($r['video_url'] ?? '');
+                    $videoProvider = (string)($r['video_provider'] ?? '');
+                    $thumb = (string)($r['src'] ?? '');
+                    if ($mediaType === 'video' && $videoUrl !== '') {
+                        $meta = detectVideoMeta($videoUrl);
+                        if ($videoProvider === '') $videoProvider = $meta['provider'];
+                        if ($thumb === '' && $meta['thumb'] !== '') $thumb = $meta['thumb'];
+                    }
                     return [
                         'id' => (string)$r['id'],
-                        'src' => (string)$r['src'],
+                        'src' => $thumb,
                         'caption' => (string)$r['caption'],
+                        'description' => (string)($r['description'] ?? ''),
                         'edition' => (string)$r['edition'],
                         'sortOrder' => (int)$r['sort_order'],
+                        'mediaType' => $mediaType,
+                        'videoUrl' => $videoUrl !== '' ? $videoUrl : null,
+                        'videoProvider' => $videoProvider !== '' ? $videoProvider : null,
                     ];
                 }, $rows));
             }
             if ($method === 'POST') {
                 requirePermission($pdo, 'manage_gallery');
                 $b = readJsonBody();
+                $mediaType = (strtolower(trim((string)($b['mediaType'] ?? $b['media_type'] ?? 'photo'))) === 'video') ? 'video' : 'photo';
                 $src = trim((string)($b['src'] ?? ''));
-                $caption = trim((string)($b['caption'] ?? ''));
-                if ($src === '' || $caption === '') {
-                    jsonError('Image et légende requises.', 422);
+                $caption = trim((string)($b['caption'] ?? $b['title'] ?? ''));
+                $description = trim((string)($b['description'] ?? ''));
+                $videoUrl = trim((string)($b['videoUrl'] ?? $b['video_url'] ?? ''));
+                $videoProvider = trim((string)($b['videoProvider'] ?? $b['video_provider'] ?? ''));
+                if ($mediaType === 'video') {
+                    if ($caption === '' || $videoUrl === '') {
+                        jsonError('Titre et lien vidéo requis.', 422);
+                    }
+                    if (!preg_match('#^https?://#i', $videoUrl)) {
+                        jsonError('Lien vidéo invalide (doit commencer par http:// ou https://).', 422);
+                    }
+                    $meta = detectVideoMeta($videoUrl);
+                    if ($videoProvider === '') $videoProvider = $meta['provider'];
+                    if ($src === '' && $meta['thumb'] !== '') $src = $meta['thumb'];
+                } else {
+                    if ($src === '' || $caption === '') {
+                        jsonError('Image et légende requises.', 422);
+                    }
+                    $videoUrl = '';
+                    $videoProvider = '';
                 }
                 $edition = trim((string)($b['edition'] ?? '')) ?: 'DevFest 2026';
                 $minOrder = (int)$pdo->query('SELECT COALESCE(MIN(sort_order), 0) FROM gallery_photos')->fetchColumn();
-                $stmt = $pdo->prepare('INSERT INTO gallery_photos (src, caption, edition, sort_order) VALUES (?,?,?,?)');
-                $stmt->execute([$src, $caption, $edition, $minOrder - 1]);
-                jsonSuccess(['id' => (string)$pdo->lastInsertId()], 201);
+                $stmt = $pdo->prepare('INSERT INTO gallery_photos (src, caption, description, edition, media_type, video_url, video_provider, sort_order) VALUES (?,?,?,?,?,?,?,?)');
+                $stmt->execute([
+                    $src,
+                    $caption,
+                    $description !== '' ? $description : null,
+                    $edition,
+                    $mediaType,
+                    $videoUrl !== '' ? $videoUrl : null,
+                    $videoProvider !== '' ? $videoProvider : null,
+                    $minOrder - 1,
+                ]);
+                jsonSuccess([
+                    'id' => (string)$pdo->lastInsertId(),
+                    'src' => $src,
+                    'caption' => $caption,
+                    'description' => $description,
+                    'edition' => $edition,
+                    'mediaType' => $mediaType,
+                    'videoUrl' => $videoUrl !== '' ? $videoUrl : null,
+                    'videoProvider' => $videoProvider !== '' ? $videoProvider : null,
+                ], 201);
             }
         }
         if (preg_match('#^/(?:admin/)?gallery/([^/]+)$#', $path, $gm)) {
@@ -3014,11 +3160,23 @@ try {
             if ($method === 'PUT') {
                 requirePermission($pdo, 'manage_gallery');
                 $b = readJsonBody();
-                $stmt = $pdo->prepare('UPDATE gallery_photos SET src = COALESCE(?, src), caption = COALESCE(?, caption), edition = COALESCE(?, edition) WHERE id = ?');
+                $videoUrl = isset($b['videoUrl']) || isset($b['video_url']) ? trim((string)($b['videoUrl'] ?? $b['video_url'])) : null;
+                $videoProvider = isset($b['videoProvider']) || isset($b['video_provider']) ? trim((string)($b['videoProvider'] ?? $b['video_provider'])) : null;
+                $srcUpd = isset($b['src']) ? trim((string)$b['src']) : null;
+                if ($videoUrl !== null && $videoUrl !== '') {
+                    $meta = detectVideoMeta($videoUrl);
+                    if (!$videoProvider) $videoProvider = $meta['provider'];
+                    if ($srcUpd === '' && $meta['thumb'] !== '') $srcUpd = $meta['thumb'];
+                }
+                $stmt = $pdo->prepare('UPDATE gallery_photos SET src = COALESCE(?, src), caption = COALESCE(?, caption), description = COALESCE(?, description), edition = COALESCE(?, edition), media_type = COALESCE(?, media_type), video_url = COALESCE(?, video_url), video_provider = COALESCE(?, video_provider) WHERE id = ?');
                 $stmt->execute([
-                    isset($b['src']) ? trim((string)$b['src']) : null,
+                    $srcUpd,
                     isset($b['caption']) ? trim((string)$b['caption']) : null,
+                    isset($b['description']) ? trim((string)$b['description']) : null,
                     isset($b['edition']) ? trim((string)$b['edition']) : null,
+                    isset($b['mediaType']) ? ((string)$b['mediaType'] === 'video' ? 'video' : 'photo') : null,
+                    $videoUrl,
+                    $videoProvider,
                     $gid,
                 ]);
                 jsonSuccess(['updated' => true]);
@@ -4736,6 +4894,7 @@ try {
             jsonSuccess([
                 'editions' => $list,
                 'currentEdition' => editionPickCurrent($list),
+                'latestEdition' => $list[0] ?? null,
                 'archivedEditions' => array_values(array_filter($list, fn($e) => $e['status'] === 'archived')),
             ]);
         }

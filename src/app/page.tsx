@@ -20,6 +20,7 @@ import { TunnelLines } from "@/components/TunnelDecor";
 import { BrandBars } from "@/components/apf/BrandBars";
 import { CountdownGdgWaves } from "@/components/CountdownGdgWaves";
 import { EditionHighlight } from "@/components/EditionHighlight";
+import { resolveRegistrationState } from "@/lib/editions";
 import {
   HERO_SLIDES,
   HeroCarouselControls,
@@ -122,10 +123,12 @@ function CtaLink({
   forceDisabled?: boolean;
   disabledTitle?: string;
 }) {
-  const isExternal = cta.openInNewTab || /^https?:\/\//i.test(cta.url);
-  // CTA désactivé dans l'Admin : visible mais strictement incliquable
+  const trimmedUrl = (cta.url || "").trim();
+  const hasValidUrl = trimmedUrl !== "" && trimmedUrl !== "#";
+  const isExternal = cta.openInNewTab || /^https?:\/\//i.test(trimmedUrl);
+  // CTA désactivé dans l'Admin ou sans lien renseigné : visible mais strictement incliquable
   // (aucun lien, aucune navigation, aucune action au clic).
-  if (forceDisabled || !isCtaEnabled(cta)) {
+  if (forceDisabled || !isCtaEnabled(cta) || !hasValidUrl) {
     return (
       <button
         type="button"
@@ -133,7 +136,7 @@ function CtaLink({
         aria-disabled="true"
         data-cta-id={cta.id}
         data-cta-disabled="true"
-        title={disabledTitle || "Actuellement indisponible"}
+        title={disabledTitle || (!hasValidUrl ? "Lien bientôt disponible" : "Actuellement indisponible")}
         tabIndex={-1}
         className={className + DISABLED_CTA_CLASSES}
       >
@@ -162,7 +165,8 @@ function CtaLink({
 }
 
 export default function HomePage() {
-  const { settings, events, volunteers } = useSiteData();
+  const { settings, events, volunteers, currentEdition, latestEdition } = useSiteData();
+  const regState = resolveRegistrationState(settings, currentEdition, latestEdition);
   const countdown = useCountdown(DEVFEST_2027_TARGET);
   const heroCarousel = useHeroCarousel(HERO_SLIDES.length);
 
@@ -223,6 +227,16 @@ export default function HomePage() {
             ÉDITION 2027 · LOMÉ, TOGO
           </div>
 
+          {regState.isEnded && (
+            <div
+              data-edition-ended-badge="true"
+              className="mt-3 inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/15 px-3.5 py-1.5 text-xs font-semibold text-white"
+            >
+              <span className="h-2 w-2 rounded-full bg-[#F9AB00]" aria-hidden="true" />
+              Édition terminée · Inscriptions closes
+            </div>
+          )}
+
           <h1 className="hero-title hero-title-home hero-title-photo mt-6 max-w-5xl text-white md:mt-6">
             <span className="block">GDG LOMÉ</span>
             <span className="hero-title-line mt-[0.08em] block whitespace-nowrap">
@@ -259,17 +273,13 @@ export default function HomePage() {
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3 md:mt-9">
             {heroPrimary && (
               <CtaLink
-                cta={heroPrimary}
-                forceDisabled={!settings.registrationActive}
-                disabledTitle={
-                  !settings.registrationActive
-                    ? settings.registrationClosedLabel || "Inscriptions bientôt ouvertes"
-                    : "Actuellement indisponible"
-                }
+                cta={{ ...heroPrimary, url: regState.url || heroPrimary.url }}
+                forceDisabled={!regState.enabled}
+                disabledTitle={regState.disabledTitle}
                 className="inline-flex items-center justify-center gap-2 rounded-full bg-[#4285F4] px-7 py-3.5 text-sm font-bold tracking-wide text-white transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#2b6ee0]"
               >
-                {heroPrimary.label}
-                <ArrowRight className="h-3.5 w-3.5" />
+                {regState.isEnded ? "Édition terminée" : heroPrimary.label}
+                {!regState.isEnded && <ArrowRight className="h-3.5 w-3.5" />}
               </CtaLink>
             )}
 

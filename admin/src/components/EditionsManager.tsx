@@ -62,6 +62,7 @@ export interface AdminEdition {
   registrationUrl: string;
   status: EditionStatus;
   effectiveStatus: EditionStatus;
+  isEnded?: boolean;
   program: { days?: EditionDay[]; sessions?: EditionSession[] } | EditionSession[];
   programCount?: number;
   gallery: (EditionGalleryItem | string)[];
@@ -113,13 +114,21 @@ function fmtDate(v: string | null): string {
   return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" }) + " · " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 }
 
+function isEditionEnded(ed: AdminEdition): boolean {
+  if (typeof ed.isEnded === "boolean") return ed.isEnded;
+  if (ed.status === "archived") return true;
+  if (!ed.endDate) return false;
+  const ts = Date.parse(ed.endDate.replace(" ", "T"));
+  return !Number.isNaN(ts) && ts < Date.now();
+}
+
 function StatusPill({ ed }: { ed: AdminEdition }) {
   const base = "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border whitespace-nowrap";
   if (ed.status === "draft") return <span className={base + " border-[#DFE4ED] bg-[#F6F8FB] text-[#5F6368]"}>Brouillon</span>;
-  if (ed.status === "archived")
+  if (isEditionEnded(ed))
     return (
-      <span className={base + " border-[#DFE4ED] bg-[#F1F3F4] text-[#3C4043]"}>
-        <Archive className="h-3 w-3" /> Archivé · Permanent
+      <span className={base + " border-[#D1D5DB] bg-[#F3F4F6] text-[#374151]"}>
+        <Archive className="h-3 w-3" /> Édition terminée
       </span>
     );
   if (ed.isComingSoon)
@@ -129,8 +138,8 @@ function StatusPill({ ed }: { ed: AdminEdition }) {
       </span>
     );
   if (ed.effectiveStatus === "active" || ed.status === "active")
-    return <span className={base + " border-[#34A853]/40 bg-[#E6F4EA] text-[#1e7a3a]"}>Actif</span>;
-  return <span className={base + " border-[#4285F4]/40 bg-[#E8F0FE] text-[#1A56DB]"}>Publiée · À venir</span>;
+    return <span className={base + " border-[#34A853]/40 bg-[#E6F4EA] text-[#1e7a3a]"}>En cours</span>;
+  return <span className={base + " border-[#4285F4]/40 bg-[#E8F0FE] text-[#1A56DB]"}>En cours / À venir</span>;
 }
 
 function CompletenessBar({ ed }: { ed: AdminEdition }) {
@@ -497,8 +506,13 @@ export function EditionsManager({ apiUrl, authHeaders, onUploadImage, onNotify, 
                       <p className="text-sm font-bold text-[#161519] truncate">{ed.name}</p>
                     </div>
                     <p className="mt-0.5 text-xs text-[#5F6368] truncate">{ed.theme || "Thème à définir"}</p>
-                    <div className="mt-1.5">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <StatusPill ed={ed} />
+                      {!isEditionEnded(ed) && ed.status !== "archived" && !ed.registrationUrl?.trim() && (
+                        <span className="inline-flex items-center rounded-full border border-[#F9AB00]/40 bg-[#FEF7E0] px-2.5 py-1 text-[11px] font-semibold text-[#8a6100] whitespace-nowrap">
+                          Lien en attente
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -642,15 +656,16 @@ export function EditionsManager({ apiUrl, authHeaders, onUploadImage, onNotify, 
                   <div>
                     <label className={labelCls}>Date de fin</label>
                     <input type="datetime-local" className={inputCls} value={draft.endDate} onChange={(e) => setDraft({ ...draft, endDate: e.target.value })} />
-                    <p className="mt-1 text-[11px] text-[#5F6368]">Bascule automatiquement en archive permanente après la date de fin.</p>
+                    <p className="mt-1 text-[11px] text-[#5F6368]">Bascule automatiquement en « Édition terminée » après la date de fin et désactive les boutons d&apos;inscription.</p>
                   </div>
                   <div>
                     <label className={labelCls}>Lieu</label>
                     <input className={inputCls} value={draft.location} onChange={(e) => setDraft({ ...draft, location: e.target.value })} />
                   </div>
                   <div>
-                    <label className={labelCls}>Lien d&apos;inscription</label>
-                    <input className={inputCls} value={draft.registrationUrl} onChange={(e) => setDraft({ ...draft, registrationUrl: e.target.value })} placeholder="https://" />
+                    <label className={labelCls}>Lien d&apos;inscription (facultatif)</label>
+                    <input className={inputCls} value={draft.registrationUrl} onChange={(e) => setDraft({ ...draft, registrationUrl: e.target.value })} placeholder="https://gdg.community.dev/..." />
+                    <p className="mt-1 text-[11px] text-[#5F6368]">Laissez vide si le lien n&apos;est pas encore prêt — le bouton restera désactivé sur le site public jusqu&apos;à ce que vous le renseigniez.</p>
                   </div>
                   <div>
                     <label className={labelCls}>Statut</label>
