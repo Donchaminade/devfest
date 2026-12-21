@@ -697,6 +697,255 @@ function certFormatFrenchIssueDate(?string $isoDate = null): string {
 /**
  * Génère le PDF binaire d'une attestation A4 Paysage GDG Lomé.
  */
+/**
+ * Décodeur PNG pur PHP -> pixels RGBA bruts (8 bits, non entrelacé).
+ * Retourne ['w' => int, 'h' => int, 'rgba' => string] ou null.
+ */
+function certDecodePngToRgba(string $bytes): ?array {
+    if (strlen($bytes) < 33 || substr($bytes, 0, 8) !== "\x89PNG\r\n\x1a\n") {
+        return null;
+    }
+    $pos = 8;
+    $len = strlen($bytes);
+    $w = 0; $h = 0; $bitDepth = 0; $colorType = 0; $interlace = 0;
+    $palette = ''; $trns = ''; $idat = '';
+    while ($pos + 8 <= $len) {
+        $chunkLen = unpack('N', substr($bytes, $pos, 4))[1];
+        $chunkType = substr($bytes, $pos + 4, 4);
+        $dataStart = $pos + 8;
+        if ($dataStart + $chunkLen > $len) {
+            break;
+        }
+        $chunkData = substr($bytes, $dataStart, $chunkLen);
+        $pos = $dataStart + $chunkLen + 4;
+        if ($chunkType === 'IHDR' && $chunkLen >= 13) {
+            $hdr = unpack('Nw/Nh/Cdepth/Cctype/Ccomp/Cfilt/Cinterlace', $chunkData);
+            $w = (int)$hdr['w']; $h = (int)$hdr['h'];
+            $bitDepth = (int)$hdr['depth']; $colorType = (int)$hdr['ctype']; $interlace = (int)$hdr['interlace'];
+        } elseif ($chunkType === 'PLTE') {
+            $palette = $chunkData;
+        } elseif ($chunkType === 'tRNS') {
+            $trns = $chunkData;
+        } elseif ($chunkType === 'IDAT') {
+            $idat .= $chunkData;
+        } elseif ($chunkType === 'IEND') {
+            break;
+        }
+    }
+    if ($w <= 0 || $h <= 0 || $bitDepth !== 8 || $interlace !== 0 || $idat === '') {
+        return null;
+    }
+    $bppMap = [0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4];
+    if (!isset($bppMap[$colorType])) {
+        return null;
+    }
+    $bpp = $bppMap[$colorType];
+    $raw = @gzuncompress($idat);
+    if ($raw === false) {
+        return null;
+    }
+    $stride = $w * $bpp;
+    if (strlen($raw) < $h * ($stride + 1)) {
+        return null;
+    }
+    $prev = str_repeat("\x00", $stride);
+    $rgba = '';
+    $offset = 0;
+    for ($y = 0; $y < $h; $y++) {
+        $filter = ord($raw[$offset]);
+        $offset++;
+        $recon = substr($raw, $offset, $stride);
+        $offset += $stride;
+        if ($filter === 1) {
+            for ($i = $bpp; $i < $stride; $i++) {
+                $recon[$i] = chr((ord($recon[$i]) + ord($recon[$i - $bpp])) & 0xFF);
+            }
+        } elseif ($filter === 2) {
+            for ($i = 0; $i < $stride; $i++) {
+                $recon[$i] = chr((ord($recon[$i]) + ord($prev[$i])) & 0xFF);
+            }
+        } elseif ($filter === 3) {
+            for ($i = 0; $i < $stride; $i++) {
+                $left = $i >= $bpp ? ord($recon[$i - $bpp]) : 0;
+                $recon[$i] = chr((ord($recon[$i]) + (($left + ord($prev[$i])) >> 1)) & 0xFF);
+            }
+        } elseif ($filter === 4) {
+            for ($i = 0; $i < $stride; $i++) {
+                $a = $i >= $bpp ? ord($recon[$i - $bpp]) : 0;
+                $b = ord($prev[$i]);
+                $c = $i >= $bpp ? ord($prev[$i - $bpp]) : 0;
+                $p = $a + $b - $c;
+                $pa = abs($p - $a); $pb = abs($p - $b); $pc = abs($p - $c);
+                $pr = ($pa <= $pb && $pa <= $pc) ? $a : ($pb <= $pc ? $b : $c);
+                $recon[$i] = chr((ord($recon[$i]) + $pr) & 0xFF);
+            }
+        }
+        $prev = $recon;
+        for ($x = 0; $x < $w; $x++) {
+            if ($colorType === 6) {
+                $rgba .= substr($recon, $x * 4, 4);
+            } elseif ($colorType === 2) {
+                $rgba .= substr($recon, $x * 3, 3) . "\xFF";
+            } elseif ($colorType === 0) {
+                $v = $recon[$x];
+                $rgba .= $v . $v . $v . "\xFF";
+            } elseif ($colorType === 4) {
+                $v = $recon[$x * 2];
+                $rgba .= $v . $v . $v . $recon[$x * 2 + 1];
+            } else {
+                $pi = ord($recon[$x]);
+                $off = $pi * 3;
+                $r = $off < strlen($palette) ? $palette[$off] : "\xFF";
+                $g = ($off + 1) < strlen($palette) ? $palette[$off + 1] : "\xFF";
+                $b = ($off + 2) < strlen($palette) ? $palette[$off + 2] : "\xFF";
+                $a = $pi < strlen($trns) ? $trns[$pi] : "\xFF";
+                $rgba .= $r . $g . $b . $a;
+            }
+        }
+    }
+    return ['w' => $w, 'h' => $h, 'rgba' => $rgba];
+}
+
+/** Boîte englobante des pixels dont l'alpha dépasse $minAlpha (recadrage des marges transparentes). */
+function certRgbaAlphaBounds(array $img, int $minAlpha = 8): array {
+    $w = $img['w']; $h = $img['h']; $d = $img['rgba'];
+    $minX = $w; $minY = $h; $maxX = -1; $maxY = -1;
+    for ($y = 0; $y < $h; $y++) {
+        $rowOff = $y * $w * 4;
+        for ($x = 0; $x < $w; $x++) {
+            if (ord($d[$rowOff + $x * 4 + 3]) > $minAlpha) {
+                if ($x < $minX) { $minX = $x; }
+                if ($x > $maxX) { $maxX = $x; }
+                if ($y < $minY) { $minY = $y; }
+                if ($y > $maxY) { $maxY = $y; }
+            }
+        }
+    }
+    if ($maxX < 0) {
+        return [0, 0, $w, $h];
+    }
+    return [$minX, $minY, $maxX - $minX + 1, $maxY - $minY + 1];
+}
+
+/**
+ * Compose la signature manuscrite de Seti AFANOU et le cachet officiel GDG Lomé
+ * sur un fond blanc, en respectant la transparence alpha (aucun fond noir ni halo).
+ * Le cachet est posé à droite de la signature avec un léger chevauchement.
+ * Retourne une image PDF (DeviceRGB / FlateDecode) ou null si un fichier manque.
+ */
+function certBuildOfficialSignatureBlock(): ?array {
+    static $cache = false;
+    if ($cache !== false) {
+        return $cache;
+    }
+    $dir = dirname(__DIR__) . '/assets/signatures/';
+    $sigBytes = @file_get_contents($dir . 'signature_seti.png');
+    $stampBytes = @file_get_contents($dir . 'cachet_gdg_lome.png');
+    if ($sigBytes === false || $stampBytes === false) {
+        $cache = null;
+        return null;
+    }
+    $sig = certDecodePngToRgba($sigBytes);
+    $stamp = certDecodePngToRgba($stampBytes);
+    if ($sig === null || $stamp === null) {
+        $cache = null;
+        return null;
+    }
+
+    // Résolution de travail : ~5 px par point PDF.
+    $sigBox = certRgbaAlphaBounds($sig, 8);
+    $stampBox = certRgbaAlphaBounds($stamp, 8);
+    $sigTargetH = 330;                                   // hauteur signature (px)
+    $stampTargetH = (int)round($sigTargetH * 46.0 / 66.0); // cachet un peu plus petit
+    $overlapPx = (int)round($sigTargetH * 10.0 / 66.0);
+
+    $sigW = max(1, (int)round($sigBox[2] * $sigTargetH / $sigBox[3]));
+    $stampW = max(1, (int)round($stampBox[2] * $stampTargetH / $stampBox[3]));
+
+    $canvasW = $sigW + $stampW - $overlapPx;
+    $canvasH = max($sigTargetH, $stampTargetH);
+    $canvas = array_fill(0, $canvasW * $canvasH * 3, 255);
+
+    $layers = [
+        [$sig, $sigBox, 0, (int)(($canvasH - $sigTargetH) / 2), $sigW, $sigTargetH],
+        [$stamp, $stampBox, $sigW - $overlapPx, (int)(($canvasH - $stampTargetH) / 2), $stampW, $stampTargetH],
+    ];
+
+    foreach ($layers as [$src, $box, $dstX, $dstY, $dstW, $dstH]) {
+        [$bx, $by, $bw, $bh] = $box;
+        $sw = $src['w'];
+        $sd = $src['rgba'];
+        $scaleX = $bw / $dstW;
+        $scaleY = $bh / $dstH;
+        for ($y = 0; $y < $dstH; $y++) {
+            $sy = $by + ($y + 0.5) * $scaleY - 0.5;
+            $y0 = (int)floor($sy); $fy = $sy - $y0;
+            $y1 = $y0 + 1;
+            $y0 = max($by, min($by + $bh - 1, $y0));
+            $y1 = max($by, min($by + $bh - 1, $y1));
+            for ($x = 0; $x < $dstW; $x++) {
+                $sx = $bx + ($x + 0.5) * $scaleX - 0.5;
+                $x0 = (int)floor($sx); $fx = $sx - $x0;
+                $x1 = $x0 + 1;
+                $x0 = max($bx, min($bx + $bw - 1, $x0));
+                $x1 = max($bx, min($bx + $bw - 1, $x1));
+
+                $i00 = ($y0 * $sw + $x0) * 4;
+                $i10 = ($y0 * $sw + $x1) * 4;
+                $i01 = ($y1 * $sw + $x0) * 4;
+                $i11 = ($y1 * $sw + $x1) * 4;
+                $w00 = (1 - $fx) * (1 - $fy);
+                $w10 = $fx * (1 - $fy);
+                $w01 = (1 - $fx) * $fy;
+                $w11 = $fx * $fy;
+
+                // Interpolation prémultipliée par l'alpha (évite les franges sombres).
+                $a00 = ord($sd[$i00 + 3]); $a10 = ord($sd[$i10 + 3]);
+                $a01 = ord($sd[$i01 + 3]); $a11 = ord($sd[$i11 + 3]);
+                $alpha = $a00 * $w00 + $a10 * $w10 + $a01 * $w01 + $a11 * $w11;
+                if ($alpha < 0.5) {
+                    continue;
+                }
+                $cx = $dstX + $x;
+                $cy = $dstY + $y;
+                if ($cx < 0 || $cy < 0 || $cx >= $canvasW || $cy >= $canvasH) {
+                    continue;
+                }
+                $dstIdx = ($cy * $canvasW + $cx) * 3;
+                $af = $alpha / 255.0;
+                for ($ch = 0; $ch < 3; $ch++) {
+                    $pre = ord($sd[$i00 + $ch]) * $a00 * $w00
+                         + ord($sd[$i10 + $ch]) * $a10 * $w10
+                         + ord($sd[$i01 + $ch]) * $a01 * $w01
+                         + ord($sd[$i11 + $ch]) * $a11 * $w11;
+                    $col = $pre / $alpha;
+                    $canvas[$dstIdx + $ch] = (int)round($col * $af + $canvas[$dstIdx + $ch] * (1 - $af));
+                }
+            }
+        }
+    }
+
+    $rgb = '';
+    $count = $canvasW * $canvasH * 3;
+    for ($i = 0; $i < $count; $i += 3) {
+        $rgb .= chr($canvas[$i]) . chr($canvas[$i + 1]) . chr($canvas[$i + 2]);
+    }
+    $compressed = gzcompress($rgb, 6);
+    if ($compressed === false) {
+        $cache = null;
+        return null;
+    }
+    $cache = [
+        'width' => $canvasW,
+        'height' => $canvasH,
+        'filter' => '/FlateDecode',
+        'colorSpace' => '/DeviceRGB',
+        'bpc' => 8,
+        'data' => $compressed,
+    ];
+    return $cache;
+}
+
 function generateGdgCertificatePdf(array $payload): string {
     $pdf = new GdgCertificatePdf();
     $W = $pdf->width;   // 841.89
@@ -709,7 +958,7 @@ function generateGdgCertificatePdf(array $payload): string {
         $recipientName = $type === 'volunteer' ? 'Bénévole GDG Lomé' : 'Participant GDG Lomé';
     }
     $roleLabel = trim((string)($payload['roleLabel'] ?? ''));
-    $eventTitle = trim((string)($payload['eventTitle'] ?? 'DevFest Lomé'));
+    $eventTitle = trim((string)($payload['eventTitle'] ?? 'GDG Lomé'));
     $eventDate = trim((string)($payload['eventDate'] ?? ''));
     $eventEndDate = trim((string)($payload['eventEndDate'] ?? ''));
     $eventVenue = trim((string)($payload['eventVenue'] ?? 'Lomé, Togo'));
@@ -838,41 +1087,41 @@ function generateGdgCertificatePdf(array $payload): string {
         $yCursor += 17.5;
     }
 
-    // 7. Zone Signature Organisateur (gauche) & Vérification d'authenticité (droite)
-    $sigTopY = 368.0;
+    // 7. Zone basse : lieu & date de délivrance (gauche) + signature officielle du Lead (droite)
+    //    Signature manuscrite de Seti AFANOU + cachet officiel GDG Lomé (assets/signatures/).
+    $sigTopY = 344.0;
 
     $leftX = 78.0;
     $markImg = certLoadLogoImage('/images/logos/gdg-mark.png');
     if ($markImg !== null && $markImg['height'] > 0) {
         $mH = 22.0;
         $mW = $mH * ($markImg['width'] / $markImg['height']);
-        $pdf->image($markImg, $leftX, $sigTopY + 8.0, $mW, $mH);
-        $sigTextX = $leftX + $mW + 12.0;
+        $pdf->image($markImg, $leftX, $sigTopY + 30.0, $mW, $mH);
+        $leftTextX = $leftX + $mW + 12.0;
     } else {
-        $sigTextX = $leftX;
+        $leftTextX = $leftX;
     }
-    $pdf->text($sigTextX, $sigTopY + 18.0, 'GDG Lomé', 13.0, true, $charcoal, 'left');
-    $pdf->text($sigTextX, $sigTopY + 31.0, 'Organisateurs & Core Team', 8.5, false, $muted, 'left', 0.0, true);
-    $pdf->line($leftX, $sigTopY + 42.0, $leftX + 250.0, $sigTopY + 42.0, $borderMid, 0.8);
-    $pdf->text($leftX, $sigTopY + 55.0, "L'équipe d'organisation — GDG Lomé", 9.5, true, $charcoal, 'left');
-    $pdf->text($leftX, $sigTopY + 67.5, 'Délivrée à Lomé, le ' . $issuedDateFr, 8.2, false, $muted, 'left');
+    $pdf->text($leftTextX, $sigTopY + 40.0, 'GDG Lomé', 13.0, true, $charcoal, 'left');
+    $pdf->text($leftTextX, $sigTopY + 53.0, 'Délivrée à Lomé, le ' . $issuedDateFr, 8.5, false, $muted, 'left');
+    $pdf->line($leftX, $sigTopY + 66.0, $leftX + 250.0, $sigTopY + 66.0, $borderMid, 0.8);
+    $pdf->text($leftX, $sigTopY + 79.0, 'Google Developer Group Lomé  ·  Lomé, Togo', 8.2, false, $muted, 'left');
 
-    $boxW = 258.0;
-    $boxH = 66.0;
-    $boxX = $W - 78.0 - $boxW;
-    $boxY = $sigTopY + 6.0;
-    $pdf->roundedRect($boxX, $boxY, $boxW, $boxH, 6.0, '#F8FAFC', $border, 0.8);
-    $pdf->rect($boxX, $boxY + 8.0, 3.0, $boxH - 16.0, $type === 'volunteer' ? $green : $blue);
-
-    $pdf->text($boxX + 14.0, $boxY + 18.0, "VÉRIFICATION D'AUTHENTICITÉ", 7.2, true, $type === 'volunteer' ? '#15803D' : '#1D4ED8', 'left', 0.8);
-    $pdf->text($boxX + 14.0, $boxY + 35.5, $verificationCode, 10.5, true, $ink, 'left', 0.4);
-
-    $pdf->circle($boxX + 18.0, $boxY + 50.5, 3.2, $green);
-    $verifyLine = $verifyUrl !== '' ? preg_replace('#^https?://#i', '', $verifyUrl) : 'gdg.community.dev/gdg-lome';
-    if (strlen($verifyLine) > 58) {
-        $verifyLine = substr($verifyLine, 0, 55) . '...';
+    $signBlockW = 236.0;
+    $signCenterX = $W - 78.0 - $signBlockW / 2.0;
+    $signImg = certBuildOfficialSignatureBlock();
+    $imgBottomY = $sigTopY + 64.0;
+    if ($signImg !== null && $signImg['height'] > 0) {
+        $imgH = 64.0;
+        $imgW = $imgH * ($signImg['width'] / $signImg['height']);
+        if ($imgW > $signBlockW + 30.0) {
+            $imgW = $signBlockW + 30.0;
+            $imgH = $imgW * ($signImg['height'] / $signImg['width']);
+        }
+        $pdf->image($signImg, $signCenterX - $imgW / 2.0, $imgBottomY - $imgH, $imgW, $imgH);
     }
-    $pdf->text($boxX + 26.0, $boxY + 53.5, $verifyLine, 6.8, false, $muted, 'left');
+    $pdf->line($signCenterX - $signBlockW / 2.0, $sigTopY + 68.0, $signCenterX + $signBlockW / 2.0, $sigTopY + 68.0, $borderMid, 0.8);
+    $pdf->text($signCenterX, $sigTopY + 81.0, 'Seti AFANOU', 10.5, true, $charcoal, 'center');
+    $pdf->text($signCenterX, $sigTopY + 93.0, 'Lead du GDG Lomé', 8.5, false, $muted, 'center', 0.0, true);
 
     // 8. Bandeau inférieur dédié Sponsors & Partenaires (auto-ajusté, zéro débordement)
     $stripTopY = 456.0;
