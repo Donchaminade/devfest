@@ -2559,6 +2559,9 @@ try {
         if ($rawStatus === 'approved') {
             $rawStatus = 'accepted';
         }
+        if ($rawStatus === 'refused' || $rawStatus === 'declined') {
+            $rawStatus = 'rejected';
+        }
         if (!in_array($rawStatus, ['accepted', 'rejected', 'pending'], true)) {
             jsonError('Décision invalide (approved, accepted, rejected ou pending attendu).', 422);
         }
@@ -2568,33 +2571,53 @@ try {
         if (!$app) {
             jsonError('Candidature introuvable.', 404);
         }
+        $previousStatus = strtolower(trim((string)($app['status'] ?? 'pending')));
+        // Message personnalisé optionnel saisi par l'admin dans la confirmation de refus.
+        $reviewNote = trim((string)($b['rejectionReason'] ?? $b['rejection_reason'] ?? $b['reviewNote'] ?? $b['review_note'] ?? $b['note'] ?? ''));
+        $reviewNote = safeSubstr($reviewNote, 0, 2000);
+
         $upd = $pdo->prepare('UPDATE call_applications SET status = ?, decided_at = NOW() WHERE id = ?');
         $upd->execute([$rawStatus, $appId]);
 
         $sent = false;
-        if ($rawStatus === 'accepted' || $rawStatus === 'rejected') {
+        $emailAttempted = false;
+        $emailSkippedReason = null;
+        if ($rawStatus === 'accepted') {
+            $emailAttempted = true;
             $tpl = is_array($b['templates'] ?? null) ? $b['templates'] : [];
-            $subjectTpl = $rawStatus === 'accepted'
-                ? (string)($tpl['acceptedSubject'] ?? '[GDG Lomé] Votre candidature est approuvée !')
-                : (string)($tpl['rejectedSubject'] ?? '[GDG Lomé] Suite à votre candidature');
-            $bodyTpl = $rawStatus === 'accepted'
-                ? (string)($tpl['acceptedBody'] ?? "Bonjour {{full_name}},\n\nFélicitations ! Votre candidature ({{call_title}}) a été approuvée par l'équipe GDG Lomé. Nous reviendrons très vite vers vous avec les prochaines étapes.")
-                : (string)($tpl['rejectedBody'] ?? "Bonjour {{full_name}},\n\nMerci pour votre candidature ({{call_title}}). Nous ne pouvons malheureusement pas la retenir pour cette session.");
+            $subjectTpl = (string)($tpl['acceptedSubject'] ?? '[GDG Lomé] Votre candidature est approuvée !');
+            $bodyTpl = (string)($tpl['acceptedBody'] ?? "Bonjour {{full_name}},
+
+Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'équipe GDG Lomé. Nous reviendrons très vite vers vous avec les prochaines étapes.");
             $vars = [
                 '{{full_name}}' => (string)$app['full_name'],
-                '{{call_title}}' => (string)$app['call_type'],
+                '{{call_title}}' => callApplicationTypeLabel((string)$app['call_type']),
             ];
-            $subject = strtr($subjectTpl, $vars);
-            $body = strtr($bodyTpl, $vars);
-            $sent = sendNotificationEmail((string)$app['email'], $subject, $body, null, [
-                'title' => $rawStatus === 'accepted' ? 'Candidature approuvée' : 'Suite à votre candidature',
-                'badge' => 'GDG Lomé · ' . (string)$app['call_type'],
-                'badgeColor' => $rawStatus === 'accepted' ? '#34A853' : '#EA4335',
-                'ctaLabel' => 'Découvrir GDG Lomé',
-                'ctaUrl' => publicSiteBaseUrl(),
-                'ctaColor' => $rawStatus === 'accepted' ? '#34A853' : '#4285F4',
-            ]);
+            try {
+                $sent = sendNotificationEmail((string)$app['email'], strtr($subjectTpl, $vars), strtr($bodyTpl, $vars), null, [
+                    'title' => 'Candidature approuvée',
+                    'badge' => 'GDG Lomé · ' . callApplicationTypeLabel((string)$app['call_type']),
+                    'badgeColor' => '#34A853',
+                    'ctaLabel' => 'Découvrir GDG Lomé',
+                    'ctaUrl' => publicSiteBaseUrl(),
+                    'ctaColor' => '#34A853',
+                ]);
+            } catch (Throwable $e) {
+                error_log('[GDG Lomé] Échec e-mail candidature acceptée ' . $appId . ' : ' . $e->getMessage());
+                $sent = false;
+            }
+        } elseif ($rawStatus === 'rejected') {
+            if ($previousStatus === 'rejected') {
+                // Déjà refusée : ne jamais renvoyer l'e-mail de refus en double.
+                $emailSkippedReason = 'already_rejected';
+            } else {
+                // E-mail de remerciement / refus chaleureux, adapté au type d'appel.
+                $emailAttempted = true;
+                $sent = sendCallApplicationRejectionEmail($app, $reviewNote);
+            }
+        }
 
+        if ($emailAttempted) {
             try {
                 $pdo->prepare(
                     'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
@@ -2604,13 +2627,20 @@ try {
                     (string)$app['email'],
                     'email',
                     $sent ? 'sent' : 'failed',
-                    safeSubstr("Candidature {$rawStatus} ({$app['call_type']}) : {$app['full_name']}", 0, 240),
+                    safeSubstr(($rawStatus === 'rejected' ? 'Email refus candidature' : 'Candidature accepted') . " ({$app['call_type']}) : {$app['full_name']}", 0, 240),
                 ]);
             } catch (Throwable $e) {
                 // non-blocking
             }
         }
-        jsonSuccess(['id' => $appId, 'status' => $rawStatus, 'email_sent' => (bool)$sent]);
+        jsonSuccess([
+            'id' => $appId,
+            'status' => $rawStatus,
+            'previousStatus' => $previousStatus,
+            'email_sent' => (bool)$sent,
+            'emailSent' => (bool)$sent,
+            'emailSkipped' => $emailSkippedReason,
+        ]);
     };
 
     if ($method === 'POST' && preg_match('#^/applications/([^/]+)/decision$#', $path, $m)) {

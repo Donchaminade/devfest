@@ -1387,6 +1387,157 @@ function sendLostFoundReporterRejectedEmail(PDO $pdo, array $item, string $reaso
 }
 
 
+/**
+ * Libellés lisibles des types d'appels à candidatures (call_configs.type).
+ */
+function callApplicationTypeLabel(string $callType): string {
+    $t = strtolower(trim($callType));
+    $labels = [
+        'speakers' => 'Call for Speakers',
+        'speaker' => 'Call for Speakers',
+        'benevoles' => 'Call for Bénévoles',
+        'benevole' => 'Call for Bénévoles',
+        'volunteers' => 'Call for Bénévoles',
+        'volunteer' => 'Call for Bénévoles',
+        'partenariat' => 'Partenariat & Sponsoring',
+        'sponsors' => 'Partenariat & Sponsoring',
+        'sponsor' => 'Partenariat & Sponsoring',
+        'sponsoring' => 'Partenariat & Sponsoring',
+        'medias' => 'Call for Médias',
+        'media' => 'Call for Médias',
+        'community-partners' => 'Community Partners',
+    ];
+    if (isset($labels[$t])) {
+        return $labels[$t];
+    }
+    $clean = trim(str_replace(['_', '-'], ' ', $callType));
+    return $clean !== '' ? ucfirst($clean) : 'Appel à candidatures';
+}
+
+/**
+ * Catégorie de candidature pour adapter le ton de l'e-mail : speaker | volunteer | sponsor | generic.
+ */
+function callApplicationCategory(string $callType): string {
+    $t = strtolower(trim($callType));
+    if (str_contains($t, 'speaker')) {
+        return 'speaker';
+    }
+    if (str_contains($t, 'benevol') || str_contains($t, 'bénév') || str_contains($t, 'volunt')) {
+        return 'volunteer';
+    }
+    if (str_contains($t, 'sponsor') || str_contains($t, 'partenariat')) {
+        return 'sponsor';
+    }
+    return 'generic';
+}
+
+/**
+ * Construit l'e-mail chaleureux envoyé automatiquement lorsqu'une candidature
+ * (Speaker, Bénévole, Sponsor / Partenaire ou autre appel) est refusée.
+ *
+ * @return array{subject: string, html: string, text: string, category: string}
+ */
+function buildCallApplicationRejectionEmail(array $app, string $note = ''): array {
+    $callType = (string)($app['call_type'] ?? $app['callType'] ?? '');
+    $category = callApplicationCategory($callType);
+    $callLabel = callApplicationTypeLabel($callType);
+    $fullName = trim((string)($app['full_name'] ?? $app['fullName'] ?? ''));
+    $note = trim($note);
+    $siteUrl = publicSiteBaseUrl() ?: 'https://devfest-beta.vercel.app';
+
+    $greeting = $fullName !== '' ? "Bonjour {$fullName}," : 'Bonjour,';
+
+    switch ($category) {
+        case 'speaker':
+            $subject = '[GDG Lomé] Merci pour votre proposition au Call for Speakers';
+            $title = 'Merci pour votre proposition de session';
+            $intro = "Nous vous remercions sincèrement pour le temps consacré à votre proposition et pour l'intérêt que vous portez à GDG Lomé et à DevFest. Partager son savoir est un geste précieux pour notre communauté, et nous y sommes très sensibles.";
+            $decision = "Nous avons reçu cette année un très grand nombre de propositions de grande qualité pour un nombre de créneaux limité. Après étude attentive, nous ne pouvons malheureusement pas retenir votre candidature pour cette édition. Ce choix ne remet nullement en cause la valeur de votre proposition.";
+            $invite = "Nous serions très heureux de vous compter parmi nous lors de nos prochains événements et vous invitons chaleureusement à soumettre à nouveau une proposition lors des prochaines éditions du Call for Speakers.";
+            break;
+        case 'volunteer':
+            $subject = '[GDG Lomé] Merci pour votre candidature au Call for Bénévoles';
+            $title = 'Merci pour votre envie de vous engager';
+            $intro = "Nous vous remercions sincèrement pour le temps consacré à votre candidature et pour votre envie de vous engager aux côtés de l'équipe GDG Lomé. Votre motivation nous touche beaucoup.";
+            $decision = "Nous avons reçu un très grand nombre de candidatures de grande qualité pour un nombre de places limité au sein des équipes bénévoles. Nous ne pouvons donc malheureusement pas retenir votre candidature pour cette édition. Ce choix ne remet nullement en cause votre motivation ni vos qualités.";
+            $invite = "Nous vous invitons chaleureusement à rester actif dans la communauté GDG Lomé, à participer à nos prochains événements et à candidater à nouveau lors des prochains appels à bénévoles.";
+            break;
+        case 'sponsor':
+            $subject = '[GDG Lomé] Merci pour votre demande de partenariat';
+            $title = 'Merci pour votre intérêt pour notre communauté';
+            $intro = "Nous vous remercions sincèrement pour le temps consacré à votre demande de partenariat et pour l'intérêt que vous portez à GDG Lomé et à DevFest.";
+            $decision = "Nous avons reçu un grand nombre de demandes pour un nombre de partenariats limité. Nous ne pouvons malheureusement pas donner suite à votre demande pour cette édition.";
+            $invite = "Nous serions ravis de poursuivre nos échanges et vous invitons à rester en contact avec la communauté GDG Lomé, à participer à nos prochains événements et à nous recontacter pour les prochaines éditions.";
+            break;
+        default:
+            $subject = "[GDG Lomé] Merci pour votre candidature ({$callLabel})";
+            $title = 'Merci pour votre candidature';
+            $intro = "Nous vous remercions sincèrement pour le temps consacré à votre candidature ({$callLabel}) et pour l'intérêt que vous portez à GDG Lomé et à DevFest.";
+            $decision = "Nous avons reçu un très grand nombre de candidatures de grande qualité pour un nombre de places limité. Nous ne pouvons donc malheureusement pas retenir votre candidature pour cette édition.";
+            $invite = "Nous vous invitons chaleureusement à rester actif dans la communauté GDG Lomé, à participer à nos prochains événements et à candidater à nouveau lors des prochaines éditions.";
+            break;
+    }
+
+    $closing = "Avec toute notre gratitude,\nL'équipe GDG Lomé";
+
+    $textParts = [$greeting, $intro, $decision];
+    if ($note !== '') {
+        $textParts[] = "Un mot de l'équipe GDG Lomé :\n{$note}";
+    }
+    $textParts[] = $invite;
+    $textParts[] = "Suivez nos prochains événements : {$siteUrl}";
+    $textParts[] = $closing;
+    $text = implode("\n\n", $textParts);
+
+    $p = static fn(string $s): string => "<p style='margin:0 0 14px 0;'>" . nl2br(htmlspecialchars($s, ENT_QUOTES, 'UTF-8')) . "</p>";
+    $bodyHtml = $p($greeting) . $p($intro) . $p($decision);
+    if ($note !== '') {
+        $safeNote = nl2br(htmlspecialchars($note, ENT_QUOTES, 'UTF-8'));
+        $bodyHtml .= "<div style='margin:4px 0 18px 0;padding:14px 16px;background:#F8FAFC;border:1px solid #E5E7EB;border-left:4px solid #4285F4;border-radius:10px;'>"
+            . "<p style='margin:0 0 6px 0;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#1A56DB;'>Un mot de l'équipe GDG Lomé</p>"
+            . "<p style='margin:0;font-size:14px;line-height:1.6;color:#1F2937;'>{$safeNote}</p>"
+            . "</div>";
+    }
+    $bodyHtml .= $p($invite);
+    $bodyHtml .= "<p style='margin:6px 0 0 0;'>" . nl2br(htmlspecialchars($closing, ENT_QUOTES, 'UTF-8')) . "</p>";
+
+    $html = buildGdgEmailHtml([
+        'title' => $title,
+        'badge' => 'GDG Lomé · ' . $callLabel,
+        'badgeColor' => '#4285F4',
+        'bodyHtml' => $bodyHtml,
+        'meta' => [
+            'Appel' => $callLabel,
+            'Candidature' => (string)($app['id'] ?? ''),
+        ],
+        'ctaLabel' => 'Découvrir les prochains événements',
+        'ctaUrl' => $siteUrl,
+        'ctaColor' => '#4285F4',
+    ]);
+
+    return ['subject' => $subject, 'html' => $html, 'text' => $text, 'category' => $category];
+}
+
+/**
+ * Envoie l'e-mail de refus chaleureux à un candidat. Ne lève jamais d'exception :
+ * un échec SMTP est journalisé et renvoie false.
+ */
+function sendCallApplicationRejectionEmail(array $app, string $note = ''): bool {
+    $email = trim((string)($app['email'] ?? ''));
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        error_log('[GDG Lomé] E-mail de refus candidature ignoré : adresse invalide (' . (string)($app['id'] ?? '') . ')');
+        return false;
+    }
+    try {
+        $built = buildCallApplicationRejectionEmail($app, $note);
+        return sendHtmlEmail($email, $built['subject'], $built['html'], null, [], $built['text']);
+    } catch (Throwable $e) {
+        error_log('[GDG Lomé] Échec envoi e-mail de refus candidature ' . (string)($app['id'] ?? '') . ' : ' . $e->getMessage());
+        return false;
+    }
+}
+
+
 // =========================================================================
 // Catalogue complet des 24 Automatisations Email (7 existantes + 17 nouvelles)
 // =========================================================================

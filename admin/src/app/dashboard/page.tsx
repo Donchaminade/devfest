@@ -70,7 +70,7 @@ import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
 import { AdminUsersManager } from "@/components/AdminUsersManager";
 import { AuditAccessDenied, AuditLogsManager } from "@/components/AuditLogsManager";
 import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
-import { confirmAction, confirmDelete } from "@/lib/swal";
+import { confirmAction, confirmDelete, confirmRejectionEmail } from "@/lib/swal";
 import {
   ADMIN_ROLE_META,
   AdminUserProfile,
@@ -1114,44 +1114,98 @@ export default function AdminDashboardPage() {
     resetVolForm();
   };
 
-  // Call Decision Handler (1-click Retenir / Recaler + Auto Email)
+  const CALL_TYPE_LABELS: Record<string, string> = {
+    partenariat: "Partenariat & Sponsoring",
+    benevoles: "Call for Bénévoles",
+    speakers: "Call for Speakers",
+    medias: "Call for Médias",
+    "community-partners": "Community Partners",
+  };
+
+  // Call Decision Handler (Retenir / Refuser + emails automatiques)
   const handleDecideApplication = async (
     app: AdminCallApplication,
     decision: "accepted" | "rejected"
-  ) => {
+  ): Promise<boolean> => {
+    let rejectionReason = "";
+    if (decision === "rejected") {
+      const confirmation = await confirmRejectionEmail({
+        candidateName: app.fullName,
+        candidateEmail: app.email,
+        callLabel: CALL_TYPE_LABELS[app.callType] ?? app.callType,
+      });
+      if (!confirmation.confirmed) return false;
+      rejectionReason = confirmation.note;
+    }
     const decidedAt = new Date().toISOString().slice(0, 16).replace("T", " ");
     const nextApps = data.applications.map((a) =>
       a.id === app.id ? { ...a, status: decision, decidedAt } : a
     );
+
+    let emailSent: boolean | null = null;
+    let emailSkipped: string | null = null;
+    let apiOk = true;
+    if (API_URL) {
+      const token = localStorage.getItem("gdg-admin-token") || "";
+      try {
+        const res = await fetch(API_URL + "/applications/" + encodeURIComponent(app.id) + "/decision", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: "Bearer " + token } : {}),
+          },
+          body: JSON.stringify({
+            decision,
+            templates: data.decisionTemplates,
+            ...(decision === "rejected" && rejectionReason
+              ? { rejectionReason, reviewNote: rejectionReason }
+              : {}),
+          }),
+        });
+        const json = await res.json().catch(() => null);
+        apiOk = res.ok && json?.ok !== false;
+        if (apiOk && json?.data) {
+          emailSent = Boolean(json.data.emailSent ?? json.data.email_sent);
+          emailSkipped = json.data.emailSkipped ?? null;
+        }
+      } catch {
+        apiOk = false;
+      }
+    }
+
+    if (!apiOk) {
+      notify("La décision n'a pas pu être enregistrée. Veuillez réessayer.");
+      return false;
+    }
+
     const nextLogs = [
       {
         id: Date.now(),
-        rule_name: decision === "accepted" ? "Email auto · Candidature Retenue" : "Email auto · Candidature Recalée",
+        rule_name: decision === "accepted" ? "Email auto · Candidature Retenue" : "Email auto · Refus candidature (remerciement)",
         event_slug: app.callType,
         recipient: app.email,
         channel: "email",
-        status: "sent" as const,
+        status: (emailSent === false && emailSkipped !== "already_rejected" ? "failed" : "sent") as "sent" | "failed",
         sent_at: decidedAt,
       },
       ...data.logs,
     ];
-    if (API_URL) {
-      const token = localStorage.getItem("gdg-admin-token") || "";
-      fetch(API_URL + "/applications/" + encodeURIComponent(app.id) + "/decision", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: "Bearer " + token } : {}),
-        },
-        body: JSON.stringify({ decision, templates: data.decisionTemplates }),
-      }).catch(() => {});
+
+    let msg: string;
+    if (decision === "accepted") {
+      msg =
+        emailSent === false
+          ? "Candidature retenue · L'email de confirmation n'a pas pu être envoyé à " + app.email
+          : "Candidature retenue et email de confirmation envoyé à " + app.email;
+    } else if (emailSkipped === "already_rejected") {
+      msg = "Candidature déjà refusée · Aucun nouvel email envoyé";
+    } else if (emailSent === false) {
+      msg = "Candidature refusée · L'email de remerciement n'a pas pu être envoyé à " + app.email;
+    } else {
+      msg = "Candidature refusée · Email de remerciement envoyé";
     }
-    persist(
-      { ...data, applications: nextApps, logs: nextLogs },
-      decision === "accepted"
-        ? "Candidature retenue et email de confirmation envoyé à " + app.email
-        : "Candidature recalée et email de notification envoyé à " + app.email
-    );
+    persist({ ...data, applications: nextApps, logs: nextLogs }, msg);
+    return true;
   };
 
   // Newsletter Broadcast Handler (Hostinger natif + MailerLite optionnel)

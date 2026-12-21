@@ -240,3 +240,73 @@ export async function promptText(options: PromptTextOptions): Promise<string | n
   if (!result.isConfirmed) return null;
   return String(result.value ?? "").trim();
 }
+
+export interface ConfirmRejectionOptions {
+  /** Nom du candidat, affiché dans le texte. */
+  candidateName?: string;
+  /** Adresse email du candidat, à qui l'email de remerciement sera envoyé. */
+  candidateEmail?: string;
+  /** Libellé de l'appel (ex. « Call for Speakers »). */
+  callLabel?: string;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Confirmation de refus d'une candidature (Calls) avec message personnalisé optionnel.
+ * Renvoie { confirmed: false } si annulé, sinon { confirmed: true, note } (note éventuellement vide).
+ */
+export async function confirmRejectionEmail(
+  options: ConfirmRejectionOptions = {}
+): Promise<{ confirmed: boolean; note: string }> {
+  if (typeof window === "undefined") return { confirmed: false, note: "" };
+  ensureStyles();
+  const name = options.candidateName ? escapeHtml(options.candidateName) : "ce candidat";
+  const email = options.candidateEmail
+    ? ` (<strong>${escapeHtml(options.candidateEmail)}</strong>)`
+    : "";
+  const call = options.callLabel ? ` pour ${escapeHtml(options.callLabel)}` : "";
+  const result = await Swal.fire({
+    ...base,
+    title: "Refuser cette candidature ?",
+    html:
+      `<p style="margin:0 0 12px;">La candidature de <strong>${name}</strong>${call} sera marquée comme refusée.</p>` +
+      `<p style="margin:0 0 16px;">Un email de remerciement chaleureux sera envoyé automatiquement à ${name}${email}. Ce message l'invite à rester dans la communauté GDG Lomé.</p>` +
+      `<label for="gdg-reject-note" style="display:block;text-align:left;font-size:13px;font-weight:600;color:#374151;margin:0 0 6px;">Message personnalisé (optionnel)</label>` +
+      `<textarea id="gdg-reject-note" rows="3" maxlength="2000" placeholder="Ajoutez un mot personnel qui sera inclus dans l'email…" style="display:block;width:100%;margin:0;padding:10px 12px;border:1px solid #D1D5DB;border-radius:12px;font-size:14px;font-family:inherit;color:#111827;resize:vertical;box-sizing:border-box;outline:none;"></textarea>`,
+    icon: "warning",
+    showCancelButton: true,
+    confirmButtonText: "Refuser et envoyer l'email",
+    cancelButtonText: "Annuler",
+    focusCancel: true,
+    preConfirm: () => {
+      const el = document.getElementById("gdg-reject-note") as HTMLTextAreaElement | null;
+      return (el?.value ?? "").trim();
+    },
+    customClass: {
+      ...baseClasses,
+      confirmButton: "gdg-swal-btn gdg-swal-btn-danger",
+      cancelButton: "gdg-swal-btn gdg-swal-btn-cancel",
+    },
+    didOpen: () => {
+      const el = document.getElementById("gdg-reject-note") as HTMLTextAreaElement | null;
+      el?.addEventListener("focus", () => {
+        el.style.borderColor = "#4285F4";
+        el.style.boxShadow = "0 0 0 3px rgba(66, 133, 244, 0.18)";
+      });
+      el?.addEventListener("blur", () => {
+        el.style.borderColor = "#D1D5DB";
+        el.style.boxShadow = "none";
+      });
+    },
+  });
+  if (!result.isConfirmed) return { confirmed: false, note: "" };
+  return { confirmed: true, note: String(result.value ?? "").trim() };
+}
