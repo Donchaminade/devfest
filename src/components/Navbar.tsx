@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Menu, Moon, Sun, X } from "lucide-react";
+import { ArrowRight, Menu, X } from "lucide-react";
 import { useSiteData } from "@/lib/store";
 
 const NAV_LINKS = [
@@ -21,15 +21,18 @@ const NAV_LINKS = [
 export function Navbar() {
   const pathname = usePathname();
   const { settings } = useSiteData();
-  const [dark, setDark] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
+  // Site public verrouillé en mode clair : on ignore l'ancienne préférence
+  // de thème et on retire .dark pour les visiteurs qui l'avaient activée.
   useEffect(() => {
-    const saved = localStorage.getItem("gdg-lome-theme");
-    const isDark = saved === "dark";
-    setDark(isDark);
-    document.documentElement.classList.toggle("dark", isDark);
+    document.documentElement.classList.remove("dark");
+    try {
+      localStorage.removeItem("gdg-lome-theme");
+    } catch {
+      /* stockage indisponible */
+    }
   }, []);
 
   useEffect(() => {
@@ -56,13 +59,6 @@ export function Navbar() {
       document.body.style.overflow = prev;
     };
   }, [menuOpen]);
-
-  const toggleTheme = () => {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle("dark", next);
-    localStorage.setItem("gdg-lome-theme", next ? "dark" : "light");
-  };
 
   const isActive = (href: string) => {
     if (href === "/") return pathname === "/";
@@ -123,15 +119,6 @@ export function Navbar() {
           </nav>
 
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={dark ? "Passer en thème clair" : "Passer en thème sombre"}
-              className="apf-icon-btn"
-            >
-              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-
             <Link
               href="/partenariat"
               className="gdg-btn-outline hidden whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-bold tracking-wide 2xl:inline-flex"

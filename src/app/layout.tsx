@@ -80,6 +80,15 @@ export default function RootLayout({
       className={`${spaceGrotesk.variable} ${unbounded.variable} ${barlowCondensed.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        {/* Mode clair uniquement : retire .dark et l'ancienne préférence avant le premier rendu. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{document.documentElement.classList.remove('dark');localStorage.removeItem('gdg-lome-theme')}catch(e){}",
+          }}
+        />
+      </head>
       <body className="min-h-screen flex flex-col antialiased">
         <SiteDataProvider>
           <Navbar />
