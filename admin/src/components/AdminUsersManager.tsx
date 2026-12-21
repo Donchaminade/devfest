@@ -18,6 +18,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Square,
   Trash2,
   UserCheck,
@@ -39,7 +40,7 @@ import {
   normalizeAdminUser,
 } from "@/lib/rbac";
 import { DataTableShell } from "./DataTableShell";
-import { confirmDelete } from "@/lib/swal";
+import { confirmAction, confirmDelete } from "@/lib/swal";
 import { OnOffRadio, StatusBadge } from "./OnOffRadio";
 
 interface AdminUsersManagerProps {
@@ -140,6 +141,8 @@ export function AdminUsersManager({
   const [users, setUsers] = useState<AdminUserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [twoFactorBusyId, setTwoFactorBusyId] = useState<string | null>(null);
+  const isSuperAdmin = currentUser.role === "super_admin";
   const [errorMsg, setErrorMsg] = useState("");
 
   // Form state
@@ -440,6 +443,89 @@ export function AdminUsersManager({
     } finally {
       setSaving(false);
     }
+  };
+
+  const updateUserSecurity = async (
+    target: AdminUserProfile,
+    body: Record<string, unknown>
+  ): Promise<boolean> => {
+    setErrorMsg("");
+    setTwoFactorBusyId(String(target.id));
+    try {
+      if (!API_URL) {
+        const next = users.map((u) =>
+          String(u.id) === String(target.id)
+            ? {
+                ...u,
+                ...(typeof body.two_factor_enabled === "boolean"
+                  ? { twoFactorEnabled: body.two_factor_enabled as boolean }
+                  : {}),
+                ...(body.revoke_trusted_devices || body.two_factor_enabled === false
+                  ? { trustedDevicesActive: 0 }
+                  : {}),
+              }
+            : u
+        );
+        setUsers(next);
+        saveLocalFallback(next);
+        return true;
+      }
+      const res = await fetch(API_URL + "/admin/users/" + encodeURIComponent(String(target.id)), {
+        method: "PUT",
+        headers: authHeaders(),
+        body: JSON.stringify(body),
+      });
+      if (res.status === 401) {
+        onUnauthorized();
+        return false;
+      }
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        setErrorMsg(json?.error || "Modification refusée par le serveur.");
+        return false;
+      }
+      await fetchUsers();
+      return true;
+    } catch {
+      setErrorMsg("Erreur réseau lors de la modification.");
+      return false;
+    } finally {
+      setTwoFactorBusyId(null);
+    }
+  };
+
+  const handleToggleTwoFactor = async (target: AdminUserProfile) => {
+    const enabled = target.twoFactorEnabled !== false;
+    if (enabled) {
+      const confirmed = await confirmAction({
+        title: "Désactiver la double authentification ?",
+        text: "Le compte de « " + target.name + " » (" + target.email + ") pourra se connecter avec son seul mot de passe, sans code OTP envoyé par e-mail. À n'utiliser qu'en cas de problème de réception des e-mails ; réactivez la 2FA dès que possible.",
+        confirmText: "Désactiver la 2FA",
+        icon: "warning",
+        danger: true,
+      });
+      if (!confirmed) return;
+    }
+    const ok = await updateUserSecurity(target, { two_factor_enabled: !enabled });
+    if (ok) {
+      onNotify(
+        enabled
+          ? "Double authentification désactivée pour " + target.name + "."
+          : "Double authentification réactivée pour " + target.name + "."
+      );
+    }
+  };
+
+  const handleRevokeTrustedDevices = async (target: AdminUserProfile) => {
+    const confirmed = await confirmAction({
+      title: "Oublier les appareils de confiance ?",
+      text: "Les appareils mémorisés du compte de « " + target.name + " » (" + target.email + ") seront oubliés. Un code OTP sera redemandé à la prochaine connexion.",
+      confirmText: "Oublier les appareils",
+      icon: "question",
+    });
+    if (!confirmed) return;
+    const ok = await updateUserSecurity(target, { revoke_trusted_devices: true });
+    if (ok) onNotify("Appareils de confiance oubliés pour " + target.name + ".");
   };
 
   const handleDelete = async (target: AdminUserProfile) => {
@@ -996,13 +1082,14 @@ export function AdminUsersManager({
                 <th className="py-3 px-4">Permissions</th>
                 <th className="py-3 px-4">Dernière connexion</th>
                 <th className="py-3 px-4">Statut</th>
+                <th className="py-3 px-4">2FA</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF1F6] text-xs">
               {pageItems.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-[#5F6368]">
+                  <td colSpan={7} className="py-8 text-center text-[#5F6368]">
                     {loading
                       ? "Chargement des comptes administrateurs…"
                       : "Aucun utilisateur ne correspond à ce filtre."}
@@ -1066,6 +1153,45 @@ export function AdminUsersManager({
                       </td>
                       <td className="py-3 px-4">
                         <StatusBadge positive={u.active}>{u.active ? "Actif" : "Suspendu"}</StatusBadge>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-col items-start gap-1.5">
+                          <StatusBadge positive={u.twoFactorEnabled !== false} variant={u.twoFactorEnabled !== false ? "positive" : "warning"}>
+                            {u.twoFactorEnabled !== false ? "2FA active" : "2FA désactivée"}
+                          </StatusBadge>
+                          {isSuperAdmin && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={twoFactorBusyId !== null}
+                                onClick={() => handleToggleTwoFactor(u)}
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#DFE4ED] bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#111827] hover:border-[#4285F4] hover:text-[#4285F4] disabled:opacity-60"
+                              >
+                                {u.twoFactorEnabled !== false ? (
+                                  <>
+                                    <ShieldAlert className="h-3 w-3" /> Désactiver
+                                  </>
+                                ) : (
+                                  <>
+                                    <ShieldCheck className="h-3 w-3" /> Réactiver
+                                  </>
+                                )}
+                              </button>
+                              {(u.trustedDevicesActive ?? 0) > 0 && (
+                                <button
+                                  type="button"
+                                  disabled={twoFactorBusyId !== null}
+                                  onClick={() => handleRevokeTrustedDevices(u)}
+                                  title="Oublier les appareils mémorisés : le code OTP sera redemandé à la prochaine connexion"
+                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#DFE4ED] bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#5F6368] hover:border-[#4285F4] hover:text-[#4285F4] disabled:opacity-60"
+                                >
+                                  <Smartphone className="h-3 w-3" />
+                                  {u.trustedDevicesActive} appareil{(u.trustedDevicesActive ?? 0) > 1 ? "s" : ""}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4 text-right">
                         <div className="inline-flex items-center justify-end gap-1.5">

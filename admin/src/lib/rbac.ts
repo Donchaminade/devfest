@@ -32,6 +32,10 @@ export interface AdminUserProfile {
   active: boolean;
   /** true quand le compte doit modifier son mot de passe temporaire (première connexion). */
   mustChangePassword?: boolean;
+  /** true quand la double authentification par code OTP e-mail est exigée pour ce compte. */
+  twoFactorEnabled?: boolean;
+  /** Nombre d'appareils de confiance (2FA mémorisée 14 jours) encore actifs. */
+  trustedDevicesActive?: number;
   lastLoginAt?: string | null;
   createdBy?: number | null;
   createdAt?: string | null;
@@ -204,6 +208,18 @@ export function normalizeAdminUser(raw: Record<string, unknown> | null | undefin
         : raw?.must_change_password !== undefined
         ? Boolean(Number(raw.must_change_password)) || raw.must_change_password === true
         : false,
+    twoFactorEnabled:
+      raw?.twoFactorEnabled !== undefined
+        ? Boolean(raw.twoFactorEnabled)
+        : raw?.two_factor_enabled !== undefined
+        ? Boolean(Number(raw.two_factor_enabled))
+        : true,
+    trustedDevicesActive:
+      typeof raw?.trustedDevicesActive === "number"
+        ? raw.trustedDevicesActive
+        : typeof raw?.trusted_devices_active === "number"
+        ? raw.trusted_devices_active
+        : Number(raw?.trusted_devices_active ?? 0) || 0,
     lastLoginAt: (raw?.lastLoginAt as string | null) ?? (raw?.last_login_at as string | null) ?? null,
     createdBy: typeof raw?.createdBy === "number" ? raw.createdBy : null,
     createdAt: (raw?.createdAt as string | null) ?? (raw?.created_at as string | null) ?? null,

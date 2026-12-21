@@ -2166,3 +2166,108 @@ function sendAdminWelcomeEmail(string $email, string $name, string $temporaryPas
 
     return ['sent' => (bool)$sent, 'transport' => $transport, 'error' => $error];
 }
+
+/**
+ * Construit l'e-mail contenant un code OTP à 6 chiffres (connexion 2FA ou réinitialisation du mot de passe).
+ *
+ * @param 'login_2fa'|'password_reset' $purpose
+ * @return array{subject:string, html:string, text:string}
+ */
+function buildAdminOtpEmail(string $name, string $code, string $purpose, string $ip, string $device, string $when): array {
+    $isReset = $purpose === 'password_reset';
+    $firstName = trim($name) !== '' ? explode(' ', trim($name))[0] : '';
+    $greeting = $firstName !== '' ? "Bonjour {$firstName}," : 'Bonjour,';
+    $subject = $isReset
+        ? 'Code de réinitialisation de votre mot de passe · Console GDG Lomé'
+        : 'Votre code de connexion · Console GDG Lomé';
+    $intro = $isReset
+        ? "Une demande de réinitialisation du mot de passe a été faite pour votre compte sur la <strong>Console GDG Lomé · Administration</strong>. Saisissez le code ci-dessous, puis choisissez votre nouveau mot de passe."
+        : "Une connexion à votre compte sur la <strong>Console GDG Lomé · Administration</strong> vient d'être demandée. Saisissez le code ci-dessous pour terminer la connexion.";
+    $introText = $isReset
+        ? "Une demande de réinitialisation du mot de passe a été faite pour votre compte sur la Console GDG Lomé · Administration. Saisissez le code ci-dessous, puis choisissez votre nouveau mot de passe."
+        : "Une connexion à votre compte sur la Console GDG Lomé · Administration vient d'être demandée. Saisissez le code ci-dessous pour terminer la connexion.";
+    $warning = $isReset
+        ? "Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail : votre mot de passe reste inchangé. Ne communiquez jamais ce code à qui que ce soit."
+        : "Si vous n'êtes pas à l'origine de cette connexion, ne communiquez pas ce code et modifiez votre mot de passe dès que possible, ou contactez l'Admin Principal de GDG Lomé.";
+
+    $safeGreeting = htmlspecialchars($greeting, ENT_QUOTES, 'UTF-8');
+    $safeCode = htmlspecialchars($code, ENT_QUOTES, 'UTF-8');
+    $spacedCode = implode(' ', str_split($code));
+    $safeSpaced = htmlspecialchars($spacedCode, ENT_QUOTES, 'UTF-8');
+
+    $bodyHtml = "<p style='margin:0 0 14px 0;'>{$safeGreeting}</p>"
+        . "<p style='margin:0 0 18px 0;'>{$intro}</p>";
+
+    $extraHtml = "<div style='margin:4px 0 18px 0;text-align:center;background:#F8FAFC;border:1px solid #DFE4ED;border-radius:12px;padding:20px 16px;'>"
+        . "<div style='font-size:11px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#5F6368;margin:0 0 10px 0;'>Votre code de vérification</div>"
+        . "<div style='font-family:SFMono-Regular,Menlo,Consolas,monospace;font-size:36px;line-height:1.2;font-weight:700;letter-spacing:0.22em;color:#111827;'>{$safeSpaced}</div>"
+        . "<div style='font-size:13px;color:#5F6368;margin:10px 0 0 0;'>Ce code expire dans <strong>10 minutes</strong> et ne peut être utilisé qu'une seule fois.</div>"
+        . "</div>"
+        . "<table role='presentation' cellpadding='0' cellspacing='0' style='width:100%;margin:0 0 16px 0;background:#FFFFFF;border:1px solid #DFE4ED;border-radius:12px;'>"
+        . "<tr><td style='padding:14px 18px;'>"
+        . "<div style='font-size:11px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#5F6368;margin:0 0 6px 0;'>Détails de la demande</div>"
+        . "<table role='presentation' cellpadding='0' cellspacing='0' style='width:100%;border-collapse:collapse;'>"
+        . "<tr><td style='padding:6px 0;font-size:13px;color:#5F6368;width:38%;'>Date et heure</td><td style='padding:6px 0;font-size:13px;font-weight:600;color:#111827;'>" . htmlspecialchars($when, ENT_QUOTES, 'UTF-8') . " (heure de Lomé)</td></tr>"
+        . "<tr><td style='padding:6px 0;font-size:13px;color:#5F6368;'>Appareil</td><td style='padding:6px 0;font-size:13px;font-weight:600;color:#111827;'>" . htmlspecialchars($device, ENT_QUOTES, 'UTF-8') . "</td></tr>"
+        . "<tr><td style='padding:6px 0;font-size:13px;color:#5F6368;'>Adresse IP</td><td style='padding:6px 0;font-size:13px;font-weight:600;color:#111827;'>" . htmlspecialchars($ip, ENT_QUOTES, 'UTF-8') . "</td></tr>"
+        . "</table></td></tr></table>"
+        . "<table role='presentation' cellpadding='0' cellspacing='0' style='width:100%;margin:0 0 6px 0;background:#FEF7E0;border:1px solid #F9AB00;border-radius:12px;'>"
+        . "<tr><td style='padding:14px 16px;font-size:14px;line-height:1.55;color:#5F4300;'>"
+        . "<strong>⚠️ Sécurité :</strong> " . htmlspecialchars($warning, ENT_QUOTES, 'UTF-8') . " L'équipe GDG Lomé ne vous demandera jamais ce code."
+        . "</td></tr></table>";
+
+    $html = buildGdgEmailHtml([
+        'title' => $isReset ? 'Réinitialisation du mot de passe' : 'Vérification de connexion',
+        'badge' => 'Console GDG Lomé · Administration',
+        'badgeColor' => '#1A73E8',
+        'bodyHtml' => $bodyHtml,
+        'extraHtml' => $extraHtml,
+    ]);
+
+    $text = $greeting . "\n\n"
+        . $introText . "\n\n"
+        . "VOTRE CODE DE VÉRIFICATION : {$code}\n"
+        . "Ce code expire dans 10 minutes et ne peut être utilisé qu'une seule fois.\n\n"
+        . "DÉTAILS DE LA DEMANDE\n"
+        . "Date et heure : {$when} (heure de Lomé)\n"
+        . "Appareil : {$device}\n"
+        . "Adresse IP : {$ip}\n\n"
+        . "⚠️ SÉCURITÉ : {$warning} L'équipe GDG Lomé ne vous demandera jamais ce code.\n\n"
+        . "--\nGDG Lomé · Google Developer Group Lomé, Togo\n";
+
+    return ['subject' => $subject, 'html' => $html, 'text' => $text];
+}
+
+/**
+ * Envoie un code OTP administrateur par e-mail.
+ *
+ * @return array{sent:bool, transport:string, error:?string}
+ */
+function sendAdminOtpEmail(string $email, string $name, string $code, string $purpose): array {
+    $mail = buildAdminOtpEmail($name, $code, $purpose, clientIp(), otpDeviceLabel(), otpNowLome());
+
+    $transport = 'native_mail';
+    if (trim(envVal('MAIL_CAPTURE_FILE', '')) !== '') {
+        $transport = 'capture';
+    } elseif (smtpConfigured()) {
+        $transport = 'smtp';
+    }
+
+    smtpLastError('');
+    $sent = false;
+    try {
+        $sent = sendHtmlEmail($email, $mail['subject'], $mail['html'], null, [], $mail['text']);
+    } catch (Throwable $e) {
+        $sent = false;
+        smtpLastError('exception : ' . substr($e->getMessage(), 0, 160));
+    }
+
+    $error = null;
+    if (!$sent) {
+        $detail = smtpLastError();
+        $error = $transport === 'smtp'
+            ? "L'envoi SMTP a échoué" . ($detail !== '' ? " ({$detail})" : '') . '.'
+            : "Le serveur n'a pas pu envoyer l'email.";
+    }
+    return ['sent' => (bool)$sent, 'transport' => $transport, 'error' => $error];
+}

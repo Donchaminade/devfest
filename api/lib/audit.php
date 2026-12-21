@@ -37,6 +37,13 @@ const AUDIT_ACTION_LABELS = [
     'login_failed' => 'Échec de connexion',
     'password_changed' => 'Mot de passe modifié',
     'password_change_failed' => 'Échec de changement de mot de passe',
+    'otp_sent' => 'Code de vérification envoyé',
+    'otp_failed' => 'Code de vérification incorrect',
+    'password_reset_requested' => 'Mot de passe oublié demandé',
+    'password_reset_completed' => 'Mot de passe réinitialisé',
+    'two_factor_enabled' => '2FA activée',
+    'two_factor_disabled' => '2FA désactivée',
+    'trusted_devices_revoked' => 'Appareils de confiance révoqués',
     'create' => 'Création',
     'update' => 'Modification',
     'delete' => 'Suppression',
@@ -387,7 +394,7 @@ function auditBeginRequest(PDO $pdo, string $method, string $path): void {
     if (!in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
         return;
     }
-    if ($path === '/auth/login' || $path === '/auth/change-password') {
+    if (in_array($path, ['/auth/login', '/auth/change-password', '/auth/verify-2fa', '/auth/resend-2fa', '/auth/forgot-password', '/auth/reset-password'], true)) {
         return; // journalisés explicitement dans leurs gestionnaires
     }
     $info = auditRouteInfo($method, $path);

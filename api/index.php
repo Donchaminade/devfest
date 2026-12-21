@@ -10,6 +10,7 @@ require_once __DIR__ . '/lib/mailerlite.php';
 require_once __DIR__ . '/lib/xai.php';
 require_once __DIR__ . '/lib/audit.php';
 require_once __DIR__ . '/lib/staff_reminders.php';
+require_once __DIR__ . '/lib/two_factor.php';
 require_once __DIR__ . '/cron/run_reminders.php';
 
 function decodeJsonList($value): array {
@@ -773,8 +774,6 @@ try {
                 auditLog($pdo, ['id' => (int)$admin['id'], 'name' => (string)($admin['name'] ?? ''), 'email' => $email, 'role' => (string)($admin['role'] ?? '')], 'login_failed', 'auth', 'Échec de connexion pour ' . $email . ' : compte suspendu', ['resource_type' => 'admin_user', 'resource_id' => (string)$admin['id'], 'metadata' => ['reason' => 'account_suspended', 'attempted_email' => $email]]);
                 jsonError("Ce compte administrateur est suspendu. Contactez l'Admin Principal.", 403);
             }
-            $pdo->prepare('UPDATE admins SET last_login_at = NOW() WHERE id = ?')->execute([(int)$admin['id']]);
-            $admin['last_login_at'] = gmdate('Y-m-d H:i:s');
             $userPayload = formatAdminUserRow($admin);
             $jwtClaims = [
                 'sub' => (string)$userPayload['id'],
@@ -791,7 +790,7 @@ try {
                         auditLog($pdo, ['id' => (int)$admin['id'], 'name' => (string)($admin['name'] ?? ''), 'email' => $email, 'role' => (string)($admin['role'] ?? '')], 'login_failed', 'auth', 'Échec de connexion pour ' . $email . ' : compte suspendu', ['resource_type' => 'admin_user', 'resource_id' => (string)$admin['id'], 'metadata' => ['reason' => 'account_suspended', 'attempted_email' => $email]]);
                         jsonError("Ce compte administrateur est suspendu. Contactez l'Admin Principal.", 403);
                     }
-                    $pdo->prepare("UPDATE admins SET role = 'super_admin', password_hash = ?, last_login_at = NOW() WHERE id = ?")
+                    $pdo->prepare("UPDATE admins SET role = 'super_admin', password_hash = ? WHERE id = ?")
                         ->execute([$envHash, (int)$admin['id']]);
                     $stmt->execute([$email]);
                     $fresh = $stmt->fetch();
@@ -801,8 +800,8 @@ try {
                     $ownerName = 'Chaminade Adjolou';
                     try {
                         $ins = $pdo->prepare(
-                            "INSERT INTO admins (name, full_name, email, password_hash, role, permissions_json, active, last_login_at)
-                             VALUES (?, ?, ?, ?, 'super_admin', ?, 1, NOW())"
+                            "INSERT INTO admins (name, full_name, email, password_hash, role, permissions_json, active)
+                             VALUES (?, ?, ?, ?, 'super_admin', ?, 1)"
                         );
                         $ins->execute([$ownerName, $ownerName, $envEmail, $envHash, $defaultPermsJson]);
                         $newId = (int)$pdo->lastInsertId();
@@ -856,10 +855,36 @@ try {
             jsonError('Identifiants invalides.', 401);
         }
 
+        // 2FA par OTP e-mail : peut répondre requires_2fa ou terminer la connexion via un appareil de confiance.
+        maybeStartLoginTwoFactor($pdo, $userPayload, $body);
+
+        if (is_numeric($userPayload['id'] ?? null)) {
+            $pdo->prepare('UPDATE admins SET last_login_at = NOW() WHERE id = ?')->execute([(int)$userPayload['id']]);
+            $freshLogin = loadAdminRowById($pdo, (int)$userPayload['id']);
+            if ($freshLogin) {
+                $userPayload = formatAdminUserRow($freshLogin);
+            }
+        }
         clearAttempts($pdo, 'admin_login');
         auditLog($pdo, ['id' => $userPayload['id'] ?? null, 'name' => $userPayload['name'] ?? null, 'email' => $userPayload['email'] ?? $email, 'role' => $userPayload['role'] ?? null], 'login_success', 'auth', 'Connexion réussie de ' . (string)($userPayload['name'] ?? $email) . ' (' . adminRoleLabelFr((string)($userPayload['role'] ?? 'viewer')) . ')', ['resource_type' => 'admin_user', 'resource_id' => isset($userPayload['id']) ? (string)$userPayload['id'] : null, 'metadata' => ['must_change_password' => (bool)($userPayload['mustChangePassword'] ?? false)]]);
         $token = issueJwt($jwtClaims);
         jsonSuccess(['token' => $token, 'user' => $userPayload]);
+    }
+
+    if ($method === 'POST' && $path === '/auth/verify-2fa') {
+        handleVerifyTwoFactor($pdo);
+    }
+
+    if ($method === 'POST' && $path === '/auth/resend-2fa') {
+        handleResendTwoFactor($pdo);
+    }
+
+    if ($method === 'POST' && $path === '/auth/forgot-password') {
+        handleForgotPassword($pdo);
+    }
+
+    if ($method === 'POST' && $path === '/auth/reset-password') {
+        handleResetPassword($pdo);
     }
 
     if ($method === 'GET' && $path === '/auth/me') {
@@ -940,6 +965,10 @@ try {
         $stmt = $pdo->prepare('SELECT * FROM admins WHERE email = ? LIMIT 1');
         $stmt->execute([strtolower((string)$user['email'])]);
         $fresh = $stmt->fetch();
+        if ($fresh) {
+            ensureTwoFactorSchema($pdo);
+            trustedDeviceRevokeAll($pdo, (int)$fresh['id']);
+        }
         $wasForced = !empty($user['mustChangePassword']);
         auditLog($pdo, $fresh ? formatAdminUserRow($fresh) : $user, 'password_changed', 'auth', (string)$user['name'] . ' a modifié son mot de passe' . ($wasForced ? ' (première connexion, mot de passe temporaire remplacé)' : ''), ['resource_type' => 'admin_user', 'resource_id' => (string)($fresh['id'] ?? $user['id']), 'metadata' => ['first_login_change' => $wasForced]]);
         jsonSuccess([
@@ -957,11 +986,15 @@ try {
     // 2b. Admin Users & Roles Management (Super Admin only)
     if ($path === '/admin/users') {
         $currentAdmin = requireSuperAdmin($pdo);
-        ensureAdminRbacColumns($pdo);
+        ensureTwoFactorSchema($pdo);
 
         if ($method === 'GET') {
             $rows = $pdo->query('SELECT * FROM admins ORDER BY FIELD(role, "super_admin", "admin", "organizer", "content_editor", "moderator", "viewer"), created_at ASC')->fetchAll();
-            $users = array_map('formatAdminUserRow', $rows);
+            $users = array_map(static function (array $row) use ($pdo): array {
+                $u = formatAdminUserRow($row);
+                $u['trusted_devices_active'] = trustedDeviceCountActive($pdo, (int)$row['id']);
+                return $u;
+            }, $rows);
             jsonSuccess($users);
         }
 
@@ -1032,7 +1065,7 @@ try {
 
     if (preg_match('#^/admin/users/(\d+)$#', $path, $m)) {
         $currentAdmin = requireSuperAdmin($pdo);
-        ensureAdminRbacColumns($pdo);
+        ensureTwoFactorSchema($pdo);
         $targetId = (int)$m[1];
 
         $targetStmt = $pdo->prepare('SELECT * FROM admins WHERE id = ? LIMIT 1');
@@ -1098,9 +1131,39 @@ try {
                 $upd->execute([$name, $name, $email, $nextRole, $permsJson, $nextActive ? 1 : 0, $targetId]);
             }
 
+            // 2FA par OTP e-mail : l'Admin Principal peut l'activer/désactiver par compte (secours si souci d'e-mail).
+            $prevTwoFactor = !array_key_exists('two_factor_enabled', $target) || (bool)$target['two_factor_enabled'];
+            $revokedDevices = 0;
+            if (array_key_exists('two_factor_enabled', $b) || array_key_exists('twoFactorEnabled', $b)) {
+                $nextTwoFactor = filter_var($b['two_factor_enabled'] ?? $b['twoFactorEnabled'], FILTER_VALIDATE_BOOLEAN);
+                if ($nextTwoFactor !== $prevTwoFactor) {
+                    $pdo->prepare('UPDATE admins SET two_factor_enabled = ? WHERE id = ?')->execute([$nextTwoFactor ? 1 : 0, $targetId]);
+                    if (!$nextTwoFactor) {
+                        $revokedDevices += trustedDeviceRevokeAll($pdo, $targetId);
+                    }
+                    auditLog($pdo, $currentAdmin, $nextTwoFactor ? 'two_factor_enabled' : 'two_factor_disabled', 'users',
+                        (string)$currentAdmin['name'] . ($nextTwoFactor ? ' a activé' : ' a désactivé') . ' la double authentification (2FA) du compte ' . $email,
+                        ['resource_type' => 'admin_user', 'resource_id' => (string)$targetId, 'metadata' => ['two_factor_enabled' => $nextTwoFactor]]);
+                }
+            }
+            $revokeRequested = filter_var($b['revoke_trusted_devices'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            if ($password !== '' || $revokeRequested || ($targetActive && !$nextActive)) {
+                // Mot de passe changé, compte suspendu ou révocation demandée : les appareils mémorisés ne sont plus valables.
+                $revokedDevices += trustedDeviceRevokeAll($pdo, $targetId);
+                if ($revokeRequested) {
+                    auditLog($pdo, $currentAdmin, 'trusted_devices_revoked', 'users',
+                        (string)$currentAdmin['name'] . ' a révoqué les appareils de confiance du compte ' . $email,
+                        ['resource_type' => 'admin_user', 'resource_id' => (string)$targetId, 'metadata' => ['revoked' => $revokedDevices]]);
+                }
+            }
+
             $targetStmt->execute([$targetId]);
             $updated = $targetStmt->fetch();
-            jsonSuccess($updated ? formatAdminUserRow($updated) : ['updated' => true]);
+            $updatedPayload = $updated ? formatAdminUserRow($updated) : ['updated' => true];
+            if ($updated) {
+                $updatedPayload['trusted_devices_active'] = trustedDeviceCountActive($pdo, $targetId);
+            }
+            jsonSuccess($updatedPayload);
         }
 
         if ($method === 'DELETE') {
@@ -1112,6 +1175,12 @@ try {
             }
             $del = $pdo->prepare('DELETE FROM admins WHERE id = ?');
             $del->execute([$targetId]);
+            try {
+                $pdo->prepare('DELETE FROM admin_otp_codes WHERE admin_id = ?')->execute([$targetId]);
+                $pdo->prepare('DELETE FROM admin_trusted_devices WHERE admin_id = ?')->execute([$targetId]);
+            } catch (Throwable $e) {
+                // tables absentes : rien à nettoyer
+            }
             jsonSuccess(['deleted' => true]);
         }
     }
