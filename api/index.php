@@ -178,6 +178,8 @@ function mapEventRow(array $row, array $speakers = [], array $stats = []): array
     $out['remainingSpots'] = $remainingSpots;
     $out['isFull'] = $isFull;
     $out['waitlistCount'] = $waitlistCount;
+    $rawCertsEnabled = $pick(['certificatesEnabled', 'certificates_enabled'], 1);
+    $out['certificatesEnabled'] = certParseBoolFlag($rawCertsEnabled, 1) === 1;
 
     if ($registrationMode !== '') $out['registrationMode'] = $registrationMode;
     $out['registeredCount'] = $out['registered'];
@@ -1630,6 +1632,7 @@ try {
                 $where[] = 'YEAR(event_date) = ?';
                 $params[] = (int)$_GET['year'];
             }
+            ensureCertificatesReady($pdo);
             $sql = 'SELECT * FROM events' . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY event_date ASC';
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
@@ -1687,6 +1690,8 @@ try {
                 : (array_key_exists('max_capacity', $b) ? $b['max_capacity'] : null);
             $maxCap = ($rawMaxCap !== null && $rawMaxCap !== '' && (int)$rawMaxCap > 0) ? (int)$rawMaxCap : null;
             $daysCount = max(1, min(14, (int)($b['daysCount'] ?? $b['days_count'] ?? 1)));
+            ensureCertificatesReady($pdo);
+            $certsEnabled = certParseBoolFlag($b['certificatesEnabled'] ?? $b['certificates_enabled'] ?? null, 1);
             $capVal = $maxCap ?? (($b['capacity'] ?? null) !== null && $b['capacity'] !== '' && (int)$b['capacity'] > 0 ? (int)$b['capacity'] : null);
 
             try {
@@ -1728,6 +1733,12 @@ try {
                     $b['whatsappMessage'] ?? null, $b['priceLabel'] ?? null,
                     json_encode($b['program'] ?? []),
                 ]);
+            }
+
+            try {
+                $pdo->prepare('UPDATE events SET certificates_enabled = ? WHERE id = ?')->execute([$certsEnabled, $id]);
+            } catch (Throwable $certColErr) {
+                // Colonne certificates_enabled indisponible : valeur par défaut (activées)
             }
 
             $fetchEvt = $pdo->prepare('SELECT * FROM events WHERE id = ? LIMIT 1');
@@ -1775,6 +1786,7 @@ try {
         $key = urldecode($m[1]);
         if ($method === 'GET') {
             ensureTicketsAndCheckinSchema($pdo);
+            ensureCertificatesReady($pdo);
             $stmt = $pdo->prepare('SELECT * FROM events WHERE slug = ? OR id = ? LIMIT 1');
             $stmt->execute([$key, $key]);
             $row = $stmt->fetch();
@@ -1819,6 +1831,11 @@ try {
             $newRegMode = in_array((string)($b['registrationMode'] ?? $b['registration_mode'] ?? ''), ['internal', 'external'], true)
                 ? (string)($b['registrationMode'] ?? $b['registration_mode'])
                 : (string)($prevRow['registration_mode'] ?? 'external');
+            ensureCertificatesReady($pdo);
+            $hasCertsKey = array_key_exists('certificatesEnabled', $b) || array_key_exists('certificates_enabled', $b);
+            $newCertsEnabled = $hasCertsKey
+                ? certParseBoolFlag(array_key_exists('certificatesEnabled', $b) ? $b['certificatesEnabled'] : $b['certificates_enabled'], 1)
+                : (array_key_exists('certificates_enabled', $prevRow) && $prevRow['certificates_enabled'] !== null ? (int)$prevRow['certificates_enabled'] : 1);
             $newEndDate = array_key_exists('endDate', $b) || array_key_exists('end_date', $b)
                 ? (($b['endDate'] ?? $b['end_date']) ?: null)
                 : ($prevRow['end_date'] ?? null);
@@ -1851,6 +1868,12 @@ try {
                 array_key_exists('priceLabel', $b) ? $b['priceLabel'] : ($prevRow['price_label'] ?? null),
                 $eventId,
             ]);
+
+            try {
+                $pdo->prepare('UPDATE events SET certificates_enabled = ? WHERE id = ?')->execute([$newCertsEnabled, $eventId]);
+            } catch (Throwable $certColErr) {
+                // Colonne certificates_enabled indisponible
+            }
 
             // Auto-notify waitlist when capacity increases (or becomes unlimited) and spots are now open
             $waitlistNotified = 0;
@@ -5797,6 +5820,10 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
             $verificationCode = certGenerateVerificationCode((string)($event['event_date'] ?? ''));
         }
 
+        if ($type === 'participant' && !certEventParticipationEnabled($pdo, $event)) {
+            jsonError(CERT_PARTICIPATION_DISABLED_MESSAGE, 400);
+        }
+
         $sponsors = certFetchEventSponsors($pdo, $event);
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
         $host = (string)($_SERVER['HTTP_HOST'] ?? 'api.gdglome.org');
@@ -5833,7 +5860,7 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
         ensureCertificatesReady($pdo);
 
         $events = $pdo->query(
-            'SELECT id, slug, title, event_date, end_date, venue, status FROM events ORDER BY event_date DESC'
+            'SELECT * FROM events ORDER BY event_date DESC'
         )->fetchAll();
 
         $eventId = trim((string)($_GET['eventId'] ?? ''));
@@ -5864,6 +5891,7 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
                 'endDate' => $selected['end_date'] ? (string)$selected['end_date'] : null,
                 'venue' => (string)$selected['venue'],
                 'status' => (string)$selected['status'],
+                'certificatesEnabled' => certEventParticipationEnabled($pdo, $selected),
             ] : null,
             'events' => array_map(static fn($ev) => [
                 'id' => (string)$ev['id'],
@@ -5873,6 +5901,7 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
                 'endDate' => $ev['end_date'] ? (string)$ev['end_date'] : null,
                 'venue' => (string)$ev['venue'],
                 'status' => (string)$ev['status'],
+                'certificatesEnabled' => certEventParticipationEnabled($pdo, $ev),
             ], $events),
             'sponsorsCount' => count($sponsors),
             'sponsors' => $sponsors,
@@ -5923,6 +5952,10 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
         $event = $evStmt->fetch();
         if (!$event) {
             jsonError('Événement introuvable.', 404);
+        }
+
+        if ($type === 'participant' && !certEventParticipationEnabled($pdo, $event)) {
+            jsonError(CERT_PARTICIPATION_DISABLED_MESSAGE, 400);
         }
 
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';

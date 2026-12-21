@@ -334,3 +334,10 @@ function countActiveSuperAdmins(PDO $pdo): int {
     $stmt = $pdo->query("SELECT COUNT(*) FROM admins WHERE role IN ('super_admin', 'admin') AND active = 1");
     return (int)$stmt->fetchColumn();
 }
+
+/**
+ * Alias utilisé par les endpoints d'attestations (statut, réglages, envoi).
+ */
+function requireAuth(PDO $pdo): array {
+    return requireAdminUser($pdo);
+}

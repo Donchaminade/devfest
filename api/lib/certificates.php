@@ -1102,9 +1102,9 @@ function generateGdgCertificatePdf(array $payload): string {
         $leftTextX = $leftX;
     }
     $pdf->text($leftTextX, $sigTopY + 40.0, 'GDG Lomé', 13.0, true, $charcoal, 'left');
-    $pdf->text($leftTextX, $sigTopY + 53.0, 'Délivrée à Lomé, le ' . $issuedDateFr, 8.5, false, $muted, 'left');
-    $pdf->line($leftX, $sigTopY + 66.0, $leftX + 250.0, $sigTopY + 66.0, $borderMid, 0.8);
-    $pdf->text($leftX, $sigTopY + 79.0, 'Google Developer Group Lomé  ·  Lomé, Togo', 8.2, false, $muted, 'left');
+    $pdf->text($leftTextX, $sigTopY + 53.0, 'Google Developer Group Lomé  ·  Lomé, Togo', 8.2, false, $muted, 'left');
+    $pdf->line($leftX, $sigTopY + 68.0, $leftX + 250.0, $sigTopY + 68.0, $borderMid, 0.8);
+    $pdf->text($leftX, $sigTopY + 81.0, 'Délivré à Lomé, le ' . $issuedDateFr, 9.0, false, $muted, 'left');
 
     $signBlockW = 236.0;
     $signCenterX = $W - 78.0 - $signBlockW / 2.0;
@@ -1248,6 +1248,76 @@ function ensureCertificatesReady(PDO $pdo): void {
     } catch (Throwable $e) {
         // Ignore if site_settings doesn't exist yet
     }
+
+    ensureEventCertificatesColumn($pdo);
+}
+
+/**
+ * Auto-migration idempotente : events.certificates_enabled (attestations de participation par événement).
+ */
+function ensureEventCertificatesColumn(PDO $pdo): void {
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    try {
+        $chk = $pdo->prepare(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'events' AND COLUMN_NAME = 'certificates_enabled'"
+        );
+        $chk->execute();
+        if ((int)$chk->fetchColumn() === 0) {
+            $pdo->exec('ALTER TABLE events ADD COLUMN certificates_enabled TINYINT(1) NOT NULL DEFAULT 1');
+        }
+    } catch (Throwable $e) {
+        // Colonne probablement déjà présente ou table events absente
+    }
+}
+
+const CERT_PARTICIPATION_DISABLED_MESSAGE = 'Les attestations de participation sont désactivées pour cet événement. Activez-les dans la fiche événement pour les générer.';
+
+/**
+ * Indique si les attestations de participation sont activées pour un événement (activées par défaut).
+ */
+function certEventParticipationEnabled(PDO $pdo, array $event): bool {
+    ensureEventCertificatesColumn($pdo);
+    if (array_key_exists('certificates_enabled', $event) && $event['certificates_enabled'] !== null) {
+        return (int)$event['certificates_enabled'] !== 0;
+    }
+    try {
+        $stmt = $pdo->prepare('SELECT certificates_enabled FROM events WHERE id = ? LIMIT 1');
+        $stmt->execute([(string)($event['id'] ?? '')]);
+        $val = $stmt->fetchColumn();
+        if ($val === false || $val === null) {
+            return true;
+        }
+        return (int)$val !== 0;
+    } catch (Throwable $e) {
+        return true;
+    }
+}
+
+/**
+ * Convertit une valeur booléenne reçue (bool, 0/1, "false", "off"...) en 0/1.
+ */
+function certParseBoolFlag($value, int $default = 1): int {
+    if ($value === null || $value === '') {
+        return $default;
+    }
+    if (is_bool($value)) {
+        return $value ? 1 : 0;
+    }
+    if (is_numeric($value)) {
+        return ((int)$value) !== 0 ? 1 : 0;
+    }
+    $v = strtolower(trim((string)$value));
+    if (in_array($v, ['false', 'off', 'no', 'non', 'disabled'], true)) {
+        return 0;
+    }
+    if (in_array($v, ['true', 'on', 'yes', 'oui', 'enabled'], true)) {
+        return 1;
+    }
+    return $default;
 }
 
 function isAutoCertificatesJ3Enabled(PDO $pdo): bool {
@@ -1487,6 +1557,18 @@ function certSendCertificatesForEvent(
     ensureCertificatesReady($pdo);
     $type = $recipientType === 'volunteer' ? 'volunteer' : 'participant';
     $evtId = (string)$event['id'];
+    if ($type === 'participant' && !certEventParticipationEnabled($pdo, $event)) {
+        return [
+            'eventId' => $evtId,
+            'type' => 'participant',
+            'sent' => 0,
+            'skipped' => 0,
+            'failed' => 0,
+            'disabled' => true,
+            'message' => CERT_PARTICIPATION_DISABLED_MESSAGE,
+            'results' => [],
+        ];
+    }
     $evtTitle = (string)($event['title'] ?? 'Événement GDG Lomé');
     $evtSlug = (string)($event['slug'] ?? certSlugify($evtTitle));
 

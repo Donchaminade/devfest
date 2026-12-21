@@ -216,6 +216,8 @@ function normalizeAdminEvent(
   const daysRaw = Number(raw.daysCount ?? raw.days_count ?? local?.daysCount ?? 1);
   const daysCount = Number.isFinite(daysRaw) && daysRaw >= 1 ? Math.min(14, Math.floor(daysRaw)) : 1;
   const waitlistCount = Number(raw.waitlistCount ?? raw.waitlist_count ?? local?.waitlistCount ?? 0) || 0;
+  const certsRaw = raw.certificatesEnabled ?? raw.certificates_enabled;
+  const certificatesEnabled = certsRaw === undefined || certsRaw === null ? (local?.certificatesEnabled ?? true) : bool(certsRaw, true);
   const remRaw = raw.remainingSpots ?? raw.remaining_spots;
   const remainingSpots =
     remRaw === null || remRaw === undefined || remRaw === "" ? null : Number(remRaw);
@@ -236,6 +238,7 @@ function normalizeAdminEvent(
     daysCount,
     waitlistCount,
     remainingSpots,
+    certificatesEnabled,
     format: str(raw.format, local?.format ?? "Présentiel"),
     description: str(raw.description, local?.description ?? ""),
     status,
@@ -300,6 +303,7 @@ export default function AdminDashboardPage() {
     capacity: "150",
     maxCapacity: "",
     daysCount: "1",
+    certificatesEnabled: true,
     status: "upcoming" as "upcoming" | "past",
     registrationMode: "internal" as "external" | "internal",
     registrationUrl: "https://gdg.community.dev/gdg-lome/",
@@ -1012,6 +1016,7 @@ export default function AdminDashboardPage() {
       capacity: "150",
       maxCapacity: "",
       daysCount: "1",
+    certificatesEnabled: true,
       status: "upcoming",
       registrationMode: "internal",
       registrationUrl: "https://gdg.community.dev/gdg-lome/",
@@ -1045,6 +1050,7 @@ export default function AdminDashboardPage() {
       capacity: evtForm.maxCapacity.trim() ? Number(evtForm.maxCapacity) || undefined : Number(evtForm.capacity) || undefined,
       maxCapacity: evtForm.maxCapacity.trim() && Number(evtForm.maxCapacity) > 0 ? Number(evtForm.maxCapacity) : null,
       daysCount: Math.max(1, Math.min(14, Number(evtForm.daysCount) || 1)),
+      certificatesEnabled: evtForm.certificatesEnabled,
       format: "Présentiel",
       description: evtForm.subtitle.trim() || evtForm.title.trim(),
       status: evtForm.status,
@@ -2162,6 +2168,33 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
 
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#DFE4ED] bg-white px-3.5 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#161519]">Attestations de participation</p>
+                    <p className="mt-0.5 text-[11px] leading-snug text-[#5F6368]">
+                      {evtForm.certificatesEnabled
+                        ? "Activées : les participants de cet événement recevront une attestation."
+                        : "Désactivées : aucune attestation de participation ne sera générée ni envoyée pour cet événement."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={evtForm.certificatesEnabled}
+                    aria-label="Attestations de participation"
+                    onClick={() => setEvtForm({ ...evtForm, certificatesEnabled: !evtForm.certificatesEnabled })}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4285F4]/40 ${
+                      evtForm.certificatesEnabled ? "bg-[#4285F4]" : "bg-[#D1D5DB]"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                        evtForm.certificatesEnabled ? "translate-x-[22px]" : "translate-x-0.5"
+                      }`}
+                    />
+                  </button>
+                </div>
+
                 {!editingEvtId && (
                   <label className="flex items-center gap-2 rounded-xl border border-[#E8F0FE] bg-[#F8FAFC] px-3.5 py-2.5 text-xs font-semibold text-[#161519] cursor-pointer">
                     <input
@@ -2365,6 +2398,7 @@ export default function AdminDashboardPage() {
                                     capacity: ev.capacity ? String(ev.capacity) : "",
                                     maxCapacity: ev.maxCapacity ? String(ev.maxCapacity) : "",
                                     daysCount: String(ev.daysCount || 1),
+                                    certificatesEnabled: ev.certificatesEnabled !== false,
                                     status: ev.status,
                                     registrationMode: ev.registrationMode || "external",
                                     registrationUrl: ev.registrationUrl,

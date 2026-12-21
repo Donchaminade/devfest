@@ -52,6 +52,8 @@ export interface AdminEvent {
   daysCount?: number;
   remainingSpots?: number | null;
   waitlistCount?: number;
+  /** Attestations de participation activées pour cet événement (true par défaut). */
+  certificatesEnabled?: boolean;
   format: string;
   description: string;
   status: "upcoming" | "past";
