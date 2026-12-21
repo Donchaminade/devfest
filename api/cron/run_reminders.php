@@ -6,6 +6,7 @@ require_once __DIR__ . '/../lib/notifier.php';
 require_once __DIR__ . '/../lib/xai.php';
 require_once __DIR__ . '/../lib/staff_reminders.php';
 require_once __DIR__ . '/../lib/certificates.php';
+require_once __DIR__ . '/../lib/post_event_emails.php';
 
 function runEventReminders(PDO $pdo): array {
     ensureAutomationsReady($pdo);
@@ -256,6 +257,29 @@ function runEventReminders(PDO $pdo): array {
             }
         } catch (Throwable $e) {
             error_log('[gdg-lome-cron] runAutoVolunteerCertificatesJ3 error: ' . $e->getMessage());
+        }
+    }
+
+    // Emails post-événement en 3 temps (J+0 merci & feedback, J+1 et J+2 relances des non-répondants), sans doublon.
+    if (function_exists('runPostEventWaveEmails')) {
+        try {
+            foreach (runPostEventWaveEmails($pdo, ['trigger' => 'cron']) as $postRes) {
+                $sentTotal = 0;
+                foreach (($postRes['waves'] ?? []) as $waveRes) {
+                    $sentTotal += (int)($waveRes['sent'] ?? 0);
+                }
+                if ($sentTotal > 0 || ($postRes['status'] ?? '') !== 'ok') {
+                    $fired[] = [
+                        'rule' => 'post_event_3_wave_emails',
+                        'event' => $postRes['event'] ?? null,
+                        'days_after' => $postRes['daysAfter'] ?? null,
+                        'status' => $postRes['status'] ?? 'ok',
+                        'waves' => $postRes['waves'] ?? [],
+                    ];
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[gdg-lome-cron] runPostEventWaveEmails error: ' . $e->getMessage());
         }
     }
 

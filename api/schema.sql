@@ -477,3 +477,41 @@ CREATE TABLE IF NOT EXISTS event_checkins (
   UNIQUE KEY uniq_reg_day (registration_id, day_number),
   INDEX idx_checkins_event_day (event_id, day_number)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 23. Emails post-événement en 3 temps (J+0 merci & feedback, J+1 relance non-répondants, J+2 dernier appel)
+-- Configuration : scope_key = 'global' (défauts) ou l'id d'un événement (surcharge). waves_json = {"0":{enabled,subject,body,feedbackUrl,resourcesUrl,ctaLabel,resourcesLabel}, "1":{...}, "2":{...}}
+CREATE TABLE IF NOT EXISTS post_event_email_settings (
+  scope_key VARCHAR(80) NOT NULL PRIMARY KEY,
+  event_id VARCHAR(80) NULL,
+  enabled TINYINT(1) NULL,
+  waves_json LONGTEXT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_post_event_settings_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Participants ayant répondu au feedback (clic sur le lien personnel, marquage admin ou import) : exclus des relances J+1 et J+2.
+CREATE TABLE IF NOT EXISTS event_feedback_completions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_id VARCHAR(80) NOT NULL,
+  registration_email VARCHAR(220) NOT NULL,
+  registration_id VARCHAR(80) NULL,
+  source VARCHAR(32) NOT NULL DEFAULT 'link_click',
+  completed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_feedback_event_email (event_id, registration_email),
+  INDEX idx_feedback_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Journal d'envoi dédupliqué : une vague au maximum par participant et par événement.
+CREATE TABLE IF NOT EXISTS post_event_email_logs (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_id VARCHAR(80) NOT NULL,
+  registration_email VARCHAR(220) NOT NULL,
+  wave_day TINYINT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending',
+  subject VARCHAR(255) NOT NULL DEFAULT '',
+  trigger_mode VARCHAR(20) NOT NULL DEFAULT 'cron',
+  sent_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_post_event_wave (event_id, registration_email, wave_day),
+  INDEX idx_post_event_logs_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
