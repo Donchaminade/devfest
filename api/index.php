@@ -13,6 +13,7 @@ require_once __DIR__ . '/lib/staff_reminders.php';
 require_once __DIR__ . '/lib/two_factor.php';
 require_once __DIR__ . '/lib/certificates.php';
 require_once __DIR__ . '/lib/tickets.php';
+require_once __DIR__ . '/lib/post_event_emails.php';
 require_once __DIR__ . '/cron/run_reminders.php';
 
 function decodeJsonList($value): array {
@@ -6465,6 +6466,11 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
         ]);
 
         jsonSuccess($summary);
+    }
+
+    // Emails post-événement en 3 temps (J+0, J+1, J+2) & suivi du feedback
+    if (handlePostEventEmailRoutes($pdo, $method, $path)) {
+        exit;
     }
 
     jsonError('Endpoint introuvable.', 404);

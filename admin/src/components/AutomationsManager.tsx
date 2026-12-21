@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import type { AutomationCategory, AutomationRule } from "@/lib/admin-store";
 import { AiSettingsManager } from "./AiSettingsManager";
+import { PostEventEmailsPanel } from "./PostEventEmailsPanel";
 
 interface AutomationsManagerProps {
   automations: AutomationRule[];
@@ -1641,6 +1642,7 @@ export function AutomationsManager({
           </div>
         </div>
       )}
+      <PostEventEmailsPanel apiUrl={apiUrl} isReadOnly={isReadOnly} onNotify={onNotify} />
       </>
       )}
     </div>
