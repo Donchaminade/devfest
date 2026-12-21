@@ -1247,7 +1247,7 @@ export default function AdminDashboardPage() {
       {/* Dark Sidebar (#111318) strictly in GDG palette */}
       {/* Dark Sidebar (#111318) strictly in GDG palette */}
       <aside className="hidden lg:flex fixed inset-y-0 left-0 z-30 h-dvh max-h-dvh overflow-hidden w-[268px] shrink-0 flex-col bg-[#111318] text-white border-r border-white/10">
-        <div className="flex shrink-0 items-center gap-3 px-4 py-3 border-b border-white/10">
+        <div className="flex shrink-0 items-center gap-3 px-4 py-2.5 border-b border-white/10">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] border border-white/10">
             <img src="/images/logos/gdg-mark.png" alt="Logo GDG Lomé" className="h-5 w-auto object-contain" />
           </div>
@@ -1266,7 +1266,7 @@ export default function AdminDashboardPage() {
         >
           {visibleNavGroups.map((grp, gi) => (
             <div key={grp.title}>
-              <p className={(gi > 0 ? "mt-1.5 " : "mt-0 ") + "mb-0.5 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400/90"}>
+              <p className={(gi > 0 ? "mt-1.5 " : "mt-0 ") + "mb-0.5 px-3 text-[10px] font-semibold uppercase leading-[14px] tracking-wider text-slate-400/90"}>
                 {grp.title}
               </p>
               <ul className="space-y-0.5">
@@ -1280,7 +1280,7 @@ export default function AdminDashboardPage() {
                         onClick={() => setTab(item.id)}
                         aria-current={active ? "page" : undefined}
                         className={
-                          "flex w-full items-center justify-between rounded-lg px-3 py-[5px] text-[13px] font-medium leading-5 transition-colors " +
+                          "flex w-full items-center justify-between rounded-lg px-3 py-[4px] text-[13px] font-medium leading-[18px] transition-colors " +
                           (active
                             ? "bg-[#4285F4] text-white"
                             : "text-slate-200 hover:bg-white/[0.06] hover:text-white")
@@ -1351,11 +1351,11 @@ export default function AdminDashboardPage() {
             <nav
               ref={mobileNavRef}
               aria-label="Navigation principale"
-              className="flex-1 min-h-0 overflow-y-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              className="flex-1 min-h-0 overflow-y-auto px-3 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               {visibleNavGroups.map((grp, gi) => (
                 <div key={grp.title}>
-                  <p className={(gi > 0 ? "mt-3 " : "mt-0.5 ") + "mb-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400/90"}>
+                  <p className={(gi > 0 ? "mt-2 " : "mt-0.5 ") + "mb-0.5 px-3 text-[10px] font-semibold uppercase leading-[14px] tracking-wider text-slate-400/90"}>
                     {grp.title}
                   </p>
                   <ul className="space-y-0.5">
@@ -1372,7 +1372,7 @@ export default function AdminDashboardPage() {
                             }}
                             aria-current={active ? "page" : undefined}
                             className={
-                              "flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13.5px] font-medium leading-5 " +
+                              "flex w-full items-center justify-between rounded-lg px-3 py-[5px] text-[13px] font-medium leading-[18px] " +
                               (active ? "bg-[#4285F4] text-white" : "text-slate-200")
                             }
                           >

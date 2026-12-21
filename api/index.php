@@ -786,12 +786,22 @@ function analyticsCut(string $value, int $max): string {
     return function_exists('mb_substr') ? mb_substr($value, 0, $max, 'UTF-8') : substr($value, 0, $max);
 }
 
-/** IP du visiteur : premier élément de X-Forwarded-For (transmis par le site public), sinon REMOTE_ADDR. */
-function analyticsClientIp(): string {
-    $xff = (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
-    if ($xff !== '') {
-        $first = trim(explode(',', $xff)[0]);
-        if ($first !== '' && filter_var($first, FILTER_VALIDATE_IP)) return $first;
+/** Vérifie que la requête provient du relais Next.js (/api/track) via un secret partagé. */
+function analyticsIsTrustedRelay(): bool {
+    $secret = envVal('ANALYTICS_RELAY_SECRET');
+    if ($secret === '') return false;
+    $provided = trim((string)($_SERVER['HTTP_X_ANALYTICS_RELAY_SECRET'] ?? ''));
+    return $provided !== '' && hash_equals($secret, $provided);
+}
+
+/** IP du visiteur : X-Forwarded-For accepté uniquement depuis le relais authentifié, sinon REMOTE_ADDR. */
+function analyticsClientIp(bool $trustedRelay = false): string {
+    if ($trustedRelay) {
+        $xff = (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
+        if ($xff !== '') {
+            $first = trim(explode(',', $xff)[0]);
+            if ($first !== '' && filter_var($first, FILTER_VALIDATE_IP)) return $first;
+        }
     }
     return clientIp();
 }
@@ -876,7 +886,7 @@ function analyticsDeviceType(string $ua): string {
 
 function analyticsIsBot(string $ua): bool {
     if (trim($ua) === '') return true;
-    return preg_match('/bot|crawl|spider|slurp|headless|lighthouse|pingdom|uptime|curl|wget|python-requests|go-http-client/i', $ua) === 1;
+    return preg_match('/(?<!cu)bot(?![a-z])|crawl|spider|slurp|headless|lighthouse|pingdom|uptime|curl|wget|python-requests|go-http-client/i', $ua) === 1;
 }
 
 function analyticsPct(int $part, int $total): float {
@@ -4851,12 +4861,23 @@ try {
         ensurePageViewsTable($pdo);
 
         if ($method === 'POST' && $path === '/analytics/track') {
+            $trustedRelay = analyticsIsTrustedRelay();
+            $visitorIp = analyticsClientIp($trustedRelay);
+            checkRateLimit($pdo, 'analytics_track', 60, 60, $visitorIp);
+            recordAttempt($pdo, 'analytics_track', $visitorIp);
+            if (mt_rand(1, 100) === 1) {
+                try {
+                    $pdo->prepare("DELETE FROM login_attempts WHERE bucket = 'analytics_track' AND attempted_at < ?")
+                        ->execute([date('Y-m-d H:i:s', time() - 300)]);
+                } catch (Throwable $e) {
+                    // non bloquant
+                }
+            }
+
             $b = readJsonBody();
-            $ua = trim((string)(is_string($b['userAgent'] ?? null) ? $b['userAgent'] : ($_SERVER['HTTP_USER_AGENT'] ?? '')));
-            // Le navigateur du visiteur est transmis dans le corps par le site public ;
-            // l'en-tête HTTP de la requête peut être celui du serveur relais.
-            $headerUa = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
-            if (analyticsIsBot($ua) || ($headerUa !== '' && analyticsIsBot($headerUa) && !is_string($b['userAgent'] ?? null))) {
+            $headerUa = trim((string)($_SERVER['HTTP_USER_AGENT'] ?? ''));
+            $ua = ($trustedRelay && is_string($b['userAgent'] ?? null)) ? trim($b['userAgent']) : $headerUa;
+            if (analyticsIsBot($ua)) {
                 analyticsReply(['ok' => true, 'ignored' => true]);
             }
             $viewPath = analyticsSanitizePath($b['path'] ?? '/');
@@ -4864,13 +4885,16 @@ try {
             if (str_starts_with($viewPath, '/api/')) {
                 analyticsReply(['ok' => true, 'ignored' => true]);
             }
+            $country = $trustedRelay ? analyticsSanitizeCountry($b['country'] ?? null) : null;
+            $region = $trustedRelay ? analyticsSanitizePlace($b['region'] ?? null) : null;
+            $city = $trustedRelay ? analyticsSanitizePlace($b['city'] ?? null) : null;
             $stmt = $pdo->prepare('INSERT INTO page_views (visitor_hash, path, country, region, city, device_type, referrer_host) VALUES (?, ?, ?, ?, ?, ?, ?)');
             $stmt->execute([
-                analyticsVisitorHash(analyticsClientIp(), $ua),
+                analyticsVisitorHash($visitorIp, $ua),
                 $viewPath,
-                analyticsSanitizeCountry($b['country'] ?? null),
-                analyticsSanitizePlace($b['region'] ?? null),
-                analyticsSanitizePlace($b['city'] ?? null),
+                $country,
+                $region,
+                $city,
                 analyticsDeviceType($ua),
                 analyticsReferrerHost($b['referrer'] ?? null),
             ]);

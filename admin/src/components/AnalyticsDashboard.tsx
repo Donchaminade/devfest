@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
   Eye,
@@ -272,36 +272,55 @@ export function AnalyticsDashboard({ apiUrl }: { apiUrl: string }) {
   const [locTab, setLocTab] = useState<LocTab>("countries");
   const [reloadKey, setReloadKey] = useState(0);
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+
     setLoading(true);
     setError("");
+    setData((prev) => (prev && prev.rangeDays === range ? prev : null));
+
     if (!apiUrl) {
       setData(null);
       setError("L'API n'est pas configurée sur cette console.");
       setLoading(false);
-      return;
+      return () => {
+        cancelled = true;
+        controller.abort();
+      };
     }
-    try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("gdg-admin-token") || "" : "";
-      const res = await fetch(apiUrl + "/analytics/summary?days=" + (range === 0 ? "all" : String(range)), {
-        headers: { Accept: "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
-        cache: "no-store",
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.ok === false || !json.data) {
-        throw new Error((json && json.error) || "Impossible de charger les statistiques.");
-      }
-      setData(json.data as AnalyticsSummary);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Impossible de charger les statistiques.");
-    } finally {
-      setLoading(false);
-    }
-  }, [apiUrl, range]);
 
-  useEffect(() => {
-    void load();
-  }, [load, reloadKey]);
+    (async () => {
+      try {
+        const token = typeof window !== "undefined" ? localStorage.getItem("gdg-admin-token") || "" : "";
+        const res = await fetch(apiUrl + "/analytics/summary?days=" + (range === 0 ? "all" : String(range)), {
+          headers: { Accept: "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json || json.ok === false || !json.data) {
+          throw new Error((json && json.error) || "Impossible de charger les statistiques.");
+        }
+        if (!cancelled) {
+          setData(json.data as AnalyticsSummary);
+        }
+      } catch (e) {
+        if (cancelled || controller.signal.aborted) return;
+        setData(null);
+        setError(e instanceof Error ? e.message : "Impossible de charger les statistiques.");
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [apiUrl, range, reloadKey]);
 
   const totals = data?.totals;
   const pageViews = totals?.pageViews ?? 0;
@@ -351,11 +370,11 @@ export function AnalyticsDashboard({ apiUrl }: { apiUrl: string }) {
       badge: totals ? "Aujourd'hui · " + fmt(totals.todayViews) : "",
     },
     {
-      label: "Visiteurs uniques",
+      label: "Visiteurs uniques / jour",
       value: fmt(totals?.uniqueVisitors ?? 0),
-      sub: totals ? "Aujourd'hui · " + fmt(totals.todayVisitors) : "Comptés par jour, sans cookies",
+      sub: "Cumul journalier, sans cookies",
       icon: Users,
-      badge: "",
+      badge: totals ? "Aujourd'hui · " + fmt(totals.todayVisitors) : "",
     },
     {
       label: "Pays atteints",
@@ -432,7 +451,7 @@ export function AnalyticsDashboard({ apiUrl }: { apiUrl: string }) {
                   <Icon className="h-4 w-4" />
                 </span>
               </div>
-              <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{loading && !data ? "–" : k.value}</p>
+              <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{!data ? "–" : k.value}</p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 {k.badge && (
                   <span className="rounded-full bg-[#E8F0FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#1A73E8]">{k.badge}</span>
@@ -444,7 +463,7 @@ export function AnalyticsDashboard({ apiUrl }: { apiUrl: string }) {
         })}
       </div>
 
-      {data && pageViews === 0 && !loading ? (
+      {error && !data && !loading ? null : data && pageViews === 0 && !loading ? (
         <div className={CARD + " flex flex-col items-center justify-center px-6 py-14 text-center"}>
           <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#F1F3F4] text-slate-500">
             <BarChart3 className="h-6 w-6" />
@@ -519,7 +538,9 @@ export function AnalyticsDashboard({ apiUrl }: { apiUrl: string }) {
                       </div>
                       <div className="shrink-0 text-right">
                         <p className="text-[13px] font-semibold text-slate-900">{fmt(r.views)}</p>
-                        <p className="text-[11px] text-slate-400">{fmt(r.uniqueVisitors)} vis.</p>
+                        <p className="text-[11px] text-slate-400" title="Cumul de visiteurs uniques journaliers">
+                          {fmt(r.uniqueVisitors)} vis./j
+                        </p>
                       </div>
                     </div>
                     <div className="mt-1.5 flex items-center gap-2 pl-[30px]">
@@ -547,7 +568,8 @@ export function AnalyticsDashboard({ apiUrl }: { apiUrl: string }) {
                     <div className="flex items-center justify-between gap-3">
                       <p className="truncate font-mono text-[12.5px] text-slate-800">{p.path}</p>
                       <p className="shrink-0 text-[12.5px] text-slate-500">
-                        <span className="font-semibold text-slate-900">{fmt(p.views)}</span> vues · {fmt(p.uniqueVisitors)} vis.
+                        <span className="font-semibold text-slate-900">{fmt(p.views)}</span> vues ·{" "}
+                        <span title="Cumul de visiteurs uniques journaliers">{fmt(p.uniqueVisitors)} vis./j</span>
                       </p>
                     </div>
                     <div className="mt-1.5">

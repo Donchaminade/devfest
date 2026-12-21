@@ -24,6 +24,7 @@ export async function POST(request: Request) {
     const h = request.headers;
     const userAgent = h.get("user-agent") || "";
     const forwardedFor = h.get("x-forwarded-for") || h.get("x-real-ip") || "";
+    const relaySecret = (process.env.ANALYTICS_RELAY_SECRET || "").trim();
 
     const payload = {
       path: typeof body.path === "string" ? body.path : "/",
@@ -43,6 +44,7 @@ export async function POST(request: Request) {
           "Content-Type": "application/json",
           ...(userAgent ? { "User-Agent": userAgent } : {}),
           ...(forwardedFor ? { "X-Forwarded-For": forwardedFor } : {}),
+          ...(relaySecret ? { "X-Analytics-Relay-Secret": relaySecret } : {}),
         },
         body: JSON.stringify(payload),
         signal: controller.signal,
