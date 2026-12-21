@@ -967,6 +967,7 @@ try {
         $fresh = $stmt->fetch();
         if ($fresh) {
             ensureTwoFactorSchema($pdo);
+            otpInvalidatePending($pdo, (int)$fresh['id'], OTP_PURPOSE_LOGIN);
             trustedDeviceRevokeAll($pdo, (int)$fresh['id']);
         }
         $wasForced = !empty($user['mustChangePassword']);
@@ -1149,6 +1150,9 @@ try {
             $revokeRequested = filter_var($b['revoke_trusted_devices'] ?? false, FILTER_VALIDATE_BOOLEAN);
             if ($password !== '' || $revokeRequested || ($targetActive && !$nextActive)) {
                 // Mot de passe changé, compte suspendu ou révocation demandée : les appareils mémorisés ne sont plus valables.
+                if ($password !== '' || ($targetActive && !$nextActive)) {
+                    otpInvalidatePending($pdo, $targetId, OTP_PURPOSE_LOGIN);
+                }
                 $revokedDevices += trustedDeviceRevokeAll($pdo, $targetId);
                 if ($revokeRequested) {
                     auditLog($pdo, $currentAdmin, 'trusted_devices_revoked', 'users',

@@ -126,25 +126,40 @@ function OtpInput({
   idPrefix: string;
 }) {
   const refs = useRef<Array<HTMLInputElement | null>>([]);
-  const digits = Array.from({ length: 6 }, (_, i) => value[i] ?? "");
+  const [slots, setSlots] = useState<string[]>(() =>
+    Array.from({ length: 6 }, (_, i) => (value[i] && /\d/.test(value[i]) ? value[i] : ""))
+  );
+
+  useEffect(() => {
+    if (value !== slots.join("")) {
+      setSlots(Array.from({ length: 6 }, (_, i) => (value[i] && /\d/.test(value[i]) ? value[i] : "")));
+    }
+  }, [value, slots]);
 
   useEffect(() => {
     if (autoFocus) refs.current[0]?.focus();
   }, [autoFocus]);
 
+  const updateSlots = (nextSlots: string[]) => {
+    setSlots(nextSlots);
+    onChange(nextSlots.join(""));
+  };
+
   const setAt = (index: number, raw: string) => {
     const clean = raw.replace(/\D/g, "");
     if (clean.length > 1) {
       // Collage ou saisie multiple dans une case.
-      const next = (value.slice(0, index) + clean).slice(0, 6);
-      onChange(next);
-      refs.current[Math.min(next.length, 5)]?.focus();
+      const nextSlots = slots.slice();
+      for (let offset = 0; offset < clean.length && index + offset < 6; offset++) {
+        nextSlots[index + offset] = clean[offset];
+      }
+      updateSlots(nextSlots);
+      refs.current[Math.min(index + clean.length, 5)]?.focus();
       return;
     }
-    const arr = digits.slice();
-    arr[index] = clean;
-    const next = arr.join("").slice(0, 6);
-    onChange(next);
+    const nextSlots = slots.slice();
+    nextSlots[index] = clean;
+    updateSlots(nextSlots);
     if (clean && index < 5) refs.current[index + 1]?.focus();
   };
 
@@ -155,12 +170,13 @@ function OtpInput({
         const text = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
         if (text) {
           e.preventDefault();
-          onChange(text);
+          const nextSlots = Array.from({ length: 6 }, (_, i) => text[i] ?? "");
+          updateSlots(nextSlots);
           refs.current[Math.min(text.length, 5)]?.focus();
         }
       }}
     >
-      {digits.map((d, i) => (
+      {slots.map((d, i) => (
         <input
           key={i}
           id={idPrefix + "-" + i}
@@ -180,13 +196,13 @@ function OtpInput({
           onKeyDown={(e) => {
             if (e.key === "Backspace") {
               e.preventDefault();
-              const arr = digits.slice();
-              if (arr[i]) {
-                arr[i] = "";
-                onChange(arr.join(""));
+              const nextSlots = slots.slice();
+              if (nextSlots[i]) {
+                nextSlots[i] = "";
+                updateSlots(nextSlots);
               } else if (i > 0) {
-                arr[i - 1] = "";
-                onChange(arr.join(""));
+                nextSlots[i - 1] = "";
+                updateSlots(nextSlots);
                 refs.current[i - 1]?.focus();
               }
             } else if (e.key === "ArrowLeft" && i > 0) {
@@ -401,7 +417,11 @@ export default function AdminLoginPage() {
       const { res, json } = await postJson("/auth/resend-2fa", { challenge_token: challengeToken });
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Impossible de renvoyer un code.");
       setOtpCode("");
-      setOtpInfo("Un nouveau code vient de vous être envoyé. L'ancien code n'est plus valable.");
+      if (json.data?.email_sent === false) {
+        setOtpError("L'e-mail n'a pas pu être envoyé et l'ancien code n'est plus valable. Réessayez dans un instant ou contactez l'Admin Principal.");
+      } else {
+        setOtpInfo("Un nouveau code vient de vous être envoyé. L'ancien code n'est plus valable.");
+      }
       setResendIn(Number(json.data?.cooldown) || RESEND_COOLDOWN);
     } catch (err) {
       setOtpError(err instanceof Error ? err.message : "Impossible de renvoyer un code.");

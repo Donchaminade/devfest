@@ -188,30 +188,61 @@ function otpSecondsSinceLast(PDO $pdo, int $adminId, string $purpose): ?int {
  *
  * @return array{id:int, code:string, challenge_token:?string}
  */
-function otpCreate(PDO $pdo, int $adminId, string $purpose, bool $withChallenge, ?string $reuseChallenge = null): array {
+function otpCreate(
+    PDO $pdo,
+    int $adminId,
+    string $purpose,
+    bool $withChallenge,
+    ?string $reuseChallenge = null,
+    int $initialAttempts = 0,
+    ?string $expiresAt = null
+): array {
     $code = (string)random_int(100000, 999999);
     $challenge = $reuseChallenge ?? ($withChallenge ? bin2hex(random_bytes(24)) : null);
-    $stmt = $pdo->prepare(
-        'INSERT INTO admin_otp_codes (admin_id, purpose, challenge_token_hash, code_hash, attempts, max_attempts, expires_at, ip_address, user_agent, created_at)
-         VALUES (?, ?, ?, ?, 0, ?, DATE_ADD(NOW(), INTERVAL ' . OTP_TTL_SECONDS . ' SECOND), ?, ?, NOW())'
-    );
-    $stmt->execute([
-        $adminId,
-        $purpose,
-        $challenge !== null ? otpHashToken($challenge) : null,
-        otpHashCode($adminId, $purpose, $code),
-        OTP_MAX_ATTEMPTS,
-        substr(clientIp(), 0, 64),
-        otpUserAgent() ?: null,
-    ]);
-    // Nettoyage léger des anciens codes expirés depuis plus d'un jour.
-    try {
-        $pdo->exec('DELETE FROM admin_otp_codes WHERE expires_at < DATE_SUB(NOW(), INTERVAL 1 DAY)');
-        $pdo->exec('DELETE FROM admin_trusted_devices WHERE expires_at < DATE_SUB(NOW(), INTERVAL 30 DAY)');
-    } catch (Throwable $e) {
-        // non bloquant
+    if ($expiresAt !== null) {
+        $stmt = $pdo->prepare(
+            'INSERT INTO admin_otp_codes (admin_id, purpose, challenge_token_hash, code_hash, attempts, max_attempts, expires_at, ip_address, user_agent, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())'
+        );
+        $params = [
+            $adminId,
+            $purpose,
+            $challenge !== null ? otpHashToken($challenge) : null,
+            otpHashCode($adminId, $purpose, $code),
+            $initialAttempts,
+            OTP_MAX_ATTEMPTS,
+            $expiresAt,
+            substr(clientIp(), 0, 64),
+            otpUserAgent() ?: null,
+        ];
+    } else {
+        $stmt = $pdo->prepare(
+            'INSERT INTO admin_otp_codes (admin_id, purpose, challenge_token_hash, code_hash, attempts, max_attempts, expires_at, ip_address, user_agent, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ' . OTP_TTL_SECONDS . ' SECOND), ?, ?, NOW())'
+        );
+        $params = [
+            $adminId,
+            $purpose,
+            $challenge !== null ? otpHashToken($challenge) : null,
+            otpHashCode($adminId, $purpose, $code),
+            $initialAttempts,
+            OTP_MAX_ATTEMPTS,
+            substr(clientIp(), 0, 64),
+            otpUserAgent() ?: null,
+        ];
     }
-    return ['id' => (int)$pdo->lastInsertId(), 'code' => $code, 'challenge_token' => $challenge];
+    $stmt->execute($params);
+    $newId = (int)$pdo->lastInsertId();
+    // Nettoyage léger des anciens codes expirés depuis plus d'un jour.
+    if (!$pdo->inTransaction()) {
+        try {
+            $pdo->exec('DELETE FROM admin_otp_codes WHERE expires_at < DATE_SUB(NOW(), INTERVAL 1 DAY)');
+            $pdo->exec('DELETE FROM admin_trusted_devices WHERE expires_at < DATE_SUB(NOW(), INTERVAL 30 DAY)');
+        } catch (Throwable $e) {
+            // non bloquant
+        }
+    }
+    return ['id' => $newId, 'code' => $code, 'challenge_token' => $challenge];
 }
 
 /** Vérifie un appareil de confiance pour cet administrateur. */
@@ -328,6 +359,13 @@ function maybeStartLoginTwoFactor(PDO $pdo, array $userPayload, array $body): vo
         }
     }
 
+    $since = otpSecondsSinceLast($pdo, $adminId, OTP_PURPOSE_LOGIN);
+    if ($since !== null && $since < OTP_RESEND_COOLDOWN) {
+        $wait = OTP_RESEND_COOLDOWN - $since;
+        jsonError("Un code de vérification vient déjà d'être envoyé. Patientez {$wait} seconde" . ($wait > 1 ? 's' : '') . ' avant de vous reconnecter.', 429);
+    }
+    recordAttempt($pdo, 'admin_login');
+
     otpInvalidatePending($pdo, $adminId, OTP_PURPOSE_LOGIN);
     $otp = otpCreate($pdo, $adminId, OTP_PURPOSE_LOGIN, true);
     $mail = sendAdminOtpEmail((string)$row['email'], (string)formatAdminUserRow($row)['name'], $otp['code'], OTP_PURPOSE_LOGIN);
@@ -356,13 +394,15 @@ function maybeStartLoginTwoFactor(PDO $pdo, array $userPayload, array $body): vo
     ]);
 }
 
-function findLoginChallenge(PDO $pdo, string $challengeToken): ?array {
+function findLoginChallenge(PDO $pdo, string $challengeToken, bool $forUpdate = false): ?array {
     if ($challengeToken === '' || !ctype_xdigit($challengeToken) || strlen($challengeToken) > 128) {
         return null;
     }
-    $stmt = $pdo->prepare(
-        'SELECT *, (expires_at > NOW()) AS is_valid FROM admin_otp_codes WHERE challenge_token_hash = ? AND purpose = ? ORDER BY id DESC LIMIT 1'
-    );
+    $sql = 'SELECT *, (expires_at > NOW()) AS is_valid, GREATEST(0, TIMESTAMPDIFF(SECOND, NOW(), expires_at)) AS remaining_seconds
+            FROM admin_otp_codes
+            WHERE challenge_token_hash = ? AND purpose = ?
+            ORDER BY id DESC LIMIT 1' . ($forUpdate ? ' FOR UPDATE' : '');
+    $stmt = $pdo->prepare($sql);
     $stmt->execute([otpHashToken($challengeToken), OTP_PURPOSE_LOGIN]);
     $row = $stmt->fetch();
     return $row ?: null;
@@ -377,28 +417,79 @@ function handleVerifyTwoFactor(PDO $pdo): never {
     $code = preg_replace('/\D+/', '', (string)($b['code'] ?? '')) ?? '';
     $trust = filter_var($b['trust_device'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
-    $otp = findLoginChallenge($pdo, $challenge);
-    if (!$otp || $otp['used_at'] !== null || !(bool)$otp['is_valid']) {
-        jsonError('Ce code a expiré ou n\'est plus valide. Reconnectez-vous pour recevoir un nouveau code.', 400);
-    }
-    $adminId = (int)$otp['admin_id'];
-    $admin = loadAdminRowById($pdo, $adminId);
-    if (!$admin || !(bool)($admin['active'] ?? 1)) {
-        jsonError('Compte administrateur introuvable ou suspendu.', 403);
-    }
-    if ((int)$otp['attempts'] >= (int)$otp['max_attempts']) {
-        jsonError('Trop de codes incorrects. Reconnectez-vous pour recevoir un nouveau code.', 429);
-    }
-    if (strlen($code) !== 6) {
-        jsonError('Saisissez le code à 6 chiffres reçu par e-mail.', 400);
+    $errorMsg = null;
+    $errorStatus = 400;
+    $mismatch = null;
+    $admin = null;
+    $adminId = 0;
+
+    $pdo->beginTransaction();
+    try {
+        $otp = findLoginChallenge($pdo, $challenge, true);
+        if (!$otp || $otp['used_at'] !== null || !(bool)$otp['is_valid']) {
+            $pdo->rollBack();
+            $errorMsg = 'Ce code a expiré ou n\'est plus valide. Reconnectez-vous pour recevoir un nouveau code.';
+        } else {
+            $adminId = (int)$otp['admin_id'];
+            $admin = loadAdminRowById($pdo, $adminId);
+            if (!$admin || !(bool)($admin['active'] ?? 1)) {
+                $pdo->rollBack();
+                $errorMsg = 'Compte administrateur introuvable ou suspendu.';
+                $errorStatus = 403;
+            } elseif ((int)$otp['attempts'] >= (int)$otp['max_attempts']) {
+                $pdo->rollBack();
+                $errorMsg = 'Trop de codes incorrects. Reconnectez-vous pour recevoir un nouveau code.';
+                $errorStatus = 429;
+            } elseif (strlen($code) !== 6) {
+                $pdo->rollBack();
+                $errorMsg = 'Saisissez le code à 6 chiffres reçu par e-mail.';
+            } elseif (!hash_equals((string)$otp['code_hash'], otpHashCode($adminId, OTP_PURPOSE_LOGIN, $code))) {
+                $inc = $pdo->prepare(
+                    'UPDATE admin_otp_codes SET attempts = attempts + 1 WHERE id = ? AND used_at IS NULL AND expires_at > NOW() AND attempts < max_attempts'
+                );
+                $inc->execute([(int)$otp['id']]);
+                $pdo->commit();
+                if ($inc->rowCount() !== 1) {
+                    $errorMsg = 'Trop de codes incorrects. Reconnectez-vous pour recevoir un nouveau code.';
+                    $errorStatus = 429;
+                } else {
+                    $attempts = (int)$otp['attempts'] + 1;
+                    $maxAttempts = (int)$otp['max_attempts'];
+                    $mismatch = [
+                        'attempts' => $attempts,
+                        'max_attempts' => $maxAttempts,
+                        'remaining' => max(0, $maxAttempts - $attempts),
+                    ];
+                }
+            } else {
+                $claim = $pdo->prepare(
+                    'UPDATE admin_otp_codes SET used_at = NOW() WHERE id = ? AND used_at IS NULL AND expires_at > NOW() AND attempts < max_attempts'
+                );
+                $claim->execute([(int)$otp['id']]);
+                if ($claim->rowCount() !== 1) {
+                    $pdo->rollBack();
+                    $errorMsg = 'Ce code a expiré ou n\'est plus valide. Reconnectez-vous pour recevoir un nouveau code.';
+                } else {
+                    $pdo->commit();
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
     }
 
-    if (!hash_equals((string)$otp['code_hash'], otpHashCode($adminId, OTP_PURPOSE_LOGIN, $code))) {
-        $pdo->prepare('UPDATE admin_otp_codes SET attempts = attempts + 1 WHERE id = ?')->execute([(int)$otp['id']]);
-        $attempts = (int)$otp['attempts'] + 1;
-        $remaining = max(0, (int)$otp['max_attempts'] - $attempts);
+    if ($errorMsg !== null) {
+        jsonError($errorMsg, $errorStatus);
+    }
+
+    if ($mismatch !== null) {
+        $attempts = $mismatch['attempts'];
+        $remaining = $mismatch['remaining'];
         recordAttempt($pdo, 'admin_2fa_verify');
-        auditLog($pdo, adminActorFromRow($admin), 'otp_failed', 'auth', 'Code de vérification 2FA incorrect pour ' . (string)$admin['email'] . " (tentative {$attempts}/" . (int)$otp['max_attempts'] . ')', [
+        auditLog($pdo, adminActorFromRow($admin), 'otp_failed', 'auth', 'Code de vérification 2FA incorrect pour ' . (string)$admin['email'] . " (tentative {$attempts}/" . $mismatch['max_attempts'] . ')', [
             'resource_type' => 'admin_user',
             'resource_id' => (string)$adminId,
             'metadata' => ['purpose' => OTP_PURPOSE_LOGIN, 'attempts' => $attempts, 'remaining' => $remaining],
@@ -408,8 +499,6 @@ function handleVerifyTwoFactor(PDO $pdo): never {
         }
         jsonError("Code incorrect. Il vous reste {$remaining} tentative" . ($remaining > 1 ? 's' : '') . '.', 400);
     }
-
-    $pdo->prepare('UPDATE admin_otp_codes SET used_at = NOW() WHERE id = ?')->execute([(int)$otp['id']]);
 
     $extra = [];
     $saved = false;
@@ -428,26 +517,77 @@ function handleResendTwoFactor(PDO $pdo): never {
     checkRateLimit($pdo, 'admin_2fa_resend', 10, 900);
     $b = readJsonBody();
     $challenge = trim((string)($b['challenge_token'] ?? ''));
-    $otp = findLoginChallenge($pdo, $challenge);
-    // Un défi déjà validé (connexion réussie) ne peut plus servir à renvoyer un code.
-    if (!$otp || $otp['used_at'] !== null) {
-        jsonError('Cette demande de connexion a expiré. Reconnectez-vous pour recevoir un nouveau code.', 400);
-    }
-    $adminId = (int)$otp['admin_id'];
-    $admin = loadAdminRowById($pdo, $adminId);
-    if (!$admin || !(bool)($admin['active'] ?? 1)) {
-        jsonError('Compte administrateur introuvable ou suspendu.', 403);
-    }
-    $since = otpSecondsSinceLast($pdo, $adminId, OTP_PURPOSE_LOGIN);
-    if ($since !== null && $since < OTP_RESEND_COOLDOWN) {
-        $wait = OTP_RESEND_COOLDOWN - $since;
-        jsonError("Veuillez patienter {$wait} seconde" . ($wait > 1 ? 's' : '') . ' avant de demander un nouveau code.', 429);
-    }
-    recordAttempt($pdo, 'admin_2fa_resend');
 
-    otpInvalidatePending($pdo, $adminId, OTP_PURPOSE_LOGIN);
-    // Le nouveau code reste rattaché au même défi de connexion.
-    $fresh = otpCreate($pdo, $adminId, OTP_PURPOSE_LOGIN, false, $challenge);
+    $errorMsg = null;
+    $errorStatus = 400;
+    $admin = null;
+    $adminId = 0;
+    $fresh = null;
+    $remainingSeconds = OTP_TTL_SECONDS;
+
+    $pdo->beginTransaction();
+    try {
+        $otp = findLoginChallenge($pdo, $challenge, true);
+        // Un défi utilisé, expiré ou bloqué après trop d'erreurs ne peut plus renvoyer de code.
+        if (!$otp || $otp['used_at'] !== null || !(bool)$otp['is_valid']) {
+            $pdo->rollBack();
+            $errorMsg = 'Cette demande de connexion a expiré. Reconnectez-vous pour recevoir un nouveau code.';
+        } else {
+            $adminId = (int)$otp['admin_id'];
+            $admin = loadAdminRowById($pdo, $adminId);
+            if (!$admin || !(bool)($admin['active'] ?? 1)) {
+                $pdo->rollBack();
+                $errorMsg = 'Compte administrateur introuvable ou suspendu.';
+                $errorStatus = 403;
+            } elseif ((int)$otp['attempts'] >= (int)$otp['max_attempts']) {
+                $pdo->rollBack();
+                $errorMsg = 'Trop de codes incorrects. Reconnectez-vous pour recevoir un nouveau code.';
+                $errorStatus = 429;
+            } else {
+                $since = otpSecondsSinceLast($pdo, $adminId, OTP_PURPOSE_LOGIN);
+                if ($since !== null && $since < OTP_RESEND_COOLDOWN) {
+                    $pdo->rollBack();
+                    $wait = OTP_RESEND_COOLDOWN - $since;
+                    $errorMsg = "Veuillez patienter {$wait} seconde" . ($wait > 1 ? 's' : '') . ' avant de demander un nouveau code.';
+                    $errorStatus = 429;
+                } else {
+                    $invalidate = $pdo->prepare(
+                        'UPDATE admin_otp_codes SET used_at = NOW() WHERE id = ? AND used_at IS NULL AND expires_at > NOW() AND attempts < max_attempts'
+                    );
+                    $invalidate->execute([(int)$otp['id']]);
+                    if ($invalidate->rowCount() !== 1) {
+                        $pdo->rollBack();
+                        $errorMsg = 'Cette demande de connexion a expiré. Reconnectez-vous pour recevoir un nouveau code.';
+                    } else {
+                        otpInvalidatePending($pdo, $adminId, OTP_PURPOSE_LOGIN);
+                        // Le nouveau code conserve le compteur d'essais et l'expiration du défi en cours.
+                        $fresh = otpCreate(
+                            $pdo,
+                            $adminId,
+                            OTP_PURPOSE_LOGIN,
+                            false,
+                            $challenge,
+                            (int)$otp['attempts'],
+                            (string)$otp['expires_at']
+                        );
+                        $remainingSeconds = max(1, (int)($otp['remaining_seconds'] ?? OTP_TTL_SECONDS));
+                        $pdo->commit();
+                    }
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+
+    if ($errorMsg !== null) {
+        jsonError($errorMsg, $errorStatus);
+    }
+
+    recordAttempt($pdo, 'admin_2fa_resend');
     $mail = sendAdminOtpEmail((string)$admin['email'], (string)formatAdminUserRow($admin)['name'], $fresh['code'], OTP_PURPOSE_LOGIN);
 
     auditLog($pdo, adminActorFromRow($admin), 'otp_sent', 'auth', 'Nouveau code de vérification 2FA ' . ($mail['sent'] ? 'envoyé' : "non envoyé (échec de l'envoi e-mail)") . ' à ' . (string)$admin['email'], [
@@ -458,7 +598,7 @@ function handleResendTwoFactor(PDO $pdo): never {
 
     jsonSuccess([
         'resent' => true,
-        'expires_in' => OTP_TTL_SECONDS,
+        'expires_in' => $remainingSeconds,
         'cooldown' => OTP_RESEND_COOLDOWN,
         'email_sent' => (bool)$mail['sent'],
         'email_masked' => otpMaskEmail((string)$admin['email']),
@@ -540,25 +680,84 @@ function handleResetPassword(PDO $pdo): never {
     }
     $adminId = (int)$admin['id'];
 
-    $stmt = $pdo->prepare(
-        'SELECT *, (expires_at > NOW()) AS is_valid FROM admin_otp_codes WHERE admin_id = ? AND purpose = ? AND used_at IS NULL ORDER BY id DESC LIMIT 1'
-    );
-    $stmt->execute([$adminId, OTP_PURPOSE_RESET]);
-    $otp = $stmt->fetch();
-    if (!$otp || !(bool)$otp['is_valid']) {
-        recordAttempt($pdo, 'admin_reset_password');
-        jsonError($invalidMsg, 400);
-    }
-    if ((int)$otp['attempts'] >= (int)$otp['max_attempts']) {
-        jsonError('Trop de codes incorrects. Demandez un nouveau code.', 429);
+    $errorMsg = null;
+    $errorStatus = 400;
+    $shouldRecordAttempt = false;
+    $mismatch = null;
+    $revoked = 0;
+
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT *, (expires_at > NOW()) AS is_valid FROM admin_otp_codes WHERE admin_id = ? AND purpose = ? ORDER BY id DESC LIMIT 1 FOR UPDATE'
+        );
+        $stmt->execute([$adminId, OTP_PURPOSE_RESET]);
+        $otp = $stmt->fetch();
+        if (!$otp || $otp['used_at'] !== null || !(bool)$otp['is_valid']) {
+            $pdo->rollBack();
+            $errorMsg = $invalidMsg;
+            $shouldRecordAttempt = true;
+        } elseif ((int)$otp['attempts'] >= (int)$otp['max_attempts']) {
+            $pdo->rollBack();
+            $errorMsg = 'Trop de codes incorrects. Demandez un nouveau code.';
+            $errorStatus = 429;
+        } elseif (!hash_equals((string)$otp['code_hash'], otpHashCode($adminId, OTP_PURPOSE_RESET, $code))) {
+            $inc = $pdo->prepare(
+                'UPDATE admin_otp_codes SET attempts = attempts + 1 WHERE id = ? AND used_at IS NULL AND expires_at > NOW() AND attempts < max_attempts'
+            );
+            $inc->execute([(int)$otp['id']]);
+            $pdo->commit();
+            if ($inc->rowCount() !== 1) {
+                $errorMsg = 'Trop de codes incorrects. Demandez un nouveau code.';
+                $errorStatus = 429;
+            } else {
+                $attempts = (int)$otp['attempts'] + 1;
+                $maxAttempts = (int)$otp['max_attempts'];
+                $mismatch = [
+                    'attempts' => $attempts,
+                    'max_attempts' => $maxAttempts,
+                    'remaining' => max(0, $maxAttempts - $attempts),
+                ];
+            }
+        } elseif (password_verify($newPassword, (string)$admin['password_hash'])) {
+            $pdo->rollBack();
+            $errorMsg = 'Le nouveau mot de passe doit être différent du mot de passe actuel.';
+        } else {
+            $claim = $pdo->prepare(
+                'UPDATE admin_otp_codes SET used_at = NOW() WHERE id = ? AND used_at IS NULL AND expires_at > NOW() AND attempts < max_attempts'
+            );
+            $claim->execute([(int)$otp['id']]);
+            if ($claim->rowCount() !== 1) {
+                $pdo->rollBack();
+                $errorMsg = $invalidMsg;
+                $shouldRecordAttempt = true;
+            } else {
+                $pdo->prepare('UPDATE admins SET password_hash = ?, must_change_password = 0 WHERE id = ?')
+                    ->execute([password_hash($newPassword, PASSWORD_BCRYPT), $adminId]);
+                otpInvalidatePending($pdo, $adminId, OTP_PURPOSE_LOGIN);
+                $revoked = trustedDeviceRevokeAll($pdo, $adminId);
+                $pdo->commit();
+            }
+        }
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
     }
 
-    if (!hash_equals((string)$otp['code_hash'], otpHashCode($adminId, OTP_PURPOSE_RESET, $code))) {
-        $pdo->prepare('UPDATE admin_otp_codes SET attempts = attempts + 1 WHERE id = ?')->execute([(int)$otp['id']]);
-        $attempts = (int)$otp['attempts'] + 1;
-        $remaining = max(0, (int)$otp['max_attempts'] - $attempts);
+    if ($errorMsg !== null) {
+        if ($shouldRecordAttempt) {
+            recordAttempt($pdo, 'admin_reset_password');
+        }
+        jsonError($errorMsg, $errorStatus);
+    }
+
+    if ($mismatch !== null) {
+        $attempts = $mismatch['attempts'];
+        $remaining = $mismatch['remaining'];
         recordAttempt($pdo, 'admin_reset_password');
-        auditLog($pdo, adminActorFromRow($admin), 'otp_failed', 'auth', 'Code de réinitialisation incorrect pour ' . $email . " (tentative {$attempts}/" . (int)$otp['max_attempts'] . ')', [
+        auditLog($pdo, adminActorFromRow($admin), 'otp_failed', 'auth', 'Code de réinitialisation incorrect pour ' . $email . " (tentative {$attempts}/" . $mismatch['max_attempts'] . ')', [
             'resource_type' => 'admin_user',
             'resource_id' => (string)$adminId,
             'metadata' => ['purpose' => OTP_PURPOSE_RESET, 'attempts' => $attempts, 'remaining' => $remaining],
@@ -569,15 +768,6 @@ function handleResetPassword(PDO $pdo): never {
         jsonError("Code incorrect. Il vous reste {$remaining} tentative" . ($remaining > 1 ? 's' : '') . '.', 400);
     }
 
-    if (password_verify($newPassword, (string)$admin['password_hash'])) {
-        jsonError('Le nouveau mot de passe doit être différent du mot de passe actuel.', 400);
-    }
-
-    $pdo->prepare('UPDATE admins SET password_hash = ?, must_change_password = 0 WHERE id = ?')
-        ->execute([password_hash($newPassword, PASSWORD_BCRYPT), $adminId]);
-    $pdo->prepare('UPDATE admin_otp_codes SET used_at = NOW() WHERE id = ?')->execute([(int)$otp['id']]);
-    otpInvalidatePending($pdo, $adminId, OTP_PURPOSE_LOGIN);
-    $revoked = trustedDeviceRevokeAll($pdo, $adminId);
     clearAttempts($pdo, 'admin_login');
 
     auditLog($pdo, adminActorFromRow($admin), 'password_reset_completed', 'auth', (string)formatAdminUserRow($admin)['name'] . ' a réinitialisé son mot de passe via le code OTP reçu par e-mail', [
