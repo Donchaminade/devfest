@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PageHero } from "@/components/apf/PageHero";
 import { MazeGallery, type MazePhoto } from "@/components/apf/MazeGallery";
+import { VideoCarousel, type GalleryVideoItem } from "@/components/apf/VideoCarousel";
 
 const FALLBACK_PHOTOS: (MazePhoto & { category: string })[] = [
   { id: "g1", src: "/images/devfest-2026/devfest-2026-01.jpg", caption: "Photo de groupe DevFest Lomé 2026 — Blue Zone", category: "DevFest 2026" },
@@ -33,12 +34,13 @@ const FALLBACK_PHOTOS: (MazePhoto & { category: string })[] = [
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
 
 type GalleryPhoto = MazePhoto & { category: string };
+type MediaFilter = "all" | "photos" | "videos";
 
 export default function GaleriePage() {
   const [filter, setFilter] = useState("Toutes");
-  // Photos gérées depuis l'Admin (Hostinger). Tant que l'API ne répond pas,
-  // on garde la liste d'origine du site.
+  const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
   const [allPhotos, setAllPhotos] = useState<GalleryPhoto[]>(FALLBACK_PHOTOS);
+  const [allVideos, setAllVideos] = useState<GalleryVideoItem[]>([]);
 
   useEffect(() => {
     if (!API_BASE) return;
@@ -49,16 +51,38 @@ export default function GaleriePage() {
         .then((json) => {
           const rows = json?.data;
           if (!active || !Array.isArray(rows) || rows.length === 0) return;
-          setAllPhotos(
-            rows
-              .filter((r: Record<string, unknown>) => r && typeof r.src === "string" && r.src !== "")
-              .map((r: Record<string, unknown>, idx: number) => ({
+
+          const photos: GalleryPhoto[] = [];
+          const videos: GalleryVideoItem[] = [];
+
+          rows.forEach((r: Record<string, unknown>, idx: number) => {
+            if (!r) return;
+            const mediaType = String(r.mediaType ?? r.media_type ?? "photo").toLowerCase();
+            const edition = String(r.edition ?? r.category ?? "DevFest 2026");
+            if (mediaType === "video") {
+              const videoUrl = String(r.videoUrl ?? r.video_url ?? "").trim();
+              if (!videoUrl) return;
+              videos.push({
+                id: String(r.id ?? "vid-" + idx),
+                caption: String(r.caption ?? r.title ?? "Vidéo GDG Lomé"),
+                description: String(r.description ?? ""),
+                edition,
+                src: String(r.src ?? ""),
+                videoUrl,
+                videoProvider: r.videoProvider ? String(r.videoProvider) : null,
+              });
+            } else if (typeof r.src === "string" && r.src !== "") {
+              photos.push({
                 id: String(r.id ?? "gal-" + idx),
                 src: String(r.src),
                 caption: String(r.caption ?? ""),
-                category: String(r.edition ?? r.category ?? "DevFest 2026"),
-              }))
-          );
+                category: edition,
+              });
+            }
+          });
+
+          if (photos.length > 0) setAllPhotos(photos);
+          setAllVideos(videos);
         })
         .catch(() => undefined);
     };
@@ -75,9 +99,19 @@ export default function GaleriePage() {
     };
   }, []);
 
+  const hasVideos = allVideos.length > 0;
+
   const categories = useMemo(
-    () => ["Toutes", ...Array.from(new Set(allPhotos.map((p) => p.category)))],
-    [allPhotos]
+    () => [
+      "Toutes",
+      ...Array.from(
+        new Set([
+          ...allPhotos.map((p) => p.category),
+          ...allVideos.map((v) => v.edition),
+        ])
+      ),
+    ],
+    [allPhotos, allVideos]
   );
 
   const photos = useMemo(
@@ -87,6 +121,17 @@ export default function GaleriePage() {
         : allPhotos.filter((p) => p.category === filter),
     [filter, allPhotos]
   );
+
+  const videos = useMemo(
+    () =>
+      filter === "Toutes"
+        ? allVideos
+        : allVideos.filter((v) => v.edition === filter),
+    [filter, allVideos]
+  );
+
+  const showVideos = hasVideos && (mediaFilter === "all" || mediaFilter === "videos") && videos.length > 0;
+  const showPhotos = !hasVideos || mediaFilter === "all" || mediaFilter === "photos";
 
   return (
     <div className="animate-fade-up">
@@ -101,29 +146,66 @@ export default function GaleriePage() {
         subtitle="Revivez l'énergie de nos DevFest, Google I/O Extended, Build with AI et ateliers pratiques à Lomé."
         accent="yellow"
         actions={
-          <div className="flex flex-wrap gap-2">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setFilter(cat)}
-                className={
-                  "gdg-filter rounded-full px-4 py-2 text-xs font-bold border " +
-                  (filter === cat ? "is-active" : "")
-                }
-              >
-                {cat}
-              </button>
-            ))}
+          <div className="flex flex-col gap-3">
+            {hasVideos && (
+              <div className="flex flex-wrap gap-2" data-media-filters="true">
+                {(
+                  [
+                    { id: "all", label: "Tous" },
+                    { id: "photos", label: "Photos (" + allPhotos.length + ")" },
+                    { id: "videos", label: "Vidéos (" + allVideos.length + ")" },
+                  ] as { id: MediaFilter; label: string }[]
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setMediaFilter(tab.id)}
+                    className={
+                      "rounded-full px-4 py-2 text-xs font-bold border transition cursor-pointer " +
+                      (mediaFilter === tab.id
+                        ? "border-[#111827] bg-[#111827] text-white"
+                        : "border-[#E5E7EB] bg-white text-[#374151] hover:bg-[#F9FAFB]")
+                    }
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setFilter(cat)}
+                  className={
+                    "gdg-filter rounded-full px-4 py-2 text-xs font-bold border " +
+                    (filter === cat ? "is-active" : "")
+                  }
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
           </div>
         }
       />
 
-      <section className="apf-section">
-        <div className="apf-container">
-          <MazeGallery photos={photos} />
-        </div>
-      </section>
+      {showVideos && (
+        <section className="apf-section pb-6">
+          <div className="apf-container">
+            <VideoCarousel videos={videos} />
+          </div>
+        </section>
+      )}
+
+      {showPhotos && (
+        <section className={showVideos ? "apf-section pt-6" : "apf-section"}>
+          <div className="apf-container">
+            <MazeGallery photos={photos} />
+          </div>
+        </section>
+      )}
     </div>
   );
 }

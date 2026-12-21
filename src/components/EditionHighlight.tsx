@@ -18,7 +18,10 @@ export function EditionHighlight({ context = "home" }: { context?: "home" | "age
   if (!currentEdition) return null;
   const ed = currentEdition;
   const comingSoon = ed.isComingSoon;
-  const isActive = ed.effectiveStatus === "active";
+  const isEnded = ed.isEnded;
+  const isActive = ed.effectiveStatus === "active" && !isEnded;
+  const regUrl = (ed.registrationUrl || "").trim();
+  const hasRegUrl = regUrl !== "" && regUrl !== "#";
   const dates = formatEditionDates(ed);
 
   return (
@@ -32,7 +35,11 @@ export function EditionHighlight({ context = "home" }: { context?: "home" | "age
           <div className="p-6 md:p-8 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="etiquette font-semibold text-[#4285F4]">Édition {ed.year}</span>
-              {comingSoon ? (
+              {isEnded ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D1D5DB] bg-[#F3F4F6] px-3 py-1 text-xs font-semibold text-[#374151]">
+                  Édition terminée
+                </span>
+              ) : comingSoon ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F9AB00]/50 bg-[#F9AB00]/10 px-3 py-1 text-xs font-semibold text-[#8a6100]">
                   <CalendarClock className="h-3.5 w-3.5" />
                   Prochainement
@@ -75,9 +82,18 @@ export function EditionHighlight({ context = "home" }: { context?: "home" | "age
               )}
             </div>
             <div className="flex flex-wrap items-center gap-3 pt-2">
-              {!comingSoon && ed.registrationUrl && (
+              {isEnded ? (
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className="pill-cta bg-[#9CA3AF] text-white opacity-70 cursor-not-allowed select-none"
+                >
+                  <span>Édition terminée</span>
+                </button>
+              ) : !comingSoon && hasRegUrl ? (
                 <a
-                  href={ed.registrationUrl}
+                  href={regUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="pill-cta bg-[#4285F4] hover:bg-[#2b6ee0] text-white"
@@ -87,7 +103,17 @@ export function EditionHighlight({ context = "home" }: { context?: "home" | "age
                     <ArrowRight className="h-4 w-4" />
                   </span>
                 </a>
-              )}
+              ) : !comingSoon ? (
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  title="Lien d'inscription bientôt disponible"
+                  className="pill-cta bg-[#4285F4] text-white opacity-50 cursor-not-allowed select-none"
+                >
+                  <span>Lien bientôt disponible</span>
+                </button>
+              ) : null}
               {context === "home" && (
                 <Link href="/agenda" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#4285F4]">
                   Voir l&apos;agenda <ArrowRight className="h-4 w-4" />

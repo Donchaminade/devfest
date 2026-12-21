@@ -42,6 +42,7 @@ interface SiteDataContextValue {
   loaded: boolean;
   /** Édition publiée mise en avant (active ou prochaine), null si aucune publiée. */
   currentEdition: Edition | null;
+  latestEdition: Edition | null;
 }
 
 const SiteDataContext = createContext<SiteDataContextValue>({
@@ -56,6 +57,7 @@ const SiteDataContext = createContext<SiteDataContextValue>({
   source: "seed",
   loaded: false,
   currentEdition: null,
+  latestEdition: null,
 });
 
 export function SiteDataProvider({ children }: { children: React.ReactNode }) {
@@ -71,6 +73,7 @@ export function SiteDataProvider({ children }: { children: React.ReactNode }) {
     source: "seed",
     loaded: false,
     currentEdition: null,
+    latestEdition: null,
   });
 
   useEffect(() => {
@@ -82,6 +85,7 @@ export function SiteDataProvider({ children }: { children: React.ReactNode }) {
           ...loaded,
           archives: mergeArchivedEditions(loaded.archives, editions.archivedEditions),
           currentEdition: editions.currentEdition,
+          latestEdition: editions.latestEdition,
           loaded: true,
         });
       });

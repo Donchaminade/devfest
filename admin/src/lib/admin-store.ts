@@ -118,7 +118,11 @@ export interface AdminGalleryPhoto {
   id: string;
   src: string;
   caption: string;
+  description?: string;
   edition: string;
+  mediaType?: "photo" | "video";
+  videoUrl?: string;
+  videoProvider?: string;
 }
 
 export interface AdminArchive {

@@ -70,6 +70,9 @@ export default function ArchivesHubPage() {
               <span className="etiquette absolute top-4 left-4 rounded-full bg-[#111827] text-white px-3.5 py-1 font-semibold">
                 Édition {ed.year}
               </span>
+              <span className="etiquette absolute top-4 right-4 rounded-full bg-white/95 text-[#374151] border border-[#E5E7EB] px-3 py-1 font-semibold">
+                Édition terminée
+              </span>
             </div>
 
             <div className="p-6 md:p-7 flex flex-1 flex-col gap-4">

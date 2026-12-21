@@ -945,3 +945,29 @@ html:not(.dark) #hero .hero-title-photo {
     font-size: min(clamp(3.25rem, 10.5vh, 5.75rem), calc((100vw - 3.75rem) / 9.3));
   }
 }
+
+
+/* Carrousel circulaire auto-défilant pour la galerie vidéo */
+@keyframes gdgVideoMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+.gdg-video-track {
+  display: flex;
+  width: max-content;
+  gap: 1rem;
+  animation: gdgVideoMarquee var(--marquee-duration, 34s) linear infinite;
+  will-change: transform;
+}
+.gdg-video-track.is-paused {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gdg-video-track {
+    animation: none;
+  }
+}

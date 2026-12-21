@@ -13,6 +13,7 @@ import {
   Edit3,
   ExternalLink,
   Handshake,
+  Film,
   Image as ImageIcon,
   LayoutDashboard,
   LogOut,
@@ -119,7 +120,7 @@ const NAV_GROUPS: {
       { id: "events", label: "Événements & Agenda", icon: Calendar },
       { id: "speakers", label: "Speakers", icon: Mic },
       { id: "sponsors", label: "Sponsors & Partenaires", icon: Handshake },
-      { id: "gallery", label: "Galerie Photos", icon: ImageIcon },
+      { id: "gallery", label: "Galerie Médias", icon: ImageIcon },
       { id: "volunteers", label: "Bénévoles", icon: Users },
       { id: "goodies", label: "Boutique Goodies", icon: ShoppingBag },
       { id: "editions", label: "Éditions", icon: Layers },
@@ -151,7 +152,7 @@ const TAB_LABELS: Record<SectionTab, string> = {
   events: "Événements & Agenda",
   speakers: "Speakers par événement",
   sponsors: "Sponsors & Partenaires",
-  gallery: "Galerie Photos",
+  gallery: "Galerie Photos & Vidéos",
   volunteers: "Bénévoles & Équipe",
   goodies: "Boutique Goodies",
   calls: "Calls & Candidatures",
@@ -283,8 +284,25 @@ export default function AdminDashboardPage() {
   const [evtPage, setEvtPage] = useState(1);
   const [viewRegsEvtId, setViewRegsEvtId] = useState<string | null>(null);
 
-  // Gallery form & table state
+  // Gallery form & table state (Photos + Vidéos par liens)
+  const [galMediaTab, setGalMediaTab] = useState<"photo" | "video">("photo");
   const [newPhoto, setNewPhoto] = useState({ src: "", caption: "", edition: "DevFest 2026" });
+  const [newVideo, setNewVideo] = useState({
+    caption: "",
+    description: "",
+    videoUrl: "",
+    src: "",
+    edition: "DevFest 2026",
+  });
+  const detectAdminVideo = (url: string) => {
+    const u = url.trim();
+    const yt = u.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/i);
+    if (yt) return { provider: "youtube", label: "YouTube", thumb: "https://img.youtube.com/vi/" + yt[1] + "/hqdefault.jpg" };
+    const drv = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:.*&)?id=)([A-Za-z0-9_-]{10,})/i);
+    if (drv) return { provider: "drive", label: "Google Drive", thumb: "https://drive.google.com/thumbnail?id=" + drv[1] + "&sz=w800" };
+    if (/vimeo\.com\/(?:video\/)?\d+/i.test(u)) return { provider: "vimeo", label: "Vimeo", thumb: "" };
+    return { provider: "direct", label: "Lien vidéo", thumb: "" };
+  };
   const [galSearch, setGalSearch] = useState("");
   const [galEditionFilter, setGalEditionFilter] = useState("all");
   const [galPage, setGalPage] = useState(1);
@@ -704,7 +722,11 @@ export default function AdminDashboardPage() {
                     id: str(r.id),
                     src: str(r.src),
                     caption: str(r.caption),
+                    description: str(r.description),
                     edition: str(r.edition, "DevFest 2026"),
+                    mediaType: (str(r.mediaType || r.media_type, "photo") === "video" ? "video" : "photo") as "photo" | "video",
+                    videoUrl: str(r.videoUrl || r.video_url) || undefined,
+                    videoProvider: str(r.videoProvider || r.video_provider) || undefined,
                   }))
                 : prev.gallery,
             automations:
@@ -879,14 +901,29 @@ export default function AdminDashboardPage() {
     [data.gallery]
   );
 
+  const galleryPhotosOnly = useMemo(
+    () => data.gallery.filter((g) => g.mediaType !== "video"),
+    [data.gallery]
+  );
+  const galleryVideosOnly = useMemo(
+    () => data.gallery.filter((g) => g.mediaType === "video"),
+    [data.gallery]
+  );
+
   const filteredGallery = useMemo(() => {
     const q = galSearch.trim().toLowerCase();
-    return data.gallery.filter((g) => {
+    const base = galMediaTab === "video" ? galleryVideosOnly : galleryPhotosOnly;
+    return base.filter((g) => {
       if (galEditionFilter !== "all" && g.edition !== galEditionFilter) return false;
       if (!q) return true;
-      return g.caption.toLowerCase().includes(q) || g.edition.toLowerCase().includes(q);
+      return (
+        g.caption.toLowerCase().includes(q) ||
+        (g.description || "").toLowerCase().includes(q) ||
+        g.edition.toLowerCase().includes(q) ||
+        (g.videoUrl || "").toLowerCase().includes(q)
+      );
     });
-  }, [data.gallery, galSearch, galEditionFilter]);
+  }, [galleryPhotosOnly, galleryVideosOnly, galMediaTab, galSearch, galEditionFilter]);
 
   const filteredVolunteers = useMemo(() => {
     const q = volSearch.trim().toLowerCase();
@@ -2320,120 +2357,306 @@ export default function AdminDashboardPage() {
           {/* GALLERY TABLE WITH SEARCH, EDITION FILTER & PAGINATION */}
           {tab === "gallery" && (
             <div className="space-y-6">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!newPhoto.src.trim() || !newPhoto.caption.trim()) return;
-                  const item = {
-                    id: "g-" + Date.now(),
-                    src: newPhoto.src.trim(),
-                    caption: newPhoto.caption.trim(),
-                    edition: newPhoto.edition.trim() || "DevFest 2026",
-                  };
-                  persist({ ...data, gallery: [item, ...data.gallery] }, "Photo ajoutée à la galerie.");
-                  void (async () => {
-                    // Photos encore locales (jamais publiées) : on les publie d'abord pour que
-                    // le site public conserve la galerie affichée dans l'admin.
-                    const idMap = new Map<string, string>();
-                    const unpublished = data.gallery.filter((g) => !/^\d+$/.test(g.id));
-                    for (const g of [...unpublished].reverse()) {
-                      const r = await syncToApi("/admin/gallery", "POST", {
-                        src: g.src,
-                        caption: g.caption,
-                        edition: g.edition,
-                      });
-                      if (!r.ok) return;
-                      if (r.data?.id !== undefined && r.data?.id !== null) idMap.set(g.id, String(r.data.id));
+              {/* Sélecteur Photos / Vidéos */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DFE4ED] bg-white px-5 py-3.5">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGalMediaTab("photo");
+                      setGalPage(1);
+                    }}
+                    className={
+                      "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold border transition " +
+                      (galMediaTab === "photo"
+                        ? "border-[#161519] bg-[#161519] text-white"
+                        : "border-[#DFE4ED] bg-white text-[#3C4043] hover:bg-[#F8FAFC]")
                     }
-                    const created = await syncToApi("/admin/gallery", "POST", {
-                      src: item.src,
-                      caption: item.caption,
-                      edition: item.edition,
-                    });
-                    const newId = created.data?.id;
-                    if (created.ok && newId !== undefined && newId !== null) idMap.set(item.id, String(newId));
-                    if (idMap.size > 0) {
-                      // L'API attribue l'identifiant définitif (nécessaire pour supprimer ensuite).
-                      setData((prev) => {
-                        const merged = {
-                          ...prev,
-                          gallery: prev.gallery.map((g) => (idMap.has(g.id) ? { ...g, id: idMap.get(g.id)! } : g)),
-                        };
-                        saveLocalAdminData(merged);
-                        return merged;
-                      });
+                  >
+                    <ImageIcon className="h-3.5 w-3.5" />
+                    Photos ({galleryPhotosOnly.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGalMediaTab("video");
+                      setGalPage(1);
+                    }}
+                    className={
+                      "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold border transition " +
+                      (galMediaTab === "video"
+                        ? "border-[#161519] bg-[#161519] text-white"
+                        : "border-[#DFE4ED] bg-white text-[#3C4043] hover:bg-[#F8FAFC]")
                     }
-                  })();
-                  setNewPhoto({ src: "", caption: "", edition: "DevFest 2026" });
-                }}
-                className="rounded-2xl border border-[#DFE4ED] bg-white p-5 grid gap-3 sm:grid-cols-12 items-end"
-              >
-                <div className="sm:col-span-4">
-                  <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
-                    Image (URL ou upload) *
-                  </label>
-                  <div className="flex gap-2">
+                  >
+                    <Film className="h-3.5 w-3.5" />
+                    Vidéos ({galleryVideosOnly.length})
+                  </button>
+                </div>
+                <p className="text-xs text-[#5F6368]">
+                  {galMediaTab === "video"
+                    ? "Ajoutez des liens YouTube ou Google Drive : 0 stockage serveur, lecture pop-up et carrousel auto-défilant sur /galerie."
+                    : "Les photos ajoutées ici s'affichent immédiatement sur la page /galerie."}
+                </p>
+              </div>
+
+              {galMediaTab === "photo" ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!newPhoto.src.trim() || !newPhoto.caption.trim()) return;
+                    const item = {
+                      id: "g-" + Date.now(),
+                      src: newPhoto.src.trim(),
+                      caption: newPhoto.caption.trim(),
+                      edition: newPhoto.edition.trim() || "DevFest 2026",
+                      mediaType: "photo" as const,
+                    };
+                    persist({ ...data, gallery: [item, ...data.gallery] }, "Photo ajoutée à la galerie.");
+                    void (async () => {
+                      const idMap = new Map<string, string>();
+                      const unpublished = data.gallery.filter((g) => !/^\d+$/.test(g.id));
+                      for (const g of [...unpublished].reverse()) {
+                        const r = await syncToApi("/admin/gallery", "POST", {
+                          src: g.src,
+                          caption: g.caption,
+                          description: g.description || "",
+                          edition: g.edition,
+                          mediaType: g.mediaType || "photo",
+                          videoUrl: g.videoUrl || "",
+                        });
+                        if (!r.ok) return;
+                        if (r.data?.id !== undefined && r.data?.id !== null) idMap.set(g.id, String(r.data.id));
+                      }
+                      const created = await syncToApi("/admin/gallery", "POST", {
+                        src: item.src,
+                        caption: item.caption,
+                        edition: item.edition,
+                        mediaType: "photo",
+                      });
+                      const newId = created.data?.id;
+                      if (created.ok && newId !== undefined && newId !== null) idMap.set(item.id, String(newId));
+                      if (idMap.size > 0) {
+                        setData((prev) => {
+                          const merged = {
+                            ...prev,
+                            gallery: prev.gallery.map((g) => (idMap.has(g.id) ? { ...g, id: idMap.get(g.id)! } : g)),
+                          };
+                          saveLocalAdminData(merged);
+                          return merged;
+                        });
+                      }
+                    })();
+                    setNewPhoto({ src: "", caption: "", edition: "DevFest 2026" });
+                  }}
+                  className="rounded-2xl border border-[#DFE4ED] bg-white p-5 grid gap-3 sm:grid-cols-12 items-end"
+                >
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
+                      Image (URL ou upload) *
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={newPhoto.src}
+                        onChange={(e) => setNewPhoto({ ...newPhoto, src: e.target.value })}
+                        placeholder="https://..."
+                        className="flex-1 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                      />
+                      <label className="adm-btn-soft cursor-pointer rounded-xl border border-[#DFE4ED] px-3 py-2 text-xs font-bold ">
+                        <Upload className="h-3.5 w-3.5 text-[#4285F4]" />
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (f) setNewPhoto({ ...newPhoto, src: await handleUploadImage(f) });
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
+                      Légende *
+                    </label>
                     <input
                       type="text"
                       required
-                      value={newPhoto.src}
-                      onChange={(e) => setNewPhoto({ ...newPhoto, src: e.target.value })}
-                      placeholder="https://..."
-                      className="flex-1 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                      value={newPhoto.caption}
+                      onChange={(e) => setNewPhoto({ ...newPhoto, caption: e.target.value })}
+                      placeholder="Ex. Keynote DevFest Lomé 2026"
+                      className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
                     />
-                    <label className="adm-btn-soft cursor-pointer rounded-xl border border-[#DFE4ED] px-3 py-2 text-xs font-bold ">
-                      <Upload className="h-3.5 w-3.5 text-[#4285F4]" />
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const f = e.target.files?.[0];
-                          if (f) setNewPhoto({ ...newPhoto, src: await handleUploadImage(f) });
-                        }}
-                      />
-                    </label>
                   </div>
-                </div>
-                <div className="sm:col-span-4">
-                  <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
-                    Légende *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newPhoto.caption}
-                    onChange={(e) => setNewPhoto({ ...newPhoto, caption: e.target.value })}
-                    placeholder="Ex. Keynote DevFest Lomé 2026"
-                    className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
-                    Édition
-                  </label>
-                  <input
-                    type="text"
-                    value={newPhoto.edition}
-                    onChange={(e) => setNewPhoto({ ...newPhoto, edition: e.target.value })}
-                    className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#4285F4] px-4 py-2 text-xs font-bold text-white hover:bg-[#2b6ee0]"
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
+                      Édition
+                    </label>
+                    <input
+                      type="text"
+                      value={newPhoto.edition}
+                      onChange={(e) => setNewPhoto({ ...newPhoto, edition: e.target.value })}
+                      className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#4285F4] px-4 py-2 text-xs font-bold text-white hover:bg-[#2b6ee0]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Ajouter
+                  </button>
+                </form>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!newVideo.caption.trim() || !newVideo.videoUrl.trim()) return;
+                    const meta = detectAdminVideo(newVideo.videoUrl);
+                    const thumb = newVideo.src.trim() || meta.thumb;
+                    const item = {
+                      id: "v-" + Date.now(),
+                      src: thumb,
+                      caption: newVideo.caption.trim(),
+                      description: newVideo.description.trim(),
+                      edition: newVideo.edition.trim() || "DevFest 2026",
+                      mediaType: "video" as const,
+                      videoUrl: newVideo.videoUrl.trim(),
+                      videoProvider: meta.provider,
+                    };
+                    persist({ ...data, gallery: [item, ...data.gallery] }, "Vidéo ajoutée au tableau.");
+                    void (async () => {
+                      const created = await syncToApi("/admin/gallery", "POST", {
+                        caption: item.caption,
+                        description: item.description,
+                        videoUrl: item.videoUrl,
+                        src: item.src,
+                        edition: item.edition,
+                        mediaType: "video",
+                      });
+                      const newId = created.data?.id;
+                      if (created.ok && newId !== undefined && newId !== null) {
+                        setData((prev) => {
+                          const merged = {
+                            ...prev,
+                            gallery: prev.gallery.map((g) => (g.id === item.id ? { ...g, id: String(newId) } : g)),
+                          };
+                          saveLocalAdminData(merged);
+                          return merged;
+                        });
+                      }
+                    })();
+                    setNewVideo({ caption: "", description: "", videoUrl: "", src: "", edition: "DevFest 2026" });
+                  }}
+                  className="rounded-2xl border border-[#DFE4ED] bg-white p-5 space-y-4"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  Ajouter
-                </button>
-              </form>
+                  <div className="grid gap-3 sm:grid-cols-12">
+                    <div className="sm:col-span-5">
+                      <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
+                        Titre de la vidéo *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newVideo.caption}
+                        onChange={(e) => setNewVideo({ ...newVideo, caption: e.target.value })}
+                        placeholder="Ex. Aftermovie DevFest Lomé 2026"
+                        className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div className="sm:col-span-5">
+                      <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
+                        Lien de la vidéo (YouTube, Shorts, Google Drive, Vimeo ou MP4) *
+                      </label>
+                      <input
+                        type="url"
+                        required
+                        value={newVideo.videoUrl}
+                        onChange={(e) => setNewVideo({ ...newVideo, videoUrl: e.target.value })}
+                        placeholder="https://www.youtube.com/watch?v=... ou https://drive.google.com/file/d/..."
+                        className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
+                        Édition
+                      </label>
+                      <input
+                        type="text"
+                        value={newVideo.edition}
+                        onChange={(e) => setNewVideo({ ...newVideo, edition: e.target.value })}
+                        className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div className="sm:col-span-7">
+                      <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
+                        Petite description
+                      </label>
+                      <input
+                        type="text"
+                        value={newVideo.description}
+                        onChange={(e) => setNewVideo({ ...newVideo, description: e.target.value })}
+                        placeholder="Ex. Remerciements aux sponsors, speakers et bénévoles du DevFest Lomé."
+                        className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
+                        Miniature (optionnel, auto YouTube/Drive)
+                      </label>
+                      <input
+                        type="text"
+                        value={newVideo.src}
+                        onChange={(e) => setNewVideo({ ...newVideo, src: e.target.value })}
+                        placeholder="Auto si vide"
+                        className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 flex items-end">
+                      <button
+                        type="submit"
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#4285F4] px-4 py-2 text-xs font-bold text-white hover:bg-[#2b6ee0]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Ajouter la vidéo
+                      </button>
+                    </div>
+                  </div>
+                  {newVideo.videoUrl.trim() !== "" && (() => {
+                    const preview = detectAdminVideo(newVideo.videoUrl);
+                    const previewThumb = newVideo.src.trim() || preview.thumb;
+                    return (
+                      <div className="flex items-center gap-3 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-3">
+                        {previewThumb ? (
+                          <img src={previewThumb} alt="Aperçu miniature" className="h-12 w-20 rounded-lg object-cover border border-[#DFE4ED]" />
+                        ) : (
+                          <div className="flex h-12 w-20 items-center justify-center rounded-lg bg-[#111827] text-white">
+                            <Film className="h-4 w-4" />
+                          </div>
+                        )}
+                        <div className="min-w-0 text-xs">
+                          <span className="inline-flex rounded-full bg-[#E8F0FE] px-2.5 py-0.5 text-[11px] font-semibold text-[#1A56DB]">
+                            Plateforme détectée : {preview.label}
+                          </span>
+                          <p className="mt-1 text-[11px] text-[#5F6368]">
+                            Recommandé pour les vidéos lourdes : 0 stockage serveur et chargement instantané.
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </form>
+              )}
 
               <DataTableShell
-                title="Galerie Photos (Tableau paginé)"
+                title={galMediaTab === "video" ? "Tableau des vidéos (Liens enregistrés)" : "Galerie Photos (Tableau paginé)"}
                 count={filteredGallery.length}
                 search={galSearch}
                 onSearchChange={setGalSearch}
-                searchPlaceholder="Rechercher légende ou édition..."
+                searchPlaceholder={galMediaTab === "video" ? "Rechercher titre, description ou lien..." : "Rechercher légende ou édition..."}
                 page={galPage}
                 totalPages={Math.max(1, Math.ceil(filteredGallery.length / PAGE_SIZE))}
                 onPageChange={setGalPage}
@@ -2453,61 +2676,159 @@ export default function AdminDashboardPage() {
                   </select>
                 }
               >
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#DFE4ED] bg-[#F8FAFC] text-[11px] uppercase tracking-wider text-[#5F6368]">
-                    <tr>
-                      <th className="px-4 py-3 font-bold">Aperçu</th>
-                      <th className="px-4 py-3 font-bold">Légende</th>
-                      <th className="px-4 py-3 font-bold">Édition</th>
-                      <th className="px-4 py-3 font-bold text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#DFE4ED]">
-                    {filteredGallery
-                      .slice((galPage - 1) * PAGE_SIZE, galPage * PAGE_SIZE)
-                      .map((ph) => (
-                        <tr key={ph.id} className="hover:bg-[#F8FAFC]">
-                          <td className="px-4 py-2.5">
-                            <img
-                              src={ph.src}
-                              alt={ph.caption}
-                              className="h-12 w-20 rounded-xl object-cover border border-[#DFE4ED]"
-                            />
-                          </td>
-                          <td className="px-4 py-2.5 font-semibold text-[#161519]">{ph.caption}</td>
-                          <td className="px-4 py-2.5">
-                            <span className="rounded-full bg-[#E8F0FE] px-2.5 py-0.5 text-[11px] font-bold text-[#1A56DB]">
-                              {ph.edition}
-                            </span>
-                          </td>
-                          <td className="px-4 py-2.5 text-right">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const confirmed = await confirmDelete({
-                                  title: "Supprimer la photo ?",
-                                  subject: "la photo",
-                                  itemName: ph.caption || undefined,
-                                });
-                                if (!confirmed) return;
-                                persist(
-                                  { ...data, gallery: data.gallery.filter((x) => x.id !== ph.id) },
-                                  "Photo supprimée."
-                                );
-                                if (/^\d+$/.test(ph.id)) {
-                                  void syncToApi("/admin/gallery/" + encodeURIComponent(ph.id), "DELETE");
-                                }
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2.5 py-1 text-[11px] font-semibold text-[#C5221F]"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                              Supprimer
-                            </button>
+                {galMediaTab === "video" ? (
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[#DFE4ED] bg-[#F8FAFC] text-[11px] uppercase tracking-wider text-[#5F6368]">
+                      <tr>
+                        <th className="px-4 py-3 font-bold">Aperçu</th>
+                        <th className="px-4 py-3 font-bold">Titre &amp; Description</th>
+                        <th className="px-4 py-3 font-bold">Lien / Plateforme</th>
+                        <th className="px-4 py-3 font-bold">Édition</th>
+                        <th className="px-4 py-3 font-bold text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#DFE4ED]">
+                      {filteredGallery.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-8 text-center text-xs text-[#5F6368]">
+                            Aucune vidéo enregistrée pour le moment. Tant que le tableau est vide, la section vidéo reste masquée sur le site public.
                           </td>
                         </tr>
-                      ))}
-                  </tbody>
-                </table>
+                      ) : (
+                        filteredGallery
+                          .slice((galPage - 1) * PAGE_SIZE, galPage * PAGE_SIZE)
+                          .map((vid) => {
+                            const meta = detectAdminVideo(vid.videoUrl || "");
+                            const thumb = vid.src || meta.thumb;
+                            return (
+                              <tr key={vid.id} className="hover:bg-[#F8FAFC]">
+                                <td className="px-4 py-2.5">
+                                  <div className="relative h-12 w-20 overflow-hidden rounded-lg border border-[#DFE4ED] bg-[#111827]">
+                                    {thumb ? (
+                                      <img src={thumb} alt={vid.caption} onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} className="h-full w-full object-cover" />
+                                    ) : (
+                                      <div className="flex h-full w-full items-center justify-center text-white/70">
+                                        <Film className="h-4 w-4" />
+                                      </div>
+                                    )}
+                                    <span className="absolute inset-0 flex items-center justify-center bg-black/30">
+                                      <Play className="h-4 w-4 fill-white text-white" />
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="px-4 py-2.5 max-w-xs">
+                                  <p className="font-bold text-[#161519]">{vid.caption}</p>
+                                  {vid.description && (
+                                    <p className="mt-0.5 text-[11px] text-[#5F6368] line-clamp-2">{vid.description}</p>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <span className="inline-flex rounded-full bg-[#E8F0FE] px-2.5 py-0.5 text-[10px] font-bold text-[#1A56DB]">
+                                    {meta.label}
+                                  </span>
+                                  {vid.videoUrl && (
+                                    <a
+                                      href={vid.videoUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="mt-1 block max-w-[200px] truncate text-[11px] text-[#4285F4] hover:underline"
+                                    >
+                                      {vid.videoUrl}
+                                    </a>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <span className="inline-flex rounded-full bg-[#F1F3F4] px-2.5 py-0.5 text-[11px] font-semibold text-[#3C4043]">
+                                    {vid.edition}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-2.5 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const confirmed = await confirmDelete({
+                                        title: "Supprimer la vidéo ?",
+                                        subject: "la vidéo",
+                                        itemName: vid.caption || undefined,
+                                      });
+                                      if (!confirmed) return;
+                                      persist(
+                                        { ...data, gallery: data.gallery.filter((x) => x.id !== vid.id) },
+                                        "Vidéo supprimée."
+                                      );
+                                      if (/^\d+$/.test(vid.id)) {
+                                        void syncToApi("/admin/gallery/" + encodeURIComponent(vid.id), "DELETE");
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2.5 py-1 text-[11px] font-semibold text-[#C5221F]"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                    Supprimer
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })
+                      )}
+                    </tbody>
+                  </table>
+                ) : (
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[#DFE4ED] bg-[#F8FAFC] text-[11px] uppercase tracking-wider text-[#5F6368]">
+                      <tr>
+                        <th className="px-4 py-3 font-bold">Aperçu</th>
+                        <th className="px-4 py-3 font-bold">Légende</th>
+                        <th className="px-4 py-3 font-bold">Édition</th>
+                        <th className="px-4 py-3 font-bold text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#DFE4ED]">
+                      {filteredGallery
+                        .slice((galPage - 1) * PAGE_SIZE, galPage * PAGE_SIZE)
+                        .map((ph) => (
+                          <tr key={ph.id} className="hover:bg-[#F8FAFC]">
+                            <td className="px-4 py-2.5">
+                              <img
+                                src={ph.src}
+                                alt={ph.caption}
+                                className="h-12 w-16 rounded-lg object-cover border border-[#DFE4ED]"
+                              />
+                            </td>
+                            <td className="px-4 py-2.5 font-semibold text-[#161519]">{ph.caption}</td>
+                            <td className="px-4 py-2.5">
+                              <span className="inline-flex rounded-full bg-[#F1F3F4] px-2.5 py-0.5 text-[11px] font-semibold text-[#3C4043]">
+                                {ph.edition}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const confirmed = await confirmDelete({
+                                    title: "Supprimer la photo ?",
+                                    subject: "la photo",
+                                    itemName: ph.caption || undefined,
+                                  });
+                                  if (!confirmed) return;
+                                  persist(
+                                    { ...data, gallery: data.gallery.filter((x) => x.id !== ph.id) },
+                                    "Photo supprimée."
+                                  );
+                                  if (/^\d+$/.test(ph.id)) {
+                                    void syncToApi("/admin/gallery/" + encodeURIComponent(ph.id), "DELETE");
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#FCE8E6] bg-[#FCE8E6]/60 px-2.5 py-1 text-[11px] font-semibold text-[#C5221F]"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                Supprimer
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                )}
               </DataTableShell>
             </div>
           )}

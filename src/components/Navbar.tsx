@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, Menu, X } from "lucide-react";
 import { useSiteData } from "@/lib/store";
+import { resolveRegistrationState } from "@/lib/editions";
 
 const NAV_LINKS = [
   { href: "/", label: "Accueil" },
@@ -20,7 +21,7 @@ const NAV_LINKS = [
 
 export function Navbar() {
   const pathname = usePathname();
-  const { settings } = useSiteData();
+  const { settings, currentEdition, latestEdition } = useSiteData();
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -78,12 +79,9 @@ export function Navbar() {
   const navLinks = boutiqueEnabled
     ? NAV_LINKS
     : NAV_LINKS.filter((item) => item.href !== "/boutique");
-  const heroPrimaryCta = settings.homeCtas?.find((c) => c.id === "hero_primary");
-  const heroPrimaryOn = !heroPrimaryCta || heroPrimaryCta.enabled !== false;
-  const registrationOn = Boolean(settings.registrationActive && settings.registrationUrl && heroPrimaryOn);
-  const registrationOffTitle = !settings.registrationActive
-    ? settings.registrationClosedLabel || "Inscriptions fermées"
-    : "Actuellement indisponible";
+  const regState = resolveRegistrationState(settings, currentEdition, latestEdition);
+  const registrationOn = regState.enabled;
+  const registrationOffTitle = regState.disabledTitle;
 
   return (
     <>
@@ -128,12 +126,12 @@ export function Navbar() {
 
             {registrationOn ? (
               <a
-                href={settings.registrationUrl}
+                href={regState.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="hidden whitespace-nowrap rounded-full bg-[#4285F4] px-4 py-2 text-xs font-bold tracking-wide text-white transition-colors hover:bg-[#2b6ee0] sm:inline-flex"
               >
-                {settings.registrationLabel || "S'inscrire"}
+                {regState.isEnded ? "Édition terminée" : settings.registrationLabel || "S'inscrire"}
               </a>
             ) : (
               <button
@@ -143,7 +141,7 @@ export function Navbar() {
                 title={registrationOffTitle}
                 className="hidden whitespace-nowrap rounded-full bg-[#4285F4] px-4 py-2 text-xs font-bold tracking-wide text-white opacity-50 cursor-not-allowed select-none pointer-events-none sm:inline-flex"
               >
-                {settings.registrationLabel || "S'inscrire"}
+                {regState.isEnded ? "Édition terminée" : settings.registrationLabel || "S'inscrire"}
               </button>
             )}
 
@@ -212,7 +210,7 @@ export function Navbar() {
               <div className="mt-auto flex flex-col gap-3 pt-6">
                 {registrationOn ? (
                   <a
-                    href={settings.registrationUrl}
+                    href={regState.url}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setMenuOpen(false)}

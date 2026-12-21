@@ -3,7 +3,7 @@
 // statiques si l'API n'est pas encore à jour ou indisponible.
 
 import { SEED_ARCHIVES } from "./seed-data";
-import type { ArchiveEdition, EventItem, SpeakerItem } from "./types";
+import type { ArchiveEdition, EventItem, SiteSettings, SpeakerItem } from "./types";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
 
@@ -59,6 +59,7 @@ export interface Edition {
   registrationUrl: string;
   status: EditionStatus;
   effectiveStatus: EditionStatus;
+  isEnded: boolean;
   program: { days: EditionProgramDay[]; sessions: EditionProgramSlot[] };
   gallery: { src: string; caption: string }[];
   stats: EditionStats;
@@ -70,6 +71,7 @@ export interface Edition {
 export interface EditionsPayload {
   editions: Edition[];
   currentEdition: Edition | null;
+  latestEdition: Edition | null;
   archivedEditions: Edition[];
   source: "api" | "fallback";
 }
@@ -124,6 +126,7 @@ export function normalizeEdition(input: unknown): Edition | null {
     registrationUrl: str(input.registrationUrl),
     status,
     effectiveStatus: effective,
+    isEnded: computeEditionEnded(status, input.endDate ? str(input.endDate) : null, typeof input.isEnded === "boolean" ? input.isEnded : undefined),
     program: normalizeProgram(input.program),
     gallery: normalizeGallery(input.gallery),
     stats: isRec(input.stats) ? (input.stats as EditionStats) : {},
@@ -133,9 +136,107 @@ export function normalizeEdition(input: unknown): Edition | null {
   };
 }
 
+export function computeEditionEnded(status: EditionStatus, endDate: string | null, apiFlag?: boolean): boolean {
+  if (typeof apiFlag === "boolean") return apiFlag;
+  if (status === "archived") return true;
+  if (!endDate) return false;
+  const raw = endDate.trim().replace(" ", "T");
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? raw + "T23:59:59Z"
+    : /^\d{4}-\d{2}-\d{2}T00:00(:00)?$/.test(raw)
+      ? raw.slice(0, 10) + "T23:59:59Z"
+      : /Z|[+-]\d{2}:?\d{2}$/.test(raw)
+        ? raw
+        : raw + "Z";
+  const ts = Date.parse(normalized);
+  return !Number.isNaN(ts) && ts < Date.now();
+}
+
+export interface ReactiveRegistrationState {
+  enabled: boolean;
+  isEnded: boolean;
+  linkPending: boolean;
+  url: string;
+  label: string;
+  disabledTitle: string;
+}
+
+export function resolveRegistrationState(
+  settings: SiteSettings,
+  currentEdition: Edition | null,
+  latestEdition: Edition | null = null
+): ReactiveRegistrationState {
+  const heroPrimaryCta = settings.homeCtas?.find((c) => c.id === "hero_primary");
+  const heroPrimaryEnabled = !heroPrimaryCta || heroPrimaryCta.enabled !== false;
+  const defaultLabel = settings.registrationLabel || "S'inscrire";
+
+  const activeOrLatest = currentEdition ?? latestEdition;
+  if (activeOrLatest && activeOrLatest.isEnded) {
+    return {
+      enabled: false,
+      isEnded: true,
+      linkPending: false,
+      url: "",
+      label: "Édition terminée",
+      disabledTitle: "Cette édition est terminée — inscriptions closes",
+    };
+  }
+
+  if (currentEdition && !currentEdition.isEnded) {
+    const edUrl = (currentEdition.registrationUrl || "").trim();
+    const validEdUrl = edUrl !== "" && edUrl !== "#";
+    if (!validEdUrl) {
+      return {
+        enabled: false,
+        isEnded: false,
+        linkPending: true,
+        url: "",
+        label: defaultLabel,
+        disabledTitle: "Lien d'inscription bientôt disponible",
+      };
+    }
+    const on = Boolean(settings.registrationActive && heroPrimaryEnabled);
+    return {
+      enabled: on,
+      isEnded: false,
+      linkPending: false,
+      url: edUrl,
+      label: defaultLabel,
+      disabledTitle: !settings.registrationActive
+        ? settings.registrationClosedLabel || "Inscriptions fermées"
+        : "Actuellement indisponible",
+    };
+  }
+
+  const fallbackUrl = (settings.registrationUrl || "").trim();
+  const validFallbackUrl = fallbackUrl !== "" && fallbackUrl !== "#";
+  if (!validFallbackUrl) {
+    return {
+      enabled: false,
+      isEnded: false,
+      linkPending: true,
+      url: "",
+      label: defaultLabel,
+      disabledTitle: "Lien d'inscription bientôt disponible",
+    };
+  }
+  const on = Boolean(settings.registrationActive && heroPrimaryEnabled);
+  return {
+    enabled: on,
+    isEnded: false,
+    linkPending: false,
+    url: fallbackUrl,
+    label: defaultLabel,
+    disabledTitle: !settings.registrationActive
+      ? settings.registrationClosedLabel || "Inscriptions fermées"
+      : "Actuellement indisponible",
+  };
+}
+
 export const FALLBACK_EDITIONS: EditionsPayload = {
   editions: [],
   currentEdition: null,
+  latestEdition: null,
   archivedEditions: [],
   source: "fallback",
 };
@@ -150,10 +251,12 @@ export async function fetchEditions(): Promise<EditionsPayload> {
     if (!isRec(data) || !Array.isArray(data.editions)) return FALLBACK_EDITIONS;
     const editions = data.editions.map(normalizeEdition).filter((e): e is Edition => !!e && e.status !== "draft");
     const current = normalizeEdition(data.currentEdition);
+    const latest = normalizeEdition(data.latestEdition) ?? editions[0] ?? null;
     return {
       editions,
-      currentEdition: current && current.status !== "draft" && current.status !== "archived" ? current : null,
-      archivedEditions: editions.filter((e) => e.status === "archived"),
+      currentEdition: current && current.status !== "draft" && current.status !== "archived" && !current.isEnded ? current : null,
+      latestEdition: latest && latest.status !== "draft" ? latest : null,
+      archivedEditions: editions.filter((e) => e.status === "archived" || e.isEnded),
       source: "api",
     };
   } catch {
