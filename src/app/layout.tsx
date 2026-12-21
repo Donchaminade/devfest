@@ -6,6 +6,7 @@ import { Footer } from "@/components/Footer";
 import { SiteDataProvider } from "@/lib/store";
 import { GdgChatWidget } from "@/components/GdgChatWidget";
 import { UpcomingEventPopup } from "@/components/UpcomingEventPopup";
+import { getSiteUrl } from "@/lib/site-url";
 
 const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
@@ -35,15 +36,39 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+const siteTitle = "GDG Lomé · DevFest, Agenda & Communauté Tech du Togo";
+const siteDescription =
+  "Plateforme officielle de GDG Lomé (Google Developer Group) : agenda annuel des événements, archives DevFest, galerie, boutique goodies et équipe de bénévoles.";
+const ogImage = {
+  url: "/og-hero.jpg",
+  width: 1200,
+  height: 630,
+  alt: "GDG Lomé · DevFest, Agenda & Communauté Tech du Togo",
+};
+
 export const metadata: Metadata = {
-  title: "GDG Lomé · DevFest, Agenda & Communauté Tech du Togo",
-  description:
-    "Plateforme officielle de GDG Lomé (Google Developer Group) : agenda annuel des événements, archives DevFest, galerie, boutique goodies et équipe de bénévoles.",
+  metadataBase: new URL(getSiteUrl()),
+  title: siteTitle,
+  description: siteDescription,
   icons: {
     icon: "/images/logos/devfest-icon.svg",
   },
+  openGraph: {
+    title: siteTitle,
+    description: siteDescription,
+    url: getSiteUrl(),
+    type: "website",
+    locale: "fr_FR",
+    siteName: "GDG Lomé",
+    images: [ogImage],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: siteTitle,
+    description: siteDescription,
+    images: [ogImage.url],
+  },
 };
-
 export default function RootLayout({
   children,
 }: Readonly<{
