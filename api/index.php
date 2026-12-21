@@ -1631,6 +1631,14 @@ try {
             if ($intervalDays !== null && !in_array($triggerType, ['staff_recurring', 'staff_countdown', 'recurring_interval'], true)) {
                 $triggerType = !empty($b['is_countdown']) ? 'staff_countdown' : 'staff_recurring';
             }
+            $isRecurringCreate = $intervalDays !== null || in_array($triggerType, ['staff_recurring', 'staff_countdown', 'recurring_interval'], true);
+            $target = trim((string)($b['target'] ?? ($isRecurringCreate ? 'staff' : 'info@gdglome.org')));
+            if ($isRecurringCreate) {
+                if (!isValidStaffReminderTarget($target)) {
+                    jsonError("Destinataire invalide : choisissez 'staff' ou une adresse e-mail valide.", 422);
+                }
+                $target = strtolower($target) === 'staff' ? 'staff' : $target;
+            }
             $stmt = $pdo->prepare(
                 'INSERT INTO automation_rules (rule_key, name, trigger_type, category, description, enabled, days_before, channel, target, template_subject, template_body, cta_label, cta_url, poster_url, require_poster)
                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
@@ -1644,7 +1652,7 @@ try {
                 !empty($b['enabled']) ? 1 : 0,
                 isset($b['days_before']) && $b['days_before'] !== '' ? (int)$b['days_before'] : null,
                 (string)($b['channel'] ?? 'email'),
-                (string)($b['target'] ?? 'info@gdglome.org'),
+                $target,
                 (string)($b['template_subject'] ?? $b['subject'] ?? ''),
                 (string)($b['template_body'] ?? $b['body'] ?? ''),
                 isset($b['cta_label']) || isset($b['ctaLabel']) ? (string)($b['cta_label'] ?? $b['ctaLabel']) : null,
@@ -1772,6 +1780,13 @@ try {
             $category = array_key_exists('category', $b) ? (string)$b['category'] : (string)($cur['category'] ?? 'events');
             $description = array_key_exists('description', $b) ? (string)$b['description'] : ($cur['description'] ?? null);
             ensureStaffRemindersReady($pdo);
+            if (isStaffRecurringRule($cur) && array_key_exists('target', $b)) {
+                $targetTrimmed = trim($target);
+                if (!isValidStaffReminderTarget($targetTrimmed)) {
+                    jsonError("Destinataire invalide : choisissez 'staff' ou une adresse e-mail valide.", 422);
+                }
+                $target = strtolower($targetTrimmed) === 'staff' ? 'staff' : $targetTrimmed;
+            }
             $intervalUpdate = null;
             $hasInterval = array_key_exists('interval_days', $b) || array_key_exists('intervalDays', $b) || array_key_exists('interval', $b);
             if ($hasInterval) {

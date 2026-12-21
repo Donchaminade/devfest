@@ -140,8 +140,8 @@ function formatIntervalLabel(days: number | null | undefined): string {
 
 function formatAudienceLabel(rule: AutomationRule): string {
   const t = (rule.target || "").trim().toLowerCase();
-  if (!t || t === "staff" || !t.includes("@")) return "Staff (bénévoles & organisateurs)";
-  return rule.target;
+  if (t === "staff") return "Staff (bénévoles & organisateurs)";
+  return (rule.target || "").trim() || "Destinataire non configuré";
 }
 
 function formatRunDate(value: string | null | undefined): string {
@@ -313,6 +313,7 @@ export function AutomationsManager({
   const [draftIntervalDays, setDraftIntervalDays] = useState<number>(7);
   const [draftAudience, setDraftAudience] = useState<"staff" | "custom">("staff");
   const [draftTargetEmail, setDraftTargetEmail] = useState("");
+  const [targetError, setTargetError] = useState<string | null>(null);
   const [staffInfo, setStaffInfo] = useState<StaffCountdownInfo | null>(null);
   const [creating, setCreating] = useState(false);
   const [newRule, setNewRule] = useState({
@@ -415,8 +416,9 @@ export function AutomationsManager({
     setEditingRule(rule);
     setDraftIntervalDays(rule.interval_days && rule.interval_days > 0 ? rule.interval_days : 7);
     const tgt = (rule.target || "").trim().toLowerCase();
-    setDraftAudience(!tgt || tgt === "staff" || !tgt.includes("@") ? "staff" : "custom");
-    setDraftTargetEmail(tgt.includes("@") ? rule.target : "");
+    setDraftAudience(tgt === "staff" ? "staff" : "custom");
+    setDraftTargetEmail(tgt === "staff" ? "" : (rule.target || "").trim());
+    setTargetError(null);
     setDraftName(rule.name);
     setDraftEnabled(Boolean(rule.enabled));
     setDraftSubject(rule.template_subject || "");
@@ -439,6 +441,7 @@ export function AutomationsManager({
 
   const closeEditor = () => {
     setEditingRule(null);
+    setTargetError(null);
     setTestStatus(null);
     setPrevAiDraft(null);
     setAiNotice(null);
@@ -539,6 +542,14 @@ export function AutomationsManager({
 
   const handleSaveEditor = async () => {
     if (!editingRule || isReadOnly) return;
+    if (isRecurringRule(editingRule) && draftAudience === "custom") {
+      const customTarget = draftTargetEmail.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customTarget)) {
+        setTargetError("Veuillez saisir une adresse e-mail valide pour ce destinataire.");
+        return;
+      }
+    }
+    setTargetError(null);
     setSaving(true);
     try {
       const updated: AutomationRule = {
@@ -554,10 +565,7 @@ export function AutomationsManager({
         ...(isRecurringRule(editingRule)
           ? {
               interval_days: Math.max(1, Math.min(365, Math.round(draftIntervalDays) || 1)),
-              target:
-                draftAudience === "custom" && draftTargetEmail.trim()
-                  ? draftTargetEmail.trim()
-                  : "staff",
+              target: draftAudience === "custom" ? draftTargetEmail.trim() : "staff",
             }
           : {}),
       };
@@ -681,18 +689,23 @@ export function AutomationsManager({
 
   const recurringRules = useMemo(() => automations.filter(isRecurringRule), [automations]);
 
-  const liveSubject = useMemo(() => interpolateTemplate(draftSubject, liveVars), [draftSubject, liveVars]);
+  const editorVars = useMemo<Record<string, string> | undefined>(
+    () => (editingRule && isRecurringRule(editingRule) ? liveVars : undefined),
+    [editingRule, liveVars]
+  );
+
+  const liveSubject = useMemo(() => interpolateTemplate(draftSubject, editorVars), [draftSubject, editorVars]);
   const livePreviewHtml = useMemo(() => {
     if (!editingRule) return "";
     return buildLiveEmailHtml({
-      subject: interpolateTemplate(draftSubject, liveVars),
-      body: interpolateTemplate(draftBody, liveVars),
-      ctaLabel: interpolateTemplate(draftCtaLabel, liveVars),
-      ctaUrl: interpolateTemplate(draftCtaUrl, liveVars),
+      subject: interpolateTemplate(draftSubject, editorVars),
+      body: interpolateTemplate(draftBody, editorVars),
+      ctaLabel: interpolateTemplate(draftCtaLabel, editorVars),
+      ctaUrl: interpolateTemplate(draftCtaUrl, editorVars),
       posterUrl: resolvePosterForPreview(draftPosterUrl, apiUrl),
       category: inferCategory(editingRule),
     });
-  }, [editingRule, draftSubject, draftBody, draftCtaLabel, draftCtaUrl, draftPosterUrl, apiUrl, liveVars]);
+  }, [editingRule, draftSubject, draftBody, draftCtaLabel, draftCtaUrl, draftPosterUrl, apiUrl, editorVars]);
 
   return (
     <div className="space-y-5">
@@ -1184,7 +1197,10 @@ export function AutomationsManager({
                           id="staff-audience"
                           disabled={isReadOnly}
                           value={draftAudience}
-                          onChange={(e) => setDraftAudience(e.target.value as "staff" | "custom")}
+                          onChange={(e) => {
+                            setDraftAudience(e.target.value as "staff" | "custom");
+                            setTargetError(null);
+                          }}
                           className="w-full rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#4285F4] focus:outline-none"
                         >
                           <option value="staff">
@@ -1194,14 +1210,28 @@ export function AutomationsManager({
                           <option value="custom">Une adresse e-mail précise</option>
                         </select>
                         {draftAudience === "custom" && (
-                          <input
-                            type="email"
-                            disabled={isReadOnly}
-                            value={draftTargetEmail}
-                            onChange={(e) => setDraftTargetEmail(e.target.value)}
-                            placeholder="adresse@example.com"
-                            className="w-full rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#4285F4] focus:outline-none"
-                          />
+                          <div className="space-y-1">
+                            <input
+                              type="email"
+                              required
+                              disabled={isReadOnly}
+                              value={draftTargetEmail}
+                              onChange={(e) => {
+                                setDraftTargetEmail(e.target.value);
+                                setTargetError(null);
+                              }}
+                              placeholder="adresse@example.com"
+                              className={
+                                "w-full rounded-xl border bg-white px-3 py-2 text-xs text-[#111827] focus:outline-none " +
+                                (targetError
+                                  ? "border-[#EA4335] focus:border-[#EA4335]"
+                                  : "border-[#DFE4ED] focus:border-[#4285F4]")
+                              }
+                            />
+                            {targetError && (
+                              <p className="text-[11px] font-semibold text-[#C5221F]">{targetError}</p>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>

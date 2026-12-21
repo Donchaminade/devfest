@@ -137,11 +137,12 @@ function isStaffRecurringRule(array $rule): bool {
 }
 
 function isStaffCountdownRule(array $rule): bool {
-    if ((string)($rule['trigger_type'] ?? '') === 'staff_countdown') {
-        return true;
-    }
-    $text = (string)($rule['template_subject'] ?? '') . ' ' . (string)($rule['template_body'] ?? '');
-    return str_contains($text, '{{jours_restants}}') || str_contains($text, '{{days_remaining}}');
+    return (string)($rule['trigger_type'] ?? '') === 'staff_countdown';
+}
+
+function isValidStaffReminderTarget(string $target): bool {
+    $t = strtolower(trim($target));
+    return $t === 'staff' || filter_var($t, FILTER_VALIDATE_EMAIL) !== false;
 }
 
 /**
@@ -338,110 +339,183 @@ function runStaffRecurringReminders(PDO $pdo, bool $force = false, ?DateTimeImmu
     $now = $now ?? new DateTimeImmutable('now', $utc);
     $results = [];
 
+    $lockName = 'gdg_staff_recurring_reminders';
+    $lockAcquired = false;
+    $isMysql = false;
     try {
-        $rules = $pdo->query(
-            "SELECT * FROM automation_rules
-             WHERE enabled = 1 AND (trigger_type IN ('staff_recurring','staff_countdown','recurring_interval') OR interval_days IS NOT NULL)"
-        )->fetchAll();
+        $isMysql = ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql');
     } catch (Throwable $e) {
-        return $results;
     }
-
-    $countdown = null;
-
-    foreach ($rules as $rule) {
-        $interval = normalizeIntervalDays($rule['interval_days'] ?? null);
-        if (!is_int($interval)) {
-            $interval = (string)($rule['trigger_type'] ?? '') === 'staff_countdown' ? 10 : 7;
-        }
-        $ruleId = (int)$rule['id'];
-        $base = ['rule' => (string)$rule['name'], 'rule_id' => $ruleId, 'interval_days' => $interval];
-
-        // Anti-doublon : dernier envoi réel (last_run_at ou dernier log « sent » hors test).
-        $lastRun = !empty($rule['last_run_at']) ? new DateTimeImmutable((string)$rule['last_run_at'], $utc) : null;
+    if ($isMysql) {
         try {
-            $lg = $pdo->prepare(
-                "SELECT MAX(sent_at) FROM automation_logs WHERE rule_id = ? AND status = 'sent' AND (event_slug IS NULL OR event_slug <> 'test-preview')"
-            );
-            $lg->execute([$ruleId]);
-            $lastLog = $lg->fetchColumn();
-            if ($lastLog) {
-                $lastLogDt = new DateTimeImmutable((string)$lastLog, $utc);
-                if ($lastRun === null || $lastLogDt > $lastRun) {
-                    $lastRun = $lastLogDt;
-                }
+            $lockStmt = $pdo->prepare('SELECT GET_LOCK(?, 0)');
+            $lockStmt->execute([$lockName]);
+            $lockVal = $lockStmt->fetchColumn();
+            if ($lockVal !== null && $lockVal !== false && (int)$lockVal === 0) {
+                return [['rule' => 'staff_recurring_reminders', 'status' => 'skipped_locked', 'sent' => 0]];
+            }
+            if ((int)$lockVal === 1) {
+                $lockAcquired = true;
             }
         } catch (Throwable $e) {
+            // Si GET_LOCK échoue (droits restreints), on poursuit sans bloquer.
         }
-
-        if (!$force && $lastRun !== null) {
-            $elapsed = $now->getTimestamp() - $lastRun->getTimestamp();
-            // Tolérance d'une heure pour absorber la dérive de l'heure d'exécution du cron.
-            if ($elapsed < $interval * 86400 - 3600) {
-                $results[] = $base + [
-                    'status' => 'skipped_not_due',
-                    'last_run_at' => $lastRun->format('Y-m-d H:i:s'),
-                    'next_run_at' => $lastRun->modify('+' . $interval . ' days')->format('Y-m-d H:i:s'),
-                    'sent' => 0,
-                ];
-                continue;
-            }
-        }
-
-        $countdown = $countdown ?? devfestCountdownVars($pdo, $now);
-        if (isStaffCountdownRule($rule) && !empty($countdown['countdown_passed'])) {
-            $results[] = $base + ['status' => 'skipped_event_passed', 'days_remaining' => (int)$countdown['days_remaining'], 'sent' => 0];
-            continue;
-        }
-
-        $target = strtolower(trim((string)($rule['target'] ?? 'staff')));
-        if (filter_var($target, FILTER_VALIDATE_EMAIL)) {
-            $recipients = [['email' => $target, 'name' => '', 'source' => 'target']];
-        } else {
-            $recipients = staffReminderAudience($pdo);
-        }
-
-        if (!$recipients) {
-            $results[] = $base + ['status' => 'skipped_no_recipients', 'sent' => 0];
-            continue;
-        }
-
-        $sent = 0;
-        $failed = 0;
-        $ins = $pdo->prepare(
-            'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)'
-        );
-        foreach ($recipients as $rcpt) {
-            $mail = staffReminderRenderEmail($rule, $countdown, $rcpt);
-            $ok = sendHtmlEmail($rcpt['email'], $mail['subject'], $mail['html']);
-            $ins->execute([
-                $ruleId,
-                'staff-reminder',
-                $rcpt['email'],
-                'email',
-                $ok ? 'sent' : 'failed',
-                safeSubstr('Staff (' . $rcpt['source'] . ') : ' . $mail['subject'], 0, 240),
-                $now->format('Y-m-d H:i:s'),
-            ]);
-            $ok ? $sent++ : $failed++;
-        }
-
-        if ($sent > 0) {
-            $upd = $pdo->prepare('UPDATE automation_rules SET last_run_at = ? WHERE id = ?');
-            $upd->execute([$now->format('Y-m-d H:i:s'), $ruleId]);
-        }
-
-        $results[] = $base + [
-            'status' => $sent > 0 ? 'sent' : 'failed',
-            'sent' => $sent,
-            'failed' => $failed,
-            'recipients' => count($recipients),
-            'days_remaining' => (int)$countdown['days_remaining'],
-        ];
     }
 
-    return $results;
+    try {
+        try {
+            $rules = $pdo->query(
+                "SELECT * FROM automation_rules
+                 WHERE enabled = 1 AND (trigger_type IN ('staff_recurring','staff_countdown','recurring_interval') OR interval_days IS NOT NULL)"
+            )->fetchAll();
+        } catch (Throwable $e) {
+            return $results;
+        }
+
+        $countdown = null;
+
+        foreach ($rules as $rule) {
+            $interval = normalizeIntervalDays($rule['interval_days'] ?? null);
+            if (!is_int($interval)) {
+                $interval = (string)($rule['trigger_type'] ?? '') === 'staff_countdown' ? 10 : 7;
+            }
+            $ruleId = (int)$rule['id'];
+            $base = ['rule' => (string)$rule['name'], 'rule_id' => $ruleId, 'interval_days' => $interval];
+            // Tolérance d'une heure pour absorber la dérive de l'heure d'exécution du cron.
+            $windowSeconds = max(0, $interval * 86400 - 3600);
+            $windowStart = $now->modify('-' . $windowSeconds . ' seconds')->format('Y-m-d H:i:s');
+
+            // Vérifie si le dernier cycle complet (last_run_at) est encore dans l'intervalle.
+            $lastRun = !empty($rule['last_run_at']) ? new DateTimeImmutable((string)$rule['last_run_at'], $utc) : null;
+            if (!$force && $lastRun !== null) {
+                $elapsed = $now->getTimestamp() - $lastRun->getTimestamp();
+                if ($elapsed < $windowSeconds) {
+                    $results[] = $base + [
+                        'status' => 'skipped_not_due',
+                        'last_run_at' => $lastRun->format('Y-m-d H:i:s'),
+                        'next_run_at' => $lastRun->modify('+' . $interval . ' days')->format('Y-m-d H:i:s'),
+                        'sent' => 0,
+                    ];
+                    continue;
+                }
+            }
+
+            $countdown = $countdown ?? devfestCountdownVars($pdo, $now);
+            if (isStaffCountdownRule($rule) && !empty($countdown['countdown_passed'])) {
+                $results[] = $base + ['status' => 'skipped_event_passed', 'days_remaining' => (int)$countdown['days_remaining'], 'sent' => 0];
+                continue;
+            }
+
+            $target = strtolower(trim((string)($rule['target'] ?? '')));
+            if ($target === 'staff') {
+                $recipients = staffReminderAudience($pdo);
+            } elseif (filter_var($target, FILTER_VALIDATE_EMAIL)) {
+                $recipients = [['email' => $target, 'name' => '', 'source' => 'target']];
+            } else {
+                $results[] = $base + ['status' => 'skipped_invalid_target', 'sent' => 0];
+                continue;
+            }
+
+            if (!$recipients) {
+                $results[] = $base + ['status' => 'skipped_no_recipients', 'sent' => 0];
+                continue;
+            }
+
+            // Déduplication par destinataire sur la fenêtre en cours : permet de reprendre après timeout ou échec partiel sans doublon.
+            $alreadySent = [];
+            if (!$force) {
+                try {
+                    $sentStmt = $pdo->prepare(
+                        "SELECT LOWER(recipient) FROM automation_logs
+                         WHERE rule_id = ? AND status = 'sent'
+                           AND (event_slug IS NULL OR event_slug <> 'test-preview')
+                           AND sent_at >= ?"
+                    );
+                    $sentStmt->execute([$ruleId, $windowStart]);
+                    foreach ($sentStmt->fetchAll(PDO::FETCH_COLUMN) as $addr) {
+                        $alreadySent[(string)$addr] = true;
+                    }
+                } catch (Throwable $e) {
+                }
+            }
+
+            $sent = 0;
+            $skipped = 0;
+            $failed = 0;
+            $ins = $pdo->prepare(
+                'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+            );
+            foreach ($recipients as $rcpt) {
+                $emailKey = strtolower(trim((string)($rcpt['email'] ?? '')));
+                if (!$force && isset($alreadySent[$emailKey])) {
+                    $skipped++;
+                    continue;
+                }
+                $mail = staffReminderRenderEmail($rule, $countdown, $rcpt);
+                $ok = sendHtmlEmail($rcpt['email'], $mail['subject'], $mail['html']);
+                $ins->execute([
+                    $ruleId,
+                    'staff-reminder',
+                    $emailKey,
+                    'email',
+                    $ok ? 'sent' : 'failed',
+                    safeSubstr('Staff (' . $rcpt['source'] . ') : ' . $mail['subject'], 0, 240),
+                    $now->format('Y-m-d H:i:s'),
+                ]);
+                if ($ok) {
+                    $sent++;
+                    $alreadySent[$emailKey] = true;
+                } else {
+                    $failed++;
+                }
+            }
+
+            if ($failed === 0 && ($sent > 0 || $skipped > 0)) {
+                $completedAt = $now->format('Y-m-d H:i:s');
+                if ($sent === 0 && $skipped > 0) {
+                    try {
+                        $maxStmt = $pdo->prepare(
+                            "SELECT MAX(sent_at) FROM automation_logs
+                             WHERE rule_id = ? AND status = 'sent'
+                               AND (event_slug IS NULL OR event_slug <> 'test-preview')
+                               AND sent_at >= ?"
+                        );
+                        $maxStmt->execute([$ruleId, $windowStart]);
+                        $maxSentAt = $maxStmt->fetchColumn();
+                        if ($maxSentAt) {
+                            $completedAt = (string)$maxSentAt;
+                        }
+                    } catch (Throwable $e) {
+                    }
+                }
+                $upd = $pdo->prepare('UPDATE automation_rules SET last_run_at = ? WHERE id = ?');
+                $upd->execute([$completedAt, $ruleId]);
+            }
+
+            $status = $failed > 0
+                ? ($sent > 0 ? 'partial' : 'failed')
+                : ($sent > 0 ? 'sent' : 'skipped_not_due');
+            $results[] = $base + [
+                'status' => $status,
+                'sent' => $sent,
+                'skipped' => $skipped,
+                'failed' => $failed,
+                'recipients' => count($recipients),
+                'days_remaining' => (int)$countdown['days_remaining'],
+            ];
+        }
+
+        return $results;
+    } finally {
+        if ($lockAcquired) {
+            try {
+                $relStmt = $pdo->prepare('SELECT RELEASE_LOCK(?)');
+                $relStmt->execute([$lockName]);
+            } catch (Throwable $e) {
+            }
+        }
+    }
 }
 
 /** Ajoute aux lignes d'automatisation formatées les infos de récurrence. */
@@ -470,11 +544,13 @@ function enrichAutomationRowsWithStaffInfo(PDO $pdo, array $rows): array {
         $row['next_run_at'] = null;
         if ($recurring) {
             $target = strtolower(trim((string)($row['target'] ?? '')));
-            if (filter_var($target, FILTER_VALIDATE_EMAIL)) {
-                $row['audience_count'] = 1;
-            } else {
+            if ($target === 'staff') {
                 $audienceCount = $audienceCount ?? count(staffReminderAudience($pdo));
                 $row['audience_count'] = $audienceCount;
+            } elseif (filter_var($target, FILTER_VALIDATE_EMAIL)) {
+                $row['audience_count'] = 1;
+            } else {
+                $row['audience_count'] = 0;
             }
             if (is_int($interval) && !empty($row['last_run_at'])) {
                 $row['next_run_at'] = (new DateTimeImmutable((string)$row['last_run_at'], $utc))->modify('+' . $interval . ' days')->format('Y-m-d H:i:s');
