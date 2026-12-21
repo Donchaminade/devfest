@@ -163,8 +163,17 @@ export function Footer() {
         <div className="bg-[#34A853]" />
       </div>
 
-      <div className="cadre py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
+      <div className="cadre py-5 flex flex-col md:flex-row items-center justify-between gap-3 text-xs text-slate-400">
         <p>© {new Date().getFullYear()} GDG Lomé · Google Developer Group Lomé, Togo.</p>
+        <nav aria-label="Informations légales" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+          <Link href="/mentions-legales" className="hover:text-white transition-colors">
+            Mentions légales
+          </Link>
+          <span aria-hidden="true" className="text-slate-600">·</span>
+          <Link href="/confidentialite" className="hover:text-white transition-colors">
+            Confidentialité &amp; RGPD
+          </Link>
+        </nav>
         <p>
           Communauté indépendante · Soutenue par{" "}
           <span className="text-slate-200 font-medium">Google for Developers</span>

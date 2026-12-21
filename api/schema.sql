@@ -515,3 +515,10 @@ CREATE TABLE IF NOT EXISTS post_event_email_logs (
   UNIQUE KEY uniq_post_event_wave (event_id, registration_email, wave_day),
   INDEX idx_post_event_logs_event (event_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Pages légales éditables (Mentions légales & Politique de confidentialité / RGPD) — migration douce idempotente dans lib/legal.php
+-- ALTER TABLE site_settings ADD COLUMN legal_notice_title VARCHAR(200) NULL;
+-- ALTER TABLE site_settings ADD COLUMN legal_notice_content MEDIUMTEXT NULL;
+-- ALTER TABLE site_settings ADD COLUMN privacy_policy_title VARCHAR(200) NULL;
+-- ALTER TABLE site_settings ADD COLUMN privacy_policy_content MEDIUMTEXT NULL;
+-- ALTER TABLE site_settings ADD COLUMN legal_updated_at DATETIME NULL;
