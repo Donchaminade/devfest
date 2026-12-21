@@ -28,7 +28,7 @@ interface CallsManagerProps {
   onUpdateWhatsappUrl: (url: string) => void;
   onUpdateCall: (call: AdminCallConfig) => void;
   onUpdateTemplates: (tpl: DecisionTemplates) => void;
-  onDecideApplication: (app: AdminCallApplication, decision: "accepted" | "rejected") => void;
+  onDecideApplication: (app: AdminCallApplication, decision: "accepted" | "rejected") => void | Promise<boolean | void>;
   sponsoring: SponsoringValue;
   onUpdateSponsoring: (value: SponsoringValue) => void;
 }
@@ -375,11 +375,12 @@ export function CallsManager({
                   </button>
                   <button
                     type="button"
+                    disabled={app.status === "rejected"}
                     onClick={() => onDecideApplication(app, "rejected")}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#EA4335] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#d33426]"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#EA4335] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#d33426] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <XCircle className="h-3 w-3" />
-                    Recaler
+                    Refuser
                   </button>
                 </td>
               </tr>
@@ -444,14 +445,15 @@ export function CallsManager({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    onDecideApplication(selectedApp, "rejected");
-                    setSelectedApp({ ...selectedApp, status: "rejected" });
+                  disabled={selectedApp.status === "rejected"}
+                  onClick={async () => {
+                    const ok = await onDecideApplication(selectedApp, "rejected");
+                    if (ok !== false) setSelectedApp({ ...selectedApp, status: "rejected" });
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#EA4335] px-4 py-2 text-xs font-bold text-white hover:bg-[#d33426]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#EA4335] px-4 py-2 text-xs font-bold text-white hover:bg-[#d33426] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <XCircle className="h-3.5 w-3.5" />
-                  Recaler &amp; notifier
+                  Refuser &amp; remercier
                 </button>
                 <button
                   type="button"
