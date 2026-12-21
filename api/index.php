@@ -11,6 +11,7 @@ require_once __DIR__ . '/lib/xai.php';
 require_once __DIR__ . '/lib/audit.php';
 require_once __DIR__ . '/lib/staff_reminders.php';
 require_once __DIR__ . '/lib/two_factor.php';
+require_once __DIR__ . '/lib/certificates.php';
 require_once __DIR__ . '/cron/run_reminders.php';
 
 function decodeJsonList($value): array {
@@ -5185,6 +5186,270 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
         }
 
         jsonError('Méthode non autorisée.', 405);
+    }
+
+
+    // =========================================================================
+    // ATTESTATIONS PDF DYNAMIQUES (PARTICIPANTS & BÉNÉVOLES + VÉRIFICATION)
+    // =========================================================================
+    if (preg_match('#^/certificates/verify/([A-Za-z0-9_-]+)$#', $path, $m)) {
+        if ($method !== 'GET') {
+            jsonError('Méthode non autorisée.', 405);
+        }
+        ensureCertificatesReady($pdo);
+        $code = strtoupper(trim($m[1]));
+        $stmt = $pdo->prepare(
+            'SELECT c.*, e.title AS event_title, e.slug AS event_slug, e.event_date, e.end_date, e.venue
+             FROM certificate_deliveries c
+             LEFT JOIN events e ON e.id = c.event_id
+             WHERE c.verification_code = ? LIMIT 1'
+        );
+        $stmt->execute([$code]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            http_response_code(404);
+            echo json_encode([
+                'ok' => false,
+                'valid' => false,
+                'error' => 'Attestation introuvable ou code invalide.',
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        jsonSuccess([
+            'valid' => true,
+            'verificationCode' => (string)$row['verification_code'],
+            'recipientName' => (string)$row['recipient_name'],
+            'recipientType' => (string)$row['recipient_type'],
+            'roleLabel' => (string)($row['role_label'] ?? ''),
+            'eventId' => (string)$row['event_id'],
+            'eventTitle' => (string)($row['event_title'] ?? 'Événement GDG Lomé'),
+            'eventDate' => (string)($row['event_date'] ?? ''),
+            'eventEndDate' => (string)($row['end_date'] ?? ''),
+            'eventVenue' => (string)($row['venue'] ?? 'Lomé, Togo'),
+            'issuedAt' => $row['sent_at'] ?? $row['created_at'],
+            'triggerMode' => (string)($row['trigger_mode'] ?? 'manual'),
+        ]);
+    }
+
+    if ($path === '/certificates/preview') {
+        if ($method !== 'GET') {
+            jsonError('Méthode non autorisée.', 405);
+        }
+        // Auth Bearer OU ?token= pour téléchargement/aperçu direct depuis l'admin
+        $hdrToken = getBearerToken();
+        if ($hdrToken !== null) {
+            requireAuth($pdo);
+        } else {
+            $qToken = trim((string)($_GET['token'] ?? ''));
+            if ($qToken === '' || verifyJwt($qToken) === null) {
+                jsonError('Authentification admin requise.', 401);
+            }
+        }
+        ensureCertificatesReady($pdo);
+
+        $type = (($_GET['type'] ?? 'participant') === 'volunteer') ? 'volunteer' : 'participant';
+        $eventId = trim((string)($_GET['eventId'] ?? ''));
+        $event = null;
+        if ($eventId !== '') {
+            $evStmt = $pdo->prepare('SELECT * FROM events WHERE id = ? OR slug = ? LIMIT 1');
+            $evStmt->execute([$eventId, $eventId]);
+            $event = $evStmt->fetch() ?: null;
+        }
+        if (!$event) {
+            $event = $pdo->query('SELECT * FROM events ORDER BY event_date DESC LIMIT 1')->fetch() ?: [
+                'id' => 'evt-preview',
+                'slug' => 'devfest-lome-2026',
+                'title' => 'DevFest Lomé 2026',
+                'event_date' => '2026-11-14',
+                'end_date' => '2026-11-15',
+                'venue' => 'Hôtel Sarakawa, Lomé',
+            ];
+        }
+
+        $recipientName = trim((string)($_GET['recipientName'] ?? ''));
+        $roleLabel = trim((string)($_GET['role'] ?? ''));
+        $recipientId = trim((string)($_GET['recipientId'] ?? ''));
+        $verificationCode = trim((string)($_GET['code'] ?? ''));
+
+        if ($recipientId !== '' && $recipientName === '') {
+            $pool = $type === 'volunteer'
+                ? certListEligibleVolunteers($pdo, $event)
+                : certListEligibleParticipants($pdo, $event);
+            foreach ($pool as $p) {
+                if ((string)$p['recipientId'] === $recipientId || strtolower((string)$p['email']) === strtolower($recipientId)) {
+                    $recipientName = (string)$p['fullName'];
+                    if ($roleLabel === '') {
+                        $roleLabel = (string)($p['roleLabel'] ?? '');
+                    }
+                    if ($verificationCode === '' && !empty($p['verificationCode'])) {
+                        $verificationCode = (string)$p['verificationCode'];
+                    }
+                    break;
+                }
+            }
+        }
+
+        if ($recipientName === '') {
+            $recipientName = $type === 'volunteer' ? 'Koffi Mensah' : 'Afiwa Mireille Lawson';
+        }
+        if ($type === 'volunteer' && $roleLabel === '') {
+            $roleLabel = 'Accueil & Check-in · Pôle Logistique';
+        }
+        if ($verificationCode === '') {
+            $verificationCode = certGenerateVerificationCode((string)($event['event_date'] ?? ''));
+        }
+
+        $sponsors = certFetchEventSponsors($pdo, $event);
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = (string)($_SERVER['HTTP_HOST'] ?? 'api.gdglome.org');
+        $verifyUrl = $scheme . '://' . $host . '/certificates/verify/' . rawurlencode($verificationCode);
+
+        $pdfBytes = generateGdgCertificatePdf([
+            'type' => $type,
+            'recipientName' => $recipientName,
+            'roleLabel' => $type === 'volunteer' ? $roleLabel : '',
+            'eventTitle' => (string)($event['title'] ?? 'DevFest Lomé'),
+            'eventDate' => (string)($event['event_date'] ?? ''),
+            'eventEndDate' => (string)($event['end_date'] ?? ''),
+            'eventVenue' => (string)($event['venue'] ?? 'Lomé, Togo'),
+            'verificationCode' => $verificationCode,
+            'verifyUrl' => $verifyUrl,
+            'sponsors' => $sponsors,
+        ]);
+
+        $slug = certSlugify((string)($event['slug'] ?? 'gdg-lome') . '-' . $recipientName);
+        $disposition = !empty($_GET['download']) ? 'attachment' : 'inline';
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: ' . $disposition . '; filename="Attestation-GDG-Lome-' . $slug . '.pdf"');
+        header('Content-Length: ' . strlen($pdfBytes));
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+        echo $pdfBytes;
+        exit;
+    }
+
+    if ($path === '/admin/certificates/status') {
+        if ($method !== 'GET') {
+            jsonError('Méthode non autorisée.', 405);
+        }
+        requireAuth($pdo);
+        ensureCertificatesReady($pdo);
+
+        $events = $pdo->query(
+            'SELECT id, slug, title, event_date, end_date, venue, status FROM events ORDER BY event_date DESC'
+        )->fetchAll();
+
+        $eventId = trim((string)($_GET['eventId'] ?? ''));
+        $selected = null;
+        if ($eventId !== '') {
+            foreach ($events as $ev) {
+                if ((string)$ev['id'] === $eventId || (string)$ev['slug'] === $eventId) {
+                    $selected = $ev;
+                    break;
+                }
+            }
+        }
+        if (!$selected && !empty($events)) {
+            $selected = $events[0];
+        }
+
+        $participants = $selected ? certListEligibleParticipants($pdo, $selected) : [];
+        $volunteers = $selected ? certListEligibleVolunteers($pdo, $selected) : [];
+        $sponsors = $selected ? certFetchEventSponsors($pdo, $selected) : [];
+
+        jsonSuccess([
+            'autoCertificatesJ3' => isAutoCertificatesJ3Enabled($pdo),
+            'event' => $selected ? [
+                'id' => (string)$selected['id'],
+                'slug' => (string)$selected['slug'],
+                'title' => (string)$selected['title'],
+                'eventDate' => (string)$selected['event_date'],
+                'endDate' => $selected['end_date'] ? (string)$selected['end_date'] : null,
+                'venue' => (string)$selected['venue'],
+                'status' => (string)$selected['status'],
+            ] : null,
+            'events' => array_map(static fn($ev) => [
+                'id' => (string)$ev['id'],
+                'slug' => (string)$ev['slug'],
+                'title' => (string)$ev['title'],
+                'eventDate' => (string)$ev['event_date'],
+                'endDate' => $ev['end_date'] ? (string)$ev['end_date'] : null,
+                'venue' => (string)$ev['venue'],
+                'status' => (string)$ev['status'],
+            ], $events),
+            'sponsorsCount' => count($sponsors),
+            'sponsors' => $sponsors,
+            'participants' => $participants,
+            'volunteers' => $volunteers,
+        ]);
+    }
+
+    if ($path === '/admin/certificates/settings') {
+        if ($method !== 'PATCH' && $method !== 'PUT' && $method !== 'POST') {
+            jsonError('Méthode non autorisée.', 405);
+        }
+        $u = requireAuth($pdo);
+        if ($u['role'] !== 'super_admin' && empty($u['permissions']['manage_events']) && empty($u['permissions']['manage_volunteers']) && empty($u['permissions']['manage_automations'])) {
+            jsonError('Permission insuffisante.', 403);
+        }
+        ensureCertificatesReady($pdo);
+        $b = readJsonBody();
+        $enabled = !empty($b['autoCertificatesJ3']) ? 1 : 0;
+        $pdo->exec('INSERT IGNORE INTO site_settings (id) VALUES (1)');
+        $stmt = $pdo->prepare('UPDATE site_settings SET auto_certificates_j3 = ? WHERE id = 1');
+        $stmt->execute([$enabled]);
+        auditLog($pdo, $u, 'certificates.settings.update', 'site_settings', '1', ['autoCertificatesJ3' => (bool)$enabled]);
+        jsonSuccess(['autoCertificatesJ3' => (bool)$enabled]);
+    }
+
+    if ($path === '/admin/certificates/send') {
+        if ($method !== 'POST') {
+            jsonError('Méthode non autorisée.', 405);
+        }
+        $u = requireAuth($pdo);
+        if ($u['role'] !== 'super_admin' && empty($u['permissions']['manage_events']) && empty($u['permissions']['manage_volunteers'])) {
+            jsonError('Permission insuffisante pour envoyer les attestations.', 403);
+        }
+        ensureCertificatesReady($pdo);
+        $b = readJsonBody();
+        $eventId = trim((string)($b['eventId'] ?? ''));
+        $type = (($b['type'] ?? 'participant') === 'volunteer') ? 'volunteer' : 'participant';
+        $recipientIds = is_array($b['recipientIds'] ?? null) ? $b['recipientIds'] : [];
+        $recipientEmails = is_array($b['recipientEmails'] ?? null) ? $b['recipientEmails'] : [];
+        $force = !empty($b['force']);
+
+        if ($eventId === '') {
+            jsonError('eventId est requis.', 400);
+        }
+        $evStmt = $pdo->prepare('SELECT * FROM events WHERE id = ? OR slug = ? LIMIT 1');
+        $evStmt->execute([$eventId, $eventId]);
+        $event = $evStmt->fetch();
+        if (!$event) {
+            jsonError('Événement introuvable.', 404);
+        }
+
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = (string)($_SERVER['HTTP_HOST'] ?? 'api.gdglome.org');
+        $baseUrl = $scheme . '://' . $host;
+
+        $summary = certSendCertificatesForEvent(
+            $pdo,
+            $event,
+            $type,
+            $recipientIds,
+            $recipientEmails,
+            $force,
+            'manual',
+            $baseUrl
+        );
+
+        auditLog($pdo, $u, 'certificates.send', 'events', (string)$event['id'], [
+            'type' => $type,
+            'sent' => $summary['sent'],
+            'skipped' => $summary['skipped'],
+            'failed' => $summary['failed'],
+        ]);
+
+        jsonSuccess($summary);
     }
 
     jsonError('Endpoint introuvable.', 404);
