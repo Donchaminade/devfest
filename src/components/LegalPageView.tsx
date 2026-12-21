@@ -65,6 +65,8 @@ export interface LegalPageViewProps {
   title: string;
   content: string;
   updatedAt: string | null;
+  /** true quand l'API est momentanément injoignable : on n'affiche pas de texte potentiellement obsolète. */
+  unavailable?: boolean;
 }
 
 function formatDate(iso: string | null): string | null {
@@ -74,7 +76,7 @@ function formatDate(iso: string | null): string | null {
   return d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Lome" });
 }
 
-export function LegalPageView({ kind, title, content, updatedAt }: LegalPageViewProps) {
+export function LegalPageView({ kind, title, content, updatedAt, unavailable = false }: LegalPageViewProps) {
   const blocks = parseLegalMarkdown(content);
   const sections: { heading: Extract<LegalBlock, { type: "heading" }> | null; blocks: LegalBlock[] }[] = [];
   for (const b of blocks) {
@@ -136,7 +138,7 @@ export function LegalPageView({ kind, title, content, updatedAt }: LegalPageView
       </header>
 
       <div className="cadre grid grid-cols-1 gap-8 py-10 lg:grid-cols-12 lg:gap-12 lg:py-14">
-        {headings.length > 1 && (
+        {!unavailable && headings.length > 1 && (
           <aside className="hidden lg:col-span-4 lg:block xl:col-span-3">
             <nav aria-label="Sommaire" className="rounded-2xl border border-[#E5E7EB] bg-white p-5 lg:sticky lg:top-24">
               <p className="mb-3 text-xs font-semibold uppercase tracking-[0.12em] text-[#5F6368]">Sommaire</p>
@@ -153,7 +155,20 @@ export function LegalPageView({ kind, title, content, updatedAt }: LegalPageView
           </aside>
         )}
 
-        <div className={headings.length > 1 ? "min-w-0 lg:col-span-8 xl:col-span-9" : "min-w-0 lg:col-span-12"}>
+        <div className={!unavailable && headings.length > 1 ? "min-w-0 lg:col-span-8 xl:col-span-9" : "min-w-0 lg:col-span-12"}>
+          {unavailable ? (
+            <section className="rounded-2xl border border-[#E5E7EB] bg-white px-5 py-8 text-center sm:px-7 sm:py-10">
+              <h2 className="text-lg font-semibold text-[#202124]">Contenu momentanément indisponible</h2>
+              <p className="mx-auto mt-2 max-w-lg text-[15px] leading-7 text-[#3C4043]">
+                Cette page n&apos;a pas pu être chargée pour le moment. Merci de réessayer dans quelques instants, ou
+                d&apos;écrire à{" "}
+                <a href={"mailto:" + CONTACT_EMAIL} className="font-medium text-[#1A73E8] underline underline-offset-2">
+                  {CONTACT_EMAIL}
+                </a>{" "}
+                pour obtenir ces informations.
+              </p>
+            </section>
+          ) : (
           <article className="space-y-5">
             {sections.map((sec, si) => (
               <section
@@ -206,6 +221,7 @@ export function LegalPageView({ kind, title, content, updatedAt }: LegalPageView
               </section>
             ))}
           </article>
+          )}
 
           <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="rounded-2xl border border-[#E5E7EB] bg-[#F8F9FA] p-5 sm:p-6">
