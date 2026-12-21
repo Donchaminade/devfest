@@ -54,9 +54,10 @@ export function NavbarSearch({ onOpen }: NavbarSearchProps) {
     const [rendered, setRendered] = useState(false);
     const [query, setQuery] = useState("");
     const [debounced, setDebounced] = useState("");
-    const [active, setActive] = useState(0);
+    const [activeId, setActiveId] = useState<string | null>(null);
     const [lostFound, setLostFound] = useState<LostFoundItem[]>([]);
     const lostLoaded = useRef(false);
+    const lostLoading = useRef(false);
 
     const rootRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
@@ -81,7 +82,7 @@ export function NavbarSearch({ onOpen }: NavbarSearchProps) {
         setRendered(false);
         setQuery("");
         setDebounced("");
-        setActive(0);
+        setActiveId(null);
       }, 220);
       return () => window.clearTimeout(t);
     }, [open, rendered]);
@@ -93,13 +94,19 @@ export function NavbarSearch({ onOpen }: NavbarSearchProps) {
       return () => window.clearTimeout(t);
     }, [open]);
 
-    // Objets perdus & trouvés : chargés une seule fois, à la première ouverture
+    // Objets perdus & trouvés : chargés à la première ouverture, réessayés en cas d'échec
     useEffect(() => {
-      if (!open || lostLoaded.current) return;
-      lostLoaded.current = true;
-      fetchLostFoundItems()
-        .then((items) => setLostFound(items))
-        .catch(() => setLostFound([]));
+      if (!open || lostLoaded.current || lostLoading.current) return;
+      lostLoading.current = true;
+      fetchLostFoundItems({ throwOnError: true })
+        .then((items) => {
+          lostLoaded.current = true;
+          setLostFound(items);
+        })
+        .catch(() => {})
+        .finally(() => {
+          lostLoading.current = false;
+        });
     }, [open]);
 
     // Anti-rebond léger
@@ -159,32 +166,66 @@ export function NavbarSearch({ onOpen }: NavbarSearchProps) {
     const groups = useMemo(() => searchIndex(index, debounced), [index, debounced]);
     const flat: SearchEntry[] = useMemo(() => groups.flatMap((g) => g.items), [groups]);
 
+    const active = useMemo(() => {
+      if (flat.length === 0) return -1;
+      if (activeId) {
+        const idx = flat.findIndex((item) => item.id === activeId);
+        if (idx !== -1) return idx;
+      }
+      return 0;
+    }, [flat, activeId]);
+
     useEffect(() => {
-      setActive(0);
+      setActiveId(null);
     }, [debounced]);
 
     useEffect(() => {
       const el = listRef.current?.querySelector<HTMLElement>('[data-active="true"]');
       el?.scrollIntoView({ block: "nearest" });
-    }, [active]);
+    }, [active, activeId]);
 
     const go = (item: SearchEntry) => {
       closeSearch();
+      const [targetPath, targetHash] = item.href.split("#");
+      if (
+        targetHash &&
+        typeof window !== "undefined" &&
+        window.location.pathname.replace(/\/+$/, "") === targetPath
+      ) {
+        if (window.location.hash !== "#" + targetHash) {
+          window.location.hash = targetHash;
+        } else {
+          window.dispatchEvent(new Event("hashchange"));
+          document.getElementById(targetHash)?.scrollIntoView({ block: "start" });
+        }
+        return;
+      }
       router.push(item.href);
     };
 
     const onInputKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (flat.length === 0) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (query !== debounced) {
+          const freshFlat = searchIndex(index, query).flatMap((g) => g.items);
+          setDebounced(query);
+          setActiveId(null);
+          if (freshFlat[0]) go(freshFlat[0]);
+          return;
+        }
+        const item = active >= 0 ? flat[active] : undefined;
+        if (item) go(item);
+        return;
+      }
+      if (query !== debounced || flat.length === 0) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setActive((i) => (i + 1) % flat.length);
+        const next = (active + 1) % flat.length;
+        setActiveId(flat[next].id);
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setActive((i) => (i - 1 + flat.length) % flat.length);
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        const item = flat[active];
-        if (item) go(item);
+        const prev = (active - 1 + flat.length) % flat.length;
+        setActiveId(flat[prev].id);
       }
     };
 
@@ -228,7 +269,7 @@ export function NavbarSearch({ onOpen }: NavbarSearchProps) {
                 aria-expanded="true"
                 aria-controls="gdg-search-results"
                 aria-autocomplete="list"
-                aria-activedescendant={flat[active] ? "gdg-search-opt-" + active : undefined}
+                aria-activedescendant={active >= 0 && flat[active] ? "gdg-search-opt-" + active : undefined}
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
@@ -240,6 +281,8 @@ export function NavbarSearch({ onOpen }: NavbarSearchProps) {
                   type="button"
                   onClick={() => {
                     setQuery("");
+                    setDebounced("");
+                    setActiveId(null);
                     inputRef.current?.focus();
                   }}
                   aria-label="Effacer la recherche"
@@ -331,7 +374,7 @@ export function NavbarSearch({ onOpen }: NavbarSearchProps) {
                           role="option"
                           aria-selected={isActive}
                           data-active={isActive ? "true" : undefined}
-                          onMouseEnter={() => setActive(idx)}
+                          onMouseEnter={() => setActiveId(item.id)}
                           onClick={(e) => {
                             if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
                             e.preventDefault();

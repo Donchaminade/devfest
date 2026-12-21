@@ -46,7 +46,7 @@ export default function ArchiveEditionPage() {
     applyHash();
     window.addEventListener("hashchange", applyHash);
     return () => window.removeEventListener("hashchange", applyHash);
-  }, []);
+  }, [params.year]);
 
   if (!edition) {
     return (

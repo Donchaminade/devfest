@@ -622,14 +622,19 @@ export function resolvePublicMediaUrl(url: string): string {
   return trimmed;
 }
 
-export async function fetchLostFoundItems(): Promise<LostFoundItem[]> {
+export async function fetchLostFoundItems(options?: {
+  throwOnError?: boolean;
+}): Promise<LostFoundItem[]> {
   if (!API_BASE) return [];
   try {
     const res = await fetch(`${API_BASE}/lost-found`, {
       headers: { Accept: "application/json" },
       cache: "no-store",
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      if (options?.throwOnError) throw new Error(`HTTP ${res.status}`);
+      return [];
+    }
     const json = await res.json();
     const rows = Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
     return rows.map((raw: LooseRecord, idx: number): LostFoundItem => {
@@ -651,7 +656,8 @@ export async function fetchLostFoundItems(): Promise<LostFoundItem[]> {
         updatedAt: asString(raw.updatedAt ?? raw.updated_at),
       };
     });
-  } catch {
+  } catch (err) {
+    if (options?.throwOnError) throw err;
     return [];
   }
 }
