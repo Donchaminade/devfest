@@ -2841,7 +2841,7 @@ try {
         }
     }
 
-    // 17. Objets perdus & trouvés (public + admin CRUD + alerte newsletter)
+    // 17. Objets perdus & trouvés (public + déclaration + modération admin + sélecteur destinataires)
     $ensureLostFoundTable = static function (PDO $pdo): void {
         static $checked = false;
         if ($checked) return;
@@ -2859,21 +2859,78 @@ try {
                   location_hint VARCHAR(255) DEFAULT NULL,
                   images_json LONGTEXT DEFAULT NULL,
                   status ENUM('open', 'resolved') NOT NULL DEFAULT 'open',
+                  moderation_status ENUM('pending', 'published', 'rejected') NOT NULL DEFAULT 'published',
+                  source ENUM('admin', 'public') NOT NULL DEFAULT 'admin',
+                  reporter_name VARCHAR(180) DEFAULT NULL,
+                  reporter_email VARCHAR(190) DEFAULT NULL,
+                  reporter_phone VARCHAR(60) DEFAULT NULL,
+                  rejection_reason TEXT DEFAULT NULL,
+                  reviewed_at DATETIME DEFAULT NULL,
+                  reviewed_by INT UNSIGNED DEFAULT NULL,
                   contact_note VARCHAR(255) DEFAULT NULL,
                   notified_count INT UNSIGNED NOT NULL DEFAULT 0,
                   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                   INDEX idx_lf_status (status),
+                  INDEX idx_lf_moderation (moderation_status),
                   INDEX idx_lf_type (type),
                   INDEX idx_lf_event (event_slug)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
         } catch (Throwable $e) {
-            // Table may already exist or user may lack CREATE privilege; queries below will handle it
+            // Table may already exist; column migration below handles existing schemas
+        }
+
+        try {
+            $cols = [];
+            foreach ($pdo->query("SHOW COLUMNS FROM lost_found_items")->fetchAll() as $c) {
+                $cols[strtolower((string)($c['Field'] ?? ''))] = true;
+            }
+            $migrations = [
+                'moderation_status' => "ALTER TABLE lost_found_items ADD COLUMN moderation_status ENUM('pending', 'published', 'rejected') NOT NULL DEFAULT 'published' AFTER status",
+                'source' => "ALTER TABLE lost_found_items ADD COLUMN source ENUM('admin', 'public') NOT NULL DEFAULT 'admin' AFTER moderation_status",
+                'reporter_name' => "ALTER TABLE lost_found_items ADD COLUMN reporter_name VARCHAR(180) DEFAULT NULL AFTER source",
+                'reporter_email' => "ALTER TABLE lost_found_items ADD COLUMN reporter_email VARCHAR(190) DEFAULT NULL AFTER reporter_name",
+                'reporter_phone' => "ALTER TABLE lost_found_items ADD COLUMN reporter_phone VARCHAR(60) DEFAULT NULL AFTER reporter_email",
+                'rejection_reason' => "ALTER TABLE lost_found_items ADD COLUMN rejection_reason TEXT DEFAULT NULL AFTER reporter_phone",
+                'reviewed_at' => "ALTER TABLE lost_found_items ADD COLUMN reviewed_at DATETIME DEFAULT NULL AFTER rejection_reason",
+                'reviewed_by' => "ALTER TABLE lost_found_items ADD COLUMN reviewed_by INT UNSIGNED DEFAULT NULL AFTER reviewed_at",
+            ];
+            foreach ($migrations as $col => $sql) {
+                if (!isset($cols[$col])) {
+                    try {
+                        $pdo->exec($sql);
+                    } catch (Throwable $e) {
+                        // ignore concurrent alter
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            // non-blocking
         }
     };
 
-    $formatLostFoundRow = static function (array $row): array {
+    $sanitizeLostFoundImages = static function ($rawImages, int $maxCount = 8): array {
+        $images = [];
+        if (!is_array($rawImages)) {
+            return $images;
+        }
+        foreach ($rawImages as $img) {
+            $s = trim((string)$img);
+            if ($s === '') continue;
+            if (
+                preg_match('#^https?://#i', $s) ||
+                str_starts_with($s, '/uploads/') ||
+                str_starts_with($s, '/')
+            ) {
+                $images[] = $s;
+                if (count($images) >= $maxCount) break;
+            }
+        }
+        return $images;
+    };
+
+    $formatLostFoundPublicRow = static function (array $row): array {
         $imgs = [];
         if (!empty($row['images_json'])) {
             $decoded = json_decode((string)$row['images_json'], true);
@@ -2902,23 +2959,266 @@ try {
         ];
     };
 
+    $formatLostFoundAdminRow = static function (array $row) use ($formatLostFoundPublicRow): array {
+        $base = $formatLostFoundPublicRow($row);
+        $mod = (string)($row['moderation_status'] ?? 'published');
+        if (!in_array($mod, ['pending', 'published', 'rejected'], true)) {
+            $mod = 'published';
+        }
+        $src = ((string)($row['source'] ?? 'admin')) === 'public' ? 'public' : 'admin';
+        return array_merge($base, [
+            'moderationStatus' => $mod,
+            'source' => $src,
+            'reporterName' => isset($row['reporter_name']) && $row['reporter_name'] !== null ? (string)$row['reporter_name'] : null,
+            'reporterEmail' => isset($row['reporter_email']) && $row['reporter_email'] !== null ? (string)$row['reporter_email'] : null,
+            'reporterPhone' => isset($row['reporter_phone']) && $row['reporter_phone'] !== null ? (string)$row['reporter_phone'] : null,
+            'rejectionReason' => isset($row['rejection_reason']) && $row['rejection_reason'] !== null ? (string)$row['rejection_reason'] : null,
+            'reviewedAt' => isset($row['reviewed_at']) && $row['reviewed_at'] !== null ? (string)$row['reviewed_at'] : null,
+            'reviewedBy' => isset($row['reviewed_by']) && $row['reviewed_by'] !== null ? (int)$row['reviewed_by'] : null,
+        ]);
+    };
+
+    $extractRecipientEmails = static function (array $b): ?array {
+        if (!array_key_exists('recipientEmails', $b) && !array_key_exists('recipient_emails', $b)) {
+            return null;
+        }
+        $raw = $b['recipientEmails'] ?? $b['recipient_emails'] ?? [];
+        if (!is_array($raw)) {
+            return [];
+        }
+        $seen = [];
+        $out = [];
+        foreach ($raw as $entry) {
+            $em = strtolower(trim((string)$entry));
+            if ($em !== '' && filter_var($em, FILTER_VALIDATE_EMAIL) && !isset($seen[$em])) {
+                $seen[$em] = true;
+                $out[] = $em;
+            }
+        }
+        return $out;
+    };
+
+    // Public: liste des objets publiés uniquement (aucune donnée privée exposée)
     if ($method === 'GET' && $path === '/lost-found') {
         $ensureLostFoundTable($pdo);
-        $stmt = $pdo->query("SELECT * FROM lost_found_items ORDER BY (status = 'open') DESC, created_at DESC, id DESC");
-        $rows = array_map($formatLostFoundRow, $stmt->fetchAll());
+        $stmt = $pdo->query("SELECT * FROM lost_found_items WHERE moderation_status = 'published' ORDER BY (status = 'open') DESC, created_at DESC, id DESC");
+        $rows = array_map($formatLostFoundPublicRow, $stmt->fetchAll());
         jsonSuccess($rows);
     }
 
+    // Public: upload photo pour déclaration objet perdu/trouvé (rate-limité, JPG/PNG/WebP, 5 Mo max)
+    if ($method === 'POST' && $path === '/lost-found/upload') {
+        checkRateLimit($pdo, 'public_lf_upload', 15, 900);
+        if (empty($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+            jsonError("Fichier manquant ou erreur lors de l'envoi.", 400);
+        }
+        $file = $_FILES['file'];
+        if ($file['size'] > 5 * 1024 * 1024) {
+            jsonError('Taille maximale dépassée (5 Mo par photo).', 413);
+        }
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = (string)$finfo->file($file['tmp_name']);
+        $allowedMimes = [
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+        ];
+        if (!isset($allowedMimes[$mime])) {
+            jsonError('Format non autorisé (JPG, PNG ou WebP uniquement).', 415);
+        }
+        $ext = $allowedMimes[$mime];
+        $dir = __DIR__ . '/' . trim(envVal('UPLOAD_DIR', 'uploads'), '/');
+        if (!is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+        $filename = 'lf-' . bin2hex(random_bytes(8)) . '.' . $ext;
+        $target = $dir . '/' . $filename;
+        if (!move_uploaded_file($file['tmp_name'], $target)) {
+            jsonError('Impossible de sauvegarder le fichier.', 500);
+        }
+        $publicBase = rtrim(envVal('PUBLIC_UPLOAD_URL', '/uploads'), '/');
+        jsonSuccess(['url' => $publicBase . '/' . $filename], 201);
+    }
+
+    // Public: soumettre une déclaration d'objet perdu ou retrouvé (mise en attente + alerte admins)
+    if ($method === 'POST' && $path === '/lost-found') {
+        checkRateLimit($pdo, 'public_lost_found', 10, 900);
+        $ensureLostFoundTable($pdo);
+        $b = readJsonBody();
+
+        $type = strtolower(trim((string)($b['type'] ?? 'lost'))) === 'found' ? 'found' : 'lost';
+        $eventSlug = trim((string)($b['eventSlug'] ?? $b['event_slug'] ?? ''));
+        $eventTitle = trim((string)($b['eventTitle'] ?? $b['event_title'] ?? ''));
+        $itemTitle = trim((string)($b['itemTitle'] ?? $b['item_title'] ?? ''));
+        $description = trim((string)($b['description'] ?? ''));
+        $locationHint = trim((string)($b['locationHint'] ?? $b['location_hint'] ?? ''));
+        $reporterName = trim((string)($b['reporterName'] ?? $b['reporter_name'] ?? $b['personName'] ?? ''));
+        $reporterEmail = strtolower(trim((string)($b['reporterEmail'] ?? $b['reporter_email'] ?? '')));
+        $reporterPhone = trim((string)($b['reporterPhone'] ?? $b['reporter_phone'] ?? ''));
+
+        if ($eventTitle === '' || $itemTitle === '') {
+            jsonError("Le nom de l'événement et le nom de l'objet sont requis.", 422);
+        }
+        if ($reporterName === '') {
+            jsonError('Votre nom complet est requis.', 422);
+        }
+        if ($reporterEmail === '' || !filter_var($reporterEmail, FILTER_VALIDATE_EMAIL)) {
+            jsonError('Une adresse e-mail valide est requise pour vous notifier.', 422);
+        }
+
+        $images = $sanitizeLostFoundImages($b['images'] ?? [], 3);
+
+        $stmt = $pdo->prepare(
+            "INSERT INTO lost_found_items
+             (type, event_slug, event_title, person_name, item_title, description, location_hint, images_json, status, moderation_status, source, reporter_name, reporter_email, reporter_phone)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', 'pending', 'public', ?, ?, ?)"
+        );
+        $stmt->execute([
+            $type,
+            $eventSlug !== '' ? safeSubstr($eventSlug, 0, 120) : null,
+            safeSubstr($eventTitle, 0, 255),
+            safeSubstr($reporterName, 0, 180),
+            safeSubstr($itemTitle, 0, 255),
+            $description !== '' ? safeSubstr($description, 0, 3000) : null,
+            $locationHint !== '' ? safeSubstr($locationHint, 0, 255) : null,
+            json_encode($images, JSON_UNESCAPED_UNICODE),
+            safeSubstr($reporterName, 0, 180),
+            safeSubstr($reporterEmail, 0, 190),
+            $reporterPhone !== '' ? safeSubstr($reporterPhone, 0, 60) : null,
+        ]);
+        $newId = (int)$pdo->lastInsertId();
+
+        $fetch = $pdo->prepare('SELECT * FROM lost_found_items WHERE id = ? LIMIT 1');
+        $fetch->execute([$newId]);
+        $createdRow = $fetch->fetch();
+        $adminNotify = ['total' => 0, 'sent' => 0, 'failed' => 0];
+        if ($createdRow) {
+            $adminNotify = sendLostFoundAdminNotificationEmail($pdo, $formatLostFoundAdminRow($createdRow));
+        }
+
+        jsonSuccess([
+            'id' => $newId,
+            'moderationStatus' => 'pending',
+            'adminNotified' => $adminNotify['sent'],
+            'message' => "Votre déclaration a bien été enregistrée. Elle est en cours de vérification par l'équipe GDG Lomé et vous recevrez un e-mail dès sa validation ou en cas de refus.",
+        ], 201);
+    }
+
+    // Admin: liste complète des destinataires e-mail dédupliqués sur toute la base de données
+    if ($method === 'GET' && $path === '/admin/lost-found/recipients') {
+        requirePermission($pdo, 'manage_events');
+
+        $sourceLabels = [
+            'newsletter' => 'Abonnés newsletter',
+            'event_registrations' => 'Inscrits aux événements',
+            'volunteers' => 'Bénévoles',
+            'call_applications' => 'Candidatures appels',
+            'goodies_orders' => 'Commandes goodies',
+            'inquiries' => 'Messages & contacts',
+            'admins' => 'Équipe admin',
+        ];
+        $sourceCounts = array_fill_keys(array_keys($sourceLabels), 0);
+        $byEmail = []; // email => ['email' => string, 'name' => string, 'sources' => array<string, true>]
+
+        $addRecipient = static function (string $email, string $name, string $source) use (&$byEmail, &$sourceCounts): void {
+            $em = strtolower(trim($email));
+            if ($em === '' || !filter_var($em, FILTER_VALIDATE_EMAIL)) {
+                return;
+            }
+            $cleanName = trim($name);
+            if (!isset($byEmail[$em])) {
+                $byEmail[$em] = [
+                    'email' => $em,
+                    'name' => $cleanName,
+                    'sources' => [$source => true],
+                ];
+                $sourceCounts[$source] = ($sourceCounts[$source] ?? 0) + 1;
+            } else {
+                if ($byEmail[$em]['name'] === '' && $cleanName !== '') {
+                    $byEmail[$em]['name'] = $cleanName;
+                }
+                if (!isset($byEmail[$em]['sources'][$source])) {
+                    $byEmail[$em]['sources'][$source] = true;
+                    $sourceCounts[$source] = ($sourceCounts[$source] ?? 0) + 1;
+                }
+            }
+        };
+
+        $getTableColumns = static function (PDO $pdo, string $table): array {
+            $cols = [];
+            try {
+                foreach ($pdo->query("SHOW COLUMNS FROM {$table}")->fetchAll() as $c) {
+                    $cols[strtolower((string)($c['Field'] ?? ''))] = true;
+                }
+            } catch (Throwable $e) {
+                // table does not exist or inaccessible
+            }
+            return $cols;
+        };
+
+        $queries = [
+            ['table' => 'newsletter_subscribers', 'source' => 'newsletter', 'emailCol' => 'email', 'nameCol' => 'name', 'where' => 'active = 1'],
+            ['table' => 'event_registrations', 'source' => 'event_registrations', 'emailCol' => 'email', 'nameCol' => 'full_name', 'where' => '1=1'],
+            ['table' => 'volunteers', 'source' => 'volunteers', 'emailCol' => 'email', 'nameCol' => 'name', 'where' => '1=1'],
+            ['table' => 'call_applications', 'source' => 'call_applications', 'emailCol' => 'email', 'nameCol' => 'full_name', 'where' => '1=1'],
+            ['table' => 'goodies_orders', 'source' => 'goodies_orders', 'emailCol' => 'customer_email', 'nameCol' => 'customer_name', 'where' => '1=1'],
+            ['table' => 'inquiries', 'source' => 'inquiries', 'emailCol' => 'email', 'nameCol' => 'name', 'where' => '1=1'],
+            ['table' => 'admins', 'source' => 'admins', 'emailCol' => 'email', 'nameCol' => 'name', 'where' => 'active = 1'],
+        ];
+
+        foreach ($queries as $q) {
+            $cols = $getTableColumns($pdo, $q['table']);
+            if (empty($cols)) {
+                continue;
+            }
+            if (!isset($cols[$q['emailCol']])) {
+                continue;
+            }
+            $selectName = isset($cols[$q['nameCol']]) ? $q['nameCol'] : "''";
+            $where = $q['where'];
+            if ($where === 'active = 1' && !isset($cols['active'])) {
+                $where = '1=1';
+            }
+            try {
+                $sql = "SELECT {$q['emailCol']} AS em, {$selectName} AS nm FROM {$q['table']} WHERE {$where}";
+                foreach ($pdo->query($sql)->fetchAll() as $r) {
+                    $addRecipient((string)($r['em'] ?? ''), (string)($r['nm'] ?? ''), $q['source']);
+                }
+            } catch (Throwable $e) {
+                // non-blocking
+            }
+        }
+
+        $recipients = [];
+        foreach ($byEmail as $entry) {
+            $recipients[] = [
+                'email' => $entry['email'],
+                'name' => $entry['name'],
+                'sources' => array_keys($entry['sources']),
+            ];
+        }
+        usort($recipients, static fn(array $a, array $b): int => strcmp($a['email'], $b['email']));
+
+        jsonSuccess([
+            'recipients' => $recipients,
+            'sourceCounts' => $sourceCounts,
+            'sourceLabels' => $sourceLabels,
+            'totalUnique' => count($recipients),
+        ]);
+    }
+
+    // Admin: liste complète (en attente en premier, avec coordonnées privées)
     if ($method === 'GET' && $path === '/admin/lost-found') {
         requirePermission($pdo, 'manage_events');
         $ensureLostFoundTable($pdo);
-        $stmt = $pdo->query("SELECT * FROM lost_found_items ORDER BY (status = 'open') DESC, created_at DESC, id DESC");
-        $rows = array_map($formatLostFoundRow, $stmt->fetchAll());
+        $stmt = $pdo->query("SELECT * FROM lost_found_items ORDER BY FIELD(moderation_status, 'pending', 'published', 'rejected'), (status = 'open') DESC, created_at DESC, id DESC");
+        $rows = array_map($formatLostFoundAdminRow, $stmt->fetchAll());
         jsonSuccess($rows);
     }
 
+    // Admin: créer & publier directement une fiche objet
     if ($method === 'POST' && $path === '/admin/lost-found') {
-        requirePermission($pdo, 'manage_events');
+        $admin = requirePermission($pdo, 'manage_events');
         $ensureLostFoundTable($pdo);
         $b = readJsonBody();
         $type = strtolower(trim((string)($b['type'] ?? 'lost'))) === 'found' ? 'found' : 'lost';
@@ -2931,23 +3231,18 @@ try {
         $contactNote = trim((string)($b['contactNote'] ?? $b['contact_note'] ?? ''));
         $status = strtolower(trim((string)($b['status'] ?? 'open'))) === 'resolved' ? 'resolved' : 'open';
         $notifySubscribers = array_key_exists('notifySubscribers', $b) ? (bool)$b['notifySubscribers'] : true;
+        $recipientEmails = $extractRecipientEmails($b);
 
         if ($eventTitle === '' || $itemTitle === '') {
             jsonError("Le nom de l'événement et le nom de l'objet sont requis.", 422);
         }
 
-        $rawImages = $b['images'] ?? [];
-        $images = [];
-        if (is_array($rawImages)) {
-            foreach ($rawImages as $img) {
-                $s = trim((string)$img);
-                if ($s !== '') $images[] = $s;
-            }
-        }
+        $images = $sanitizeLostFoundImages($b['images'] ?? [], 8);
 
         $stmt = $pdo->prepare(
-            'INSERT INTO lost_found_items (type, event_slug, event_title, person_name, item_title, description, location_hint, images_json, status, contact_note)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            "INSERT INTO lost_found_items
+             (type, event_slug, event_title, person_name, item_title, description, location_hint, images_json, status, moderation_status, source, reviewed_at, reviewed_by, contact_note)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', 'admin', NOW(), ?, ?)"
         );
         $stmt->execute([
             $type,
@@ -2959,29 +3254,205 @@ try {
             $locationHint !== '' ? $locationHint : null,
             json_encode($images, JSON_UNESCAPED_UNICODE),
             $status,
+            isset($admin['id']) ? (int)$admin['id'] : null,
             $contactNote !== '' ? $contactNote : null,
         ]);
         $newId = (int)$pdo->lastInsertId();
 
         $fetch = $pdo->prepare('SELECT * FROM lost_found_items WHERE id = ? LIMIT 1');
         $fetch->execute([$newId]);
-        $item = $formatLostFoundRow($fetch->fetch());
+        $item = $formatLostFoundAdminRow($fetch->fetch());
 
         $notifyResult = ['total' => 0, 'sent' => 0, 'failed' => 0];
-        if ($notifySubscribers) {
-            $notifyResult = sendLostFoundAlertToSubscribers($pdo, $item);
+        if ($recipientEmails !== null) {
+            if (!empty($recipientEmails)) {
+                $notifyResult = sendLostFoundAlertToSubscribers($pdo, $item, $recipientEmails);
+            }
+        } elseif ($notifySubscribers) {
+            $notifyResult = sendLostFoundAlertToSubscribers($pdo, $item, null);
+        }
+
+        if ($notifyResult['sent'] > 0) {
             $fetch->execute([$newId]);
             $refreshed = $fetch->fetch();
             if ($refreshed) {
-                $item = $formatLostFoundRow($refreshed);
+                $item = $formatLostFoundAdminRow($refreshed);
             }
         }
+
+        auditLog($pdo, $admin, 'create', 'lost_found', "Publication directe de la fiche objet « {$itemTitle} » ({$eventTitle})", [
+            'resource_type' => 'lost_found_item',
+            'resource_id' => (string)$newId,
+            'metadata' => ['type' => $type, 'notified_sent' => $notifyResult['sent'], 'notified_total' => $notifyResult['total']],
+        ]);
 
         jsonSuccess(['item' => $item, 'notify' => $notifyResult], 201);
     }
 
+    // Admin: valider & publier une déclaration en attente (notifie le déclarant + destinataires choisis)
+    if ($method === 'POST' && preg_match('#^/admin/lost-found/(\d+)/publish$#', $path, $m)) {
+        $admin = requirePermission($pdo, 'manage_events');
+        $ensureLostFoundTable($pdo);
+        $id = (int)$m[1];
+
+        $existingStmt = $pdo->prepare('SELECT * FROM lost_found_items WHERE id = ? LIMIT 1');
+        $existingStmt->execute([$id]);
+        $existing = $existingStmt->fetch();
+        if (!$existing) {
+            jsonError('Fiche objet introuvable.', 404);
+        }
+
+        $b = readJsonBody();
+        $type = array_key_exists('type', $b)
+            ? (strtolower(trim((string)$b['type'])) === 'found' ? 'found' : 'lost')
+            : (string)$existing['type'];
+        $eventSlug = array_key_exists('eventSlug', $b) || array_key_exists('event_slug', $b)
+            ? trim((string)($b['eventSlug'] ?? $b['event_slug'] ?? ''))
+            : (string)($existing['event_slug'] ?? '');
+        $eventTitle = array_key_exists('eventTitle', $b) || array_key_exists('event_title', $b)
+            ? trim((string)($b['eventTitle'] ?? $b['event_title'] ?? ''))
+            : (string)$existing['event_title'];
+        $personName = array_key_exists('personName', $b) || array_key_exists('person_name', $b)
+            ? trim((string)($b['personName'] ?? $b['person_name'] ?? ''))
+            : (string)($existing['person_name'] ?? '');
+        $itemTitle = array_key_exists('itemTitle', $b) || array_key_exists('item_title', $b)
+            ? trim((string)($b['itemTitle'] ?? $b['item_title'] ?? ''))
+            : (string)$existing['item_title'];
+        $description = array_key_exists('description', $b)
+            ? trim((string)($b['description'] ?? ''))
+            : (string)($existing['description'] ?? '');
+        $locationHint = array_key_exists('locationHint', $b) || array_key_exists('location_hint', $b)
+            ? trim((string)($b['locationHint'] ?? $b['location_hint'] ?? ''))
+            : (string)($existing['location_hint'] ?? '');
+        $contactNote = array_key_exists('contactNote', $b) || array_key_exists('contact_note', $b)
+            ? trim((string)($b['contactNote'] ?? $b['contact_note'] ?? ''))
+            : (string)($existing['contact_note'] ?? '');
+
+        if ($eventTitle === '' || $itemTitle === '') {
+            jsonError("Le nom de l'événement et le nom de l'objet sont requis.", 422);
+        }
+
+        $imagesJson = array_key_exists('images', $b) && is_array($b['images'])
+            ? json_encode($sanitizeLostFoundImages($b['images'], 8), JSON_UNESCAPED_UNICODE)
+            : $existing['images_json'];
+
+        $upd = $pdo->prepare(
+            "UPDATE lost_found_items
+             SET type = ?, event_slug = ?, event_title = ?, person_name = ?, item_title = ?, description = ?, location_hint = ?, images_json = ?, contact_note = ?,
+                 moderation_status = 'published', rejection_reason = NULL, reviewed_at = NOW(), reviewed_by = ?
+             WHERE id = ?"
+        );
+        $upd->execute([
+            $type,
+            $eventSlug !== '' ? $eventSlug : null,
+            $eventTitle,
+            $personName !== '' ? $personName : null,
+            $itemTitle,
+            $description !== '' ? $description : null,
+            $locationHint !== '' ? $locationHint : null,
+            $imagesJson,
+            $contactNote !== '' ? $contactNote : null,
+            isset($admin['id']) ? (int)$admin['id'] : null,
+            $id,
+        ]);
+
+        $existingStmt->execute([$id]);
+        $item = $formatLostFoundAdminRow($existingStmt->fetch());
+
+        // Notifier le déclarant que sa fiche est validée et publiée
+        $reporterNotified = sendLostFoundReporterValidatedEmail($pdo, $item);
+
+        // Notifier les destinataires sélectionnés (ou newsletter si boolean legacy)
+        $recipientEmails = $extractRecipientEmails($b);
+        $notifySubscribers = array_key_exists('notifySubscribers', $b) ? (bool)$b['notifySubscribers'] : false;
+        $notifyResult = ['total' => 0, 'sent' => 0, 'failed' => 0];
+        if ($recipientEmails !== null) {
+            if (!empty($recipientEmails)) {
+                $notifyResult = sendLostFoundAlertToSubscribers($pdo, $item, $recipientEmails);
+            }
+        } elseif ($notifySubscribers) {
+            $notifyResult = sendLostFoundAlertToSubscribers($pdo, $item, null);
+        }
+
+        if ($notifyResult['sent'] > 0) {
+            $existingStmt->execute([$id]);
+            $refreshed = $existingStmt->fetch();
+            if ($refreshed) {
+                $item = $formatLostFoundAdminRow($refreshed);
+            }
+        }
+
+        auditLog($pdo, $admin, 'publish', 'lost_found', "Validation et publication de la fiche objet « {$itemTitle} »", [
+            'resource_type' => 'lost_found_item',
+            'resource_id' => (string)$id,
+            'metadata' => [
+                'reporter_notified' => $reporterNotified,
+                'notified_sent' => $notifyResult['sent'],
+                'notified_total' => $notifyResult['total'],
+            ],
+        ]);
+
+        jsonSuccess([
+            'item' => $item,
+            'reporterNotified' => $reporterNotified,
+            'notify' => $notifyResult,
+        ]);
+    }
+
+    // Admin: refuser une déclaration avec motif obligatoire (notifie le déclarant)
+    if ($method === 'POST' && preg_match('#^/admin/lost-found/(\d+)/reject$#', $path, $m)) {
+        $admin = requirePermission($pdo, 'manage_events');
+        $ensureLostFoundTable($pdo);
+        $id = (int)$m[1];
+
+        $existingStmt = $pdo->prepare('SELECT * FROM lost_found_items WHERE id = ? LIMIT 1');
+        $existingStmt->execute([$id]);
+        $existing = $existingStmt->fetch();
+        if (!$existing) {
+            jsonError('Fiche objet introuvable.', 404);
+        }
+
+        $b = readJsonBody();
+        $reason = trim((string)($b['rejectionReason'] ?? $b['rejection_reason'] ?? $b['reason'] ?? ''));
+        if ($reason === '') {
+            jsonError('Un motif de refus est obligatoire pour informer le déclarant.', 422);
+        }
+
+        $upd = $pdo->prepare(
+            "UPDATE lost_found_items
+             SET moderation_status = 'rejected', rejection_reason = ?, reviewed_at = NOW(), reviewed_by = ?
+             WHERE id = ?"
+        );
+        $upd->execute([
+            safeSubstr($reason, 0, 2000),
+            isset($admin['id']) ? (int)$admin['id'] : null,
+            $id,
+        ]);
+
+        $existingStmt->execute([$id]);
+        $item = $formatLostFoundAdminRow($existingStmt->fetch());
+
+        $reporterNotified = sendLostFoundReporterRejectedEmail($pdo, $item, $reason);
+
+        auditLog($pdo, $admin, 'decision', 'lost_found', "Refus de la déclaration objet « {$item['itemTitle']} »", [
+            'resource_type' => 'lost_found_item',
+            'resource_id' => (string)$id,
+            'metadata' => [
+                'decision' => 'rejected',
+                'rejection_reason' => safeSubstr($reason, 0, 300),
+                'reporter_notified' => $reporterNotified,
+            ],
+        ]);
+
+        jsonSuccess([
+            'item' => $item,
+            'reporterNotified' => $reporterNotified,
+        ]);
+    }
+
+    // Admin: modifier une fiche objet
     if ($method === 'PUT' && preg_match('#^/admin/lost-found/(\d+)$#', $path, $m)) {
-        requirePermission($pdo, 'manage_events');
+        $admin = requirePermission($pdo, 'manage_events');
         $ensureLostFoundTable($pdo);
         $id = (int)$m[1];
         $existingStmt = $pdo->prepare('SELECT * FROM lost_found_items WHERE id = ? LIMIT 1');
@@ -3020,18 +3491,14 @@ try {
             ? (strtolower(trim((string)$b['status'])) === 'resolved' ? 'resolved' : 'open')
             : (string)$existing['status'];
         $notifySubscribers = !empty($b['notifySubscribers']);
+        $recipientEmails = $extractRecipientEmails($b);
 
         if ($eventTitle === '' || $itemTitle === '') {
             jsonError("Le nom de l'événement et le nom de l'objet sont requis.", 422);
         }
 
         if (array_key_exists('images', $b) && is_array($b['images'])) {
-            $images = [];
-            foreach ($b['images'] as $img) {
-                $s = trim((string)$img);
-                if ($s !== '') $images[] = $s;
-            }
-            $imagesJson = json_encode($images, JSON_UNESCAPED_UNICODE);
+            $imagesJson = json_encode($sanitizeLostFoundImages($b['images'], 8), JSON_UNESCAPED_UNICODE);
         } else {
             $imagesJson = $existing['images_json'];
         }
@@ -3056,27 +3523,42 @@ try {
         ]);
 
         $existingStmt->execute([$id]);
-        $item = $formatLostFoundRow($existingStmt->fetch());
+        $item = $formatLostFoundAdminRow($existingStmt->fetch());
 
         $notifyResult = null;
-        if ($notifySubscribers) {
-            $notifyResult = sendLostFoundAlertToSubscribers($pdo, $item);
+        if ($recipientEmails !== null && !empty($recipientEmails)) {
+            $notifyResult = sendLostFoundAlertToSubscribers($pdo, $item, $recipientEmails);
+        } elseif ($recipientEmails === null && $notifySubscribers) {
+            $notifyResult = sendLostFoundAlertToSubscribers($pdo, $item, null);
+        }
+        if ($notifyResult !== null && $notifyResult['sent'] > 0) {
             $existingStmt->execute([$id]);
             $refreshed = $existingStmt->fetch();
             if ($refreshed) {
-                $item = $formatLostFoundRow($refreshed);
+                $item = $formatLostFoundAdminRow($refreshed);
             }
         }
+
+        auditLog($pdo, $admin, 'update', 'lost_found', "Modification de la fiche objet « {$itemTitle} »", [
+            'resource_type' => 'lost_found_item',
+            'resource_id' => (string)$id,
+            'metadata' => ['status' => $status],
+        ]);
 
         jsonSuccess(['item' => $item, 'updated' => true, 'notify' => $notifyResult]);
     }
 
     if ($method === 'DELETE' && preg_match('#^/admin/lost-found/(\d+)$#', $path, $m)) {
-        requirePermission($pdo, 'manage_events');
+        $admin = requirePermission($pdo, 'manage_events');
         requirePermission($pdo, 'can_delete');
         $ensureLostFoundTable($pdo);
+        $id = (int)$m[1];
         $stmt = $pdo->prepare('DELETE FROM lost_found_items WHERE id = ?');
-        $stmt->execute([(int)$m[1]]);
+        $stmt->execute([$id]);
+        auditLog($pdo, $admin, 'delete', 'lost_found', "Suppression de la fiche objet #{$id}", [
+            'resource_type' => 'lost_found_item',
+            'resource_id' => (string)$id,
+        ]);
         jsonSuccess(['deleted' => true]);
     }
 
