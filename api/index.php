@@ -780,6 +780,8 @@ try {
                             'role' => 'super_admin',
                             'permissions' => roleDefaultPermissions('super_admin'),
                             'active' => true,
+                            'mustChangePassword' => false,
+                            'must_change_password' => false,
                             'lastLoginAt' => gmdate('Y-m-d H:i:s'),
                             'createdBy' => null,
                             'createdAt' => gmdate('Y-m-d H:i:s'),
@@ -793,6 +795,8 @@ try {
                             'role' => 'super_admin',
                             'permissions' => roleDefaultPermissions('super_admin'),
                             'active' => true,
+                            'mustChangePassword' => false,
+                            'must_change_password' => false,
                             'lastLoginAt' => gmdate('Y-m-d H:i:s'),
                             'createdBy' => null,
                             'createdAt' => null,
@@ -824,6 +828,84 @@ try {
         jsonSuccess(['user' => $user]);
     }
 
+    // Changement de son propre mot de passe (tout compte connecté, y compris première connexion).
+    if ($method === 'POST' && $path === '/auth/change-password') {
+        $user = requireAdminUser($pdo);
+        checkRateLimit($pdo, 'admin_change_password', 10, 900);
+        $b = readJsonBody();
+        $currentPassword = (string)($b['current_password'] ?? $b['currentPassword'] ?? '');
+        $newPassword = (string)($b['new_password'] ?? $b['newPassword'] ?? '');
+
+        if ($currentPassword === '' || $newPassword === '') {
+            jsonError('Mot de passe actuel et nouveau mot de passe requis.', 400);
+        }
+        if (strlen($newPassword) < 8) {
+            jsonError('Le nouveau mot de passe doit contenir au moins 8 caractères.', 400);
+        }
+        if (strlen($newPassword) > 128) {
+            jsonError('Le nouveau mot de passe ne doit pas dépasser 128 caractères.', 400);
+        }
+        if (hash_equals($currentPassword, $newPassword)) {
+            jsonError('Le nouveau mot de passe doit être différent du mot de passe actuel.', 400);
+        }
+
+        $row = null;
+        if (is_int($user['id'])) {
+            $stmt = $pdo->prepare('SELECT * FROM admins WHERE id = ? LIMIT 1');
+            $stmt->execute([(int)$user['id']]);
+            $row = $stmt->fetch() ?: null;
+        }
+        if ($row === null && !empty($user['email'])) {
+            $stmt = $pdo->prepare('SELECT * FROM admins WHERE email = ? LIMIT 1');
+            $stmt->execute([strtolower((string)$user['email'])]);
+            $row = $stmt->fetch() ?: null;
+        }
+
+        $currentOk = false;
+        if ($row && password_verify($currentPassword, (string)$row['password_hash'])) {
+            $currentOk = true;
+        } else {
+            // Compte propriétaire défini dans la configuration (.env) tant qu'il n'a pas de ligne en base.
+            $envEmail = strtolower(trim(envVal('ADMIN_EMAIL')));
+            $envHash = envVal('ADMIN_PASSWORD_HASH');
+            if ($row === null && $envEmail !== '' && $envHash !== ''
+                && hash_equals($envEmail, strtolower((string)$user['email']))
+                && password_verify($currentPassword, $envHash)) {
+                $currentOk = true;
+            }
+        }
+        if (!$currentOk) {
+            recordAttempt($pdo, 'admin_change_password');
+            jsonError('Le mot de passe actuel est incorrect.', 400);
+        }
+
+        $newHash = password_hash($newPassword, PASSWORD_BCRYPT);
+        if ($row) {
+            $pdo->prepare('UPDATE admins SET password_hash = ?, must_change_password = 0 WHERE id = ?')
+                ->execute([$newHash, (int)$row['id']]);
+        } else {
+            $ownerName = (string)($user['name'] ?? 'Admin Principal');
+            $pdo->prepare(
+                "INSERT INTO admins (name, full_name, email, password_hash, role, permissions_json, active, must_change_password)
+                 VALUES (?, ?, ?, ?, 'super_admin', ?, 1, 0)"
+            )->execute([
+                $ownerName,
+                $ownerName,
+                strtolower((string)$user['email']),
+                $newHash,
+                json_encode(roleDefaultPermissions('super_admin'), JSON_UNESCAPED_UNICODE),
+            ]);
+        }
+
+        $stmt = $pdo->prepare('SELECT * FROM admins WHERE email = ? LIMIT 1');
+        $stmt->execute([strtolower((string)$user['email'])]);
+        $fresh = $stmt->fetch();
+        jsonSuccess([
+            'changed' => true,
+            'user' => $fresh ? formatAdminUserRow($fresh) : array_merge($user, ['mustChangePassword' => false, 'must_change_password' => false]),
+        ]);
+    }
+
     // 2b. Admin Users & Roles Management (Super Admin only)
     if ($path === '/admin/users') {
         $currentAdmin = requireSuperAdmin($pdo);
@@ -842,11 +924,20 @@ try {
             $password = (string)($b['password'] ?? '');
             $role = normalizeAdminRole((string)($b['role'] ?? 'organizer'));
             $active = array_key_exists('active', $b) ? ((bool)$b['active'] ? 1 : 0) : 1;
+            $generate = filter_var($b['generate_password'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $sendEmail = array_key_exists('send_email', $b)
+                ? filter_var($b['send_email'], FILTER_VALIDATE_BOOLEAN)
+                : true;
+            $passwordGenerated = false;
 
             if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 jsonError('Nom complet et adresse email valide requis.', 400);
             }
-            if (strlen($password) < 8) {
+            if ($generate || trim($password) === '') {
+                // Aucun mot de passe fourni : génération serveur d'un mot de passe temporaire fort.
+                $password = generateStrongAdminPassword();
+                $passwordGenerated = true;
+            } elseif (strlen($password) < 8) {
                 jsonError('Le mot de passe doit contenir au moins 8 caractères.', 400);
             }
 
@@ -861,9 +952,10 @@ try {
             $hash = password_hash($password, PASSWORD_BCRYPT);
             $createdBy = is_int($currentAdmin['id']) ? $currentAdmin['id'] : null;
 
+            // Le mot de passe initial est temporaire : l'utilisateur devra le modifier à sa première connexion.
             $stmt = $pdo->prepare(
-                'INSERT INTO admins (name, full_name, email, password_hash, role, permissions_json, active, created_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO admins (name, full_name, email, password_hash, role, permissions_json, active, must_change_password, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)'
             );
             $stmt->execute([$name, $name, $email, $hash, $role, $permsJson, $active, $createdBy]);
             $newId = (int)$pdo->lastInsertId();
@@ -871,7 +963,22 @@ try {
             $rowStmt = $pdo->prepare('SELECT * FROM admins WHERE id = ? LIMIT 1');
             $rowStmt->execute([$newId]);
             $createdRow = $rowStmt->fetch();
-            jsonSuccess($createdRow ? formatAdminUserRow($createdRow) : ['id' => $newId], 201);
+
+            $mailResult = ['sent' => false, 'transport' => null, 'error' => null];
+            if ($sendEmail) {
+                $mailResult = sendAdminWelcomeEmail($email, $name, $password, adminRoleLabelFr($role));
+            }
+
+            $payload = $createdRow ? formatAdminUserRow($createdRow) : ['id' => $newId];
+            // Le mot de passe temporaire n'est renvoyé qu'à l'Admin Principal qui vient de créer le compte,
+            // afin qu'il puisse le transmettre si l'email n'a pas pu être délivré.
+            $payload['temporary_password'] = $password;
+            $payload['password_generated'] = $passwordGenerated;
+            $payload['email_sent'] = (bool)$mailResult['sent'];
+            $payload['email_transport'] = $mailResult['transport'];
+            $payload['email_error'] = $mailResult['error'];
+            $payload['email_skipped'] = !$sendEmail;
+            jsonSuccess($payload, 201);
         }
     }
 
@@ -930,6 +1037,12 @@ try {
                     'UPDATE admins SET name=?, full_name=?, email=?, password_hash=?, role=?, permissions_json=?, active=? WHERE id=?'
                 );
                 $upd->execute([$name, $name, $email, $hash, $nextRole, $permsJson, $nextActive ? 1 : 0, $targetId]);
+                if (!$isSelf) {
+                    // Mot de passe réinitialisé par l'Admin Principal : redevient temporaire.
+                    $pdo->prepare('UPDATE admins SET must_change_password = 1 WHERE id = ?')->execute([$targetId]);
+                } else {
+                    $pdo->prepare('UPDATE admins SET must_change_password = 0 WHERE id = ?')->execute([$targetId]);
+                }
             } else {
                 $upd = $pdo->prepare(
                     'UPDATE admins SET name=?, full_name=?, email=?, role=?, permissions_json=?, active=? WHERE id=?'

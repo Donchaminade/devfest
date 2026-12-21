@@ -221,9 +221,18 @@ function smtpEncodeHeader(string $value): string {
     return implode("\r\n ", $chunks);
 }
 
+function smtpLastError(?string $set = null): string {
+    static $last = '';
+    if ($set !== null) {
+        $last = $set;
+    }
+    return $last;
+}
+
 function smtpLogFailure(string $stage, int $code, string $text): void {
     // Never log credentials; server replies do not contain them.
     $safe = substr(preg_replace('/\s+/', ' ', $text) ?? '', 0, 200);
+    smtpLastError("{$stage} : {$safe}");
     error_log("[GDG SMTP] échec à l'étape {$stage} (code {$code}) : {$safe}");
 }
 
@@ -234,7 +243,7 @@ function smtpLogFailure(string $stage, int $code, string $text): void {
  * @param array<int, array{filename:string, contentType?:string, data:string}> $attachments
  * @return array{headers: string[], body: string}
  */
-function buildMimeEmailPayload(array $baseHeaders, string $html, array $attachments = []): array {
+function buildMimeEmailPayload(array $baseHeaders, string $html, array $attachments = [], ?string $text = null): array {
     $validAttachments = [];
     foreach ($attachments as $att) {
         if (!is_array($att)) continue;
@@ -251,6 +260,24 @@ function buildMimeEmailPayload(array $baseHeaders, string $html, array $attachme
     }
 
     $headers = $baseHeaders;
+    $hasText = $text !== null && trim($text) !== '';
+    if (empty($validAttachments) && $hasText) {
+        $altBoundary = '----=_GDG_Lome_alt_' . bin2hex(random_bytes(12));
+        $headers[] = 'Content-Type: multipart/alternative; boundary="' . $altBoundary . '"';
+        $altBody = "--{$altBoundary}\r\n"
+            . "Content-Type: text/plain; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: base64\r\n\r\n"
+            . chunk_split(base64_encode((string)$text), 76, "\r\n")
+            . "\r\n--{$altBoundary}\r\n"
+            . "Content-Type: text/html; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: base64\r\n\r\n"
+            . chunk_split(base64_encode($html), 76, "\r\n")
+            . "\r\n--{$altBoundary}--\r\n";
+        return [
+            'headers' => $headers,
+            'body' => $altBody,
+        ];
+    }
     if (empty($validAttachments)) {
         $headers[] = 'Content-Type: text/html; charset=UTF-8';
         $headers[] = 'Content-Transfer-Encoding: base64';
@@ -264,10 +291,25 @@ function buildMimeEmailPayload(array $baseHeaders, string $html, array $attachme
     $headers[] = 'Content-Type: multipart/mixed; boundary="' . $boundary . '"';
 
     $parts = [];
-    $parts[] = "--{$boundary}\r\n"
-        . "Content-Type: text/html; charset=UTF-8\r\n"
-        . "Content-Transfer-Encoding: base64\r\n\r\n"
-        . chunk_split(base64_encode($html), 76, "\r\n");
+    if ($hasText) {
+        $altBoundary = '----=_GDG_Lome_alt_' . bin2hex(random_bytes(12));
+        $parts[] = "--{$boundary}\r\n"
+            . "Content-Type: multipart/alternative; boundary=\"{$altBoundary}\"\r\n\r\n"
+            . "--{$altBoundary}\r\n"
+            . "Content-Type: text/plain; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: base64\r\n\r\n"
+            . chunk_split(base64_encode((string)$text), 76, "\r\n")
+            . "\r\n--{$altBoundary}\r\n"
+            . "Content-Type: text/html; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: base64\r\n\r\n"
+            . chunk_split(base64_encode($html), 76, "\r\n")
+            . "\r\n--{$altBoundary}--\r\n";
+    } else {
+        $parts[] = "--{$boundary}\r\n"
+            . "Content-Type: text/html; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: base64\r\n\r\n"
+            . chunk_split(base64_encode($html), 76, "\r\n");
+    }
 
     foreach ($validAttachments as $att) {
         $parts[] = "--{$boundary}\r\n"
@@ -284,7 +326,7 @@ function buildMimeEmailPayload(array $baseHeaders, string $html, array $attachme
     ];
 }
 
-function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null, array $attachments = []): bool {
+function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null, array $attachments = [], ?string $text = null): bool {
     $to = trim($to);
     if (!filter_var($to, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $to)) {
         return false;
@@ -405,7 +447,7 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
             }
         }
 
-        $mime = buildMimeEmailPayload($baseHeaders, $html, $attachments);
+        $mime = buildMimeEmailPayload($baseHeaders, $html, $attachments, $text);
         $message = implode("\r\n", $mime['headers']) . "\r\n\r\n" . $mime['body'];
         $message = preg_replace('/\r\n|\r|\n/', "\r\n", $message) ?? $message;
         // Dot-stuffing : une ligne commençant par « . » est doublée.
@@ -433,7 +475,7 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
     return $ok;
 }
 
-function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null, array $attachments = []): bool {
+function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null, array $attachments = [], ?string $text = null): bool {
     $to = trim($to);
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
         return false;
@@ -461,7 +503,7 @@ function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsub
                 'is_pdf' => str_starts_with($attData, '%PDF-1.4'),
             ];
         }
-        $mimePreview = buildMimeEmailPayload($baseHeaders, $html, $attachments);
+        $mimePreview = buildMimeEmailPayload($baseHeaders, $html, $attachments, $text);
         $entry = json_encode([
             'to' => $to,
             'subject' => $subject,
@@ -470,6 +512,9 @@ function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsub
             'has_poster' => str_contains($html, '<img '),
             'attachments' => $attMeta,
             'is_multipart' => str_contains(implode("\n", $mimePreview['headers']), 'multipart/mixed'),
+            'is_alternative' => str_contains(implode("\n", $mimePreview['headers']), 'multipart/alternative'),
+            'html' => $html,
+            'text' => $text,
             'sent_at' => date('c'),
         ], JSON_UNESCAPED_UNICODE) . PHP_EOL;
         @file_put_contents($captureFile, $entry, FILE_APPEND);
@@ -477,10 +522,10 @@ function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsub
     }
 
     if (smtpConfigured()) {
-        return sendSmtpHtmlEmail($to, $subject, $html, $unsubscribeUrl, $attachments);
+        return sendSmtpHtmlEmail($to, $subject, $html, $unsubscribeUrl, $attachments, $text);
     }
 
-    $mime = buildMimeEmailPayload($baseHeaders, $html, $attachments);
+    $mime = buildMimeEmailPayload($baseHeaders, $html, $attachments, $text);
     return @mail($to, smtpEncodeHeader($subject), $mime['body'], implode("\r\n", $mime['headers']));
 }
 
@@ -1925,4 +1970,154 @@ function sendGoodieOrderEmail(PDO $pdo, array $order, string $ruleKey): bool {
     }
 
     return $sent;
+}
+
+/** Longueur par défaut des mots de passe temporaires générés pour les nouveaux comptes. */
+const ADMIN_TEMP_PASSWORD_LENGTH = 16;
+
+/**
+ * Génère un mot de passe temporaire fort (cryptographiquement sûr, random_int) :
+ * majuscules, minuscules, chiffres et symboles, sans caractères ambigus (0/O, 1/l/I).
+ */
+function generateStrongAdminPassword(int $length = ADMIN_TEMP_PASSWORD_LENGTH): string {
+    $length = max(14, min(32, $length));
+    $upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    $lower = 'abcdefghijkmnopqrstuvwxyz';
+    $digits = '23456789';
+    $symbols = '!@#$%&*+-_=?';
+    $all = $upper . $lower . $digits . $symbols;
+
+    $pick = static fn(string $set): string => $set[random_int(0, strlen($set) - 1)];
+
+    $chars = [$pick($upper), $pick($lower), $pick($digits), $pick($symbols)];
+    while (count($chars) < $length) {
+        $chars[] = $pick($all);
+    }
+    // Mélange de Fisher-Yates avec random_int.
+    for ($i = count($chars) - 1; $i > 0; $i--) {
+        $j = random_int(0, $i);
+        [$chars[$i], $chars[$j]] = [$chars[$j], $chars[$i]];
+    }
+    return implode('', $chars);
+}
+
+/** URL publique de la console d'administration. */
+function adminConsoleUrl(): string {
+    $url = trim(envVal('ADMIN_CONSOLE_URL', 'https://devfest-admin-nine.vercel.app'));
+    return rtrim($url !== '' ? $url : 'https://devfest-admin-nine.vercel.app', '/');
+}
+
+/**
+ * Construit l'email de bienvenue (HTML + texte brut) envoyé à un compte administrateur créé.
+ *
+ * @return array{subject:string, html:string, text:string}
+ */
+function buildAdminWelcomeEmail(string $name, string $email, string $temporaryPassword, ?string $roleLabel = null): array {
+    $loginUrl = adminConsoleUrl();
+    $firstName = trim($name) !== '' ? explode(' ', trim($name))[0] : '';
+    $greeting = $firstName !== '' ? "Bonjour {$firstName}," : 'Bonjour,';
+    $subject = 'Votre compte Console GDG Lomé · Administration est prêt';
+
+    $safeGreeting = htmlspecialchars($greeting, ENT_QUOTES, 'UTF-8');
+    $safeEmail = htmlspecialchars($email, ENT_QUOTES, 'UTF-8');
+    $safePwd = htmlspecialchars($temporaryPassword, ENT_QUOTES, 'UTF-8');
+    $safeUrl = htmlspecialchars($loginUrl, ENT_QUOTES, 'UTF-8');
+    $roleRow = '';
+    if ($roleLabel !== null && trim($roleLabel) !== '') {
+        $safeRole = htmlspecialchars(trim($roleLabel), ENT_QUOTES, 'UTF-8');
+        $roleRow = "<tr>"
+            . "<td style='padding:10px 0 0 0;font-size:13px;color:#5F6368;vertical-align:top;width:42%;'>Rôle</td>"
+            . "<td style='padding:10px 0 0 0;font-size:14px;font-weight:600;color:#111827;vertical-align:top;'>{$safeRole}</td>"
+            . "</tr>";
+    }
+
+    $bodyHtml = "<p style='margin:0 0 14px 0;'>{$safeGreeting}</p>"
+        . "<p style='margin:0 0 18px 0;'>Votre compte sur la <strong>Console GDG Lomé · Administration</strong> vient d'être créé. "
+        . "Vous pouvez dès maintenant vous connecter avec les identifiants ci-dessous.</p>";
+
+    $extraHtml = "<table role='presentation' cellpadding='0' cellspacing='0' style='width:100%;margin:4px 0 18px 0;background:#F8FAFC;border:1px solid #DFE4ED;border-radius:12px;'>"
+        . "<tr><td style='padding:16px 18px;'>"
+        . "<div style='font-size:11px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#5F6368;margin:0 0 8px 0;'>Vos identifiants de connexion</div>"
+        . "<table role='presentation' cellpadding='0' cellspacing='0' style='width:100%;border-collapse:collapse;'>"
+        . "<tr>"
+        . "<td style='padding:8px 0;border-bottom:1px solid #EEF1F6;font-size:13px;color:#5F6368;vertical-align:top;width:42%;'>Adresse e-mail</td>"
+        . "<td style='padding:8px 0;border-bottom:1px solid #EEF1F6;font-size:14px;font-weight:600;color:#111827;vertical-align:top;word-break:break-all;'>{$safeEmail}</td>"
+        . "</tr>"
+        . "<tr>"
+        . "<td style='padding:10px 0 0 0;font-size:13px;color:#5F6368;vertical-align:top;'>Mot de passe temporaire</td>"
+        . "<td style='padding:10px 0 0 0;vertical-align:top;'><code style='display:inline-block;font-family:SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;font-weight:700;letter-spacing:0.03em;color:#111827;background:#FFFFFF;border:1px solid #DFE4ED;border-radius:8px;padding:6px 10px;'>{$safePwd}</code></td>"
+        . "</tr>"
+        . $roleRow
+        . "</table>"
+        . "</td></tr></table>"
+        . "<table role='presentation' cellpadding='0' cellspacing='0' style='width:100%;margin:0 0 6px 0;background:#FEF7E0;border:1px solid #F9AB00;border-radius:12px;'>"
+        . "<tr><td style='padding:14px 16px;font-size:14px;line-height:1.55;color:#5F4300;'>"
+        . "<strong>⚠️ Attention :</strong> ce mot de passe est temporaire. Pour la sécurité de votre compte, "
+        . "<strong>modifiez ce mot de passe dès votre première connexion</strong>. La console vous le demandera automatiquement."
+        . "</td></tr></table>"
+        . "<p style='margin:18px 0 0 0;font-size:13px;line-height:1.6;color:#5F6368;'>Lien de connexion : "
+        . "<a href='{$safeUrl}' style='color:#1A73E8;text-decoration:underline;'>{$safeUrl}</a><br />"
+        . "Si vous n'attendiez pas cet accès, contactez l'Admin Principal de GDG Lomé.</p>";
+
+    $html = buildGdgEmailHtml([
+        'title' => 'Votre compte est prêt',
+        'badge' => 'Console GDG Lomé · Administration',
+        'badgeColor' => '#1A73E8',
+        'bodyHtml' => $bodyHtml,
+        'extraHtml' => $extraHtml,
+        'ctaLabel' => 'Se connecter à la console',
+        'ctaUrl' => $loginUrl,
+        'ctaColor' => '#1A73E8',
+    ]);
+
+    $text = $greeting . "\n\n"
+        . "Votre compte sur la Console GDG Lomé · Administration vient d'être créé.\n"
+        . "Vous pouvez dès maintenant vous connecter avec les identifiants ci-dessous.\n\n"
+        . "VOS IDENTIFIANTS DE CONNEXION\n"
+        . "Adresse e-mail : {$email}\n"
+        . "Mot de passe temporaire : {$temporaryPassword}\n"
+        . ($roleLabel !== null && trim($roleLabel) !== '' ? "Rôle : " . trim($roleLabel) . "\n" : '')
+        . "\n"
+        . "⚠️ ATTENTION : ce mot de passe est temporaire. Pour la sécurité de votre compte, "
+        . "modifiez ce mot de passe dès votre première connexion. La console vous le demandera automatiquement.\n\n"
+        . "Se connecter : {$loginUrl}\n\n"
+        . "Si vous n'attendiez pas cet accès, contactez l'Admin Principal de GDG Lomé.\n\n"
+        . "--\nGDG Lomé · Google Developer Group Lomé, Togo\n";
+
+    return ['subject' => $subject, 'html' => $html, 'text' => $text];
+}
+
+/**
+ * Envoie l'email de bienvenue d'un nouveau compte administrateur.
+ *
+ * @return array{sent:bool, transport:string, error:?string}
+ */
+function sendAdminWelcomeEmail(string $email, string $name, string $temporaryPassword, ?string $roleLabel = null): array {
+    $mail = buildAdminWelcomeEmail($name, $email, $temporaryPassword, $roleLabel);
+
+    $transport = 'native_mail';
+    if (trim(envVal('MAIL_CAPTURE_FILE', '')) !== '') {
+        $transport = 'capture';
+    } elseif (smtpConfigured()) {
+        $transport = 'smtp';
+    }
+
+    smtpLastError('');
+    $sent = false;
+    try {
+        $sent = sendHtmlEmail($email, $mail['subject'], $mail['html'], null, [], $mail['text']);
+    } catch (Throwable $e) {
+        $sent = false;
+        smtpLastError('exception : ' . substr($e->getMessage(), 0, 160));
+    }
+
+    $error = null;
+    if (!$sent) {
+        $detail = smtpLastError();
+        $error = $transport === 'smtp'
+            ? "L'envoi SMTP a échoué" . ($detail !== '' ? " ({$detail})" : '') . '.'
+            : "Le serveur n'a pas pu envoyer l'email (fonction mail indisponible ou refusée).";
+    }
+
+    return ['sent' => (bool)$sent, 'transport' => $transport, 'error' => $error];
 }

@@ -30,6 +30,7 @@ import {
   Tag,
   Trash2,
   Upload,
+  KeyRound,
   Users,
   X,
 } from "lucide-react";
@@ -63,6 +64,7 @@ import { CallsManager } from "@/components/CallsManager";
 import { NewsletterChat } from "@/components/NewsletterChat";
 import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
 import { AdminUsersManager } from "@/components/AdminUsersManager";
+import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
 import {
   ADMIN_ROLE_META,
   AdminUserProfile,
@@ -302,6 +304,8 @@ export default function AdminDashboardPage() {
   const [currentUser, setCurrentUser] = useState<AdminUserProfile>(
     () => getStoredAdminUser() ?? DEFAULT_SUPER_ADMIN_USER
   );
+  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
+  const mustChangePassword = Boolean(API_URL && currentUser.mustChangePassword);
 
   const canAccessSection = (id: SectionTab, u: AdminUserProfile): boolean => {
     if (id === "overview") return true;
@@ -1275,6 +1279,14 @@ export default function AdminDashboardPage() {
           </div>
           <button
             type="button"
+            onClick={() => setPasswordDialogOpen(true)}
+            className="flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12.5px] font-medium leading-5 text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white"
+          >
+            <KeyRound className="h-4 w-4 shrink-0 text-slate-400" />
+            <span className="whitespace-nowrap">Changer mon mot de passe</span>
+          </button>
+          <button
+            type="button"
             onClick={handleLogout}
             className="flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-medium leading-5 text-slate-200 transition-colors hover:bg-white/[0.06] hover:text-white"
           >
@@ -1353,6 +1365,18 @@ export default function AdminDashboardPage() {
                     {ADMIN_ROLE_META[currentUser.role].label}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenu(false);
+                    setPasswordDialogOpen(true);
+                  }}
+                  aria-label="Changer mon mot de passe"
+                  title="Changer mon mot de passe"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white"
+                >
+                  <KeyRound className="h-4 w-4" />
+                </button>
                 <button
                   type="button"
                   onClick={handleLogout}
@@ -3396,6 +3420,23 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
-    </div>
+      <ChangePasswordDialog
+        open={mustChangePassword || passwordDialogOpen}
+        forced={mustChangePassword}
+        userEmail={currentUser.email}
+        onClose={() => setPasswordDialogOpen(false)}
+        onChanged={(updated) => {
+          const nextUser = updated
+            ? { ...updated, mustChangePassword: false }
+            : { ...currentUser, mustChangePassword: false };
+          setCurrentUser(nextUser);
+          saveStoredAdminUser(nextUser);
+          // Garde la fenêtre ouverte pour afficher la confirmation.
+          setPasswordDialogOpen(true);
+        }}
+        onLogout={handleLogout}
+        onUnauthorized={handleLogout}
+      />
+</div>
   );
 }
