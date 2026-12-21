@@ -102,5 +102,5 @@ export default async function GoodieDetailPage({ params }: PageProps) {
     .filter((g) => g.id !== item.id)
     .slice(0, 3);
 
-  return <GoodieDetailClient item={item} relatedItems={relatedItems} />;
+  return <GoodieDetailClient key={item.id} item={item} relatedItems={relatedItems} />;
 }

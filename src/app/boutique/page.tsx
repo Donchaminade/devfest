@@ -254,6 +254,7 @@ export default function BoutiquePage() {
                 tabIndex={0}
                 onClick={() => router.push(productHref)}
                 onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     router.push(productHref);

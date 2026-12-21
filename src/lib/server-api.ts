@@ -3,11 +3,8 @@ import { getSiteUrl } from "./site-url";
 import { findGoodieBySlug } from "./goodies";
 import type { GoodieItem, GoodieStatus, LostFoundItem } from "./types";
 
-const DEFAULT_API_URL = "https://devfest-api.grosbit.com";
-
 export function getServerApiBase(): string {
-  const raw = process.env.NEXT_PUBLIC_API_URL || process.env.API_URL || DEFAULT_API_URL;
-  return raw.trim().replace(/\/+$/, "") || DEFAULT_API_URL;
+  return (process.env.NEXT_PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
 }
 
 /**
@@ -22,7 +19,8 @@ export function resolveAbsoluteImageUrl(url?: string | null): string {
   if (!trimmed) return fallback;
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   if (trimmed.startsWith("/uploads/")) {
-    return `${getServerApiBase()}${trimmed}`;
+    const apiBase = getServerApiBase();
+    return apiBase ? `${apiBase}${trimmed}` : `${siteUrl}${trimmed}`;
   }
   if (trimmed.startsWith("/")) {
     return `${siteUrl}${trimmed}`;
@@ -65,7 +63,8 @@ function resolveServerMediaUrl(url: string): string {
   if (!trimmed) return "";
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   if (trimmed.startsWith("/uploads/")) {
-    return `${getServerApiBase()}${trimmed}`;
+    const apiBase = getServerApiBase();
+    return apiBase ? `${apiBase}${trimmed}` : trimmed;
   }
   return trimmed;
 }
@@ -107,6 +106,7 @@ function normalizeServerGoodie(input: unknown, idx = 0): GoodieItem {
 
 export async function fetchServerLostFoundItems(): Promise<LostFoundItem[]> {
   const apiBase = getServerApiBase();
+  if (!apiBase) return [];
   try {
     const res = await fetch(`${apiBase}/lost-found`, {
       headers: { Accept: "application/json" },
@@ -161,18 +161,18 @@ export async function fetchServerLostFoundById(id: number): Promise<LostFoundIte
 
 export async function fetchServerGoodies(): Promise<GoodieItem[]> {
   const apiBase = getServerApiBase();
+  if (!apiBase) return SEED_GOODIES;
   try {
     const res = await fetch(`${apiBase}/goodies`, {
       headers: { Accept: "application/json" },
       cache: "no-store",
     });
-    if (!res.ok) return SEED_GOODIES;
+    if (!res.ok) return [];
     const json = await res.json();
     const rows = Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
-    if (rows.length === 0) return SEED_GOODIES;
     return rows.map((g: unknown, idx: number) => normalizeServerGoodie(g, idx));
   } catch {
-    return SEED_GOODIES;
+    return [];
   }
 }
 

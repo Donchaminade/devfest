@@ -613,7 +613,7 @@ export default function ObjetsPerdusPage() {
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState<"all" | LostFoundType>("all");
   const [eventFilter, setEventFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | LostFoundStatus>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | LostFoundStatus>("open");
   const [searchQuery, setSearchQuery] = useState("");
   const [declareOpen, setDeclareOpen] = useState(false);
   const [origin, setOrigin] = useState(() => getSiteUrl());

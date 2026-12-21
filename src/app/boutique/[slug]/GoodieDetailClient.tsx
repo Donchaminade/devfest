@@ -79,7 +79,17 @@ export function GoodieDetailClient({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    let cancelled = false;
     setShareUrl(`${window.location.origin}/boutique/${canonicalSlug}`);
+    setSelectedSize(defaultSize);
+    setQty(1);
+    setPromoInput("");
+    setAppliedPromo(null);
+    setPromoError(null);
+    setPromoLoading(false);
+    setOrderError(null);
+    setConfirmedOrder(null);
+    setLightboxOpen(false);
 
     const params = new URLSearchParams(window.location.search);
     const sizeParam = params.get("size");
@@ -92,12 +102,15 @@ export function GoodieDetailClient({
       setPromoInput(clean);
       const base = resolveGoodiePriceFcfa(item);
       void validatePromoCode(clean, base > 0 ? base : 10000).then((res) => {
-        if (res.ok) {
+        if (!cancelled && res.ok) {
           setAppliedPromo(res.data);
         }
       });
     }
-  }, [canonicalSlug, item]);
+    return () => {
+      cancelled = true;
+    };
+  }, [canonicalSlug, defaultSize, item]);
 
   useEffect(() => {
     if (!lightboxOpen) return;
