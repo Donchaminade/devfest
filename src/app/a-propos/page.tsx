@@ -2,10 +2,10 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowRight, Code2, Globe, HeartHandshake, Sparkles, Users } from "lucide-react";
+import { ArrowRight, Code2, Mail, HeartHandshake, Sparkles, Users } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
 import { BrandBars } from "@/components/apf/BrandBars";
-import { buildWhatsAppUrl, CONTACT_EMAIL } from "@/lib/seed-data";
+import { CONTACT_EMAIL } from "@/lib/seed-data";
 import { useSiteData } from "@/lib/store";
 
 export default function AProposPage() {
@@ -155,15 +155,13 @@ export default function AProposPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <a
-                href={buildWhatsAppUrl("Bonjour GDG Lomé, je souhaite entrer en contact avec l'équipe.")}
-                target="_blank"
-                rel="noopener noreferrer"
+              <Link
+                href="/contact"
                 className="inline-flex items-center gap-2 rounded-full bg-[#34A853] px-5 py-2.5 text-sm font-bold text-white"
               >
-                <Globe className="h-4 w-4" />
-                WhatsApp
-              </a>
+                <Mail className="h-4 w-4" />
+                Nous contacter
+              </Link>
               <Link
                 href="/nous-rejoindre"
                 className="inline-flex items-center gap-2 rounded-full bg-[#4285F4] px-5 py-2.5 text-sm font-bold text-white"

@@ -355,7 +355,7 @@ function buildMimeEmailPayload(array $baseHeaders, string $html, array $attachme
     ];
 }
 
-function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null, array $attachments = [], ?string $text = null): bool {
+function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null, array $attachments = [], ?string $text = null, ?string $replyTo = null): bool {
     $to = trim($to);
     if (!filter_var($to, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $to)) {
         return false;
@@ -463,7 +463,7 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
             'Date: ' . date('r'),
             'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $domain . '>',
             'From: ' . smtpEncodeHeader($fromName) . " <{$fromEmail}>",
-            'Reply-To: <' . $fromEmail . '>',
+            'Reply-To: <' . (($replyTo !== null && filter_var($replyTo, FILTER_VALIDATE_EMAIL) && !preg_match('/[\r\n]/', $replyTo)) ? trim($replyTo) : $fromEmail) . '>',
             "To: <{$to}>",
             'Subject: ' . smtpEncodeHeader($subject),
             'MIME-Version: 1.0',
@@ -504,7 +504,7 @@ function sendSmtpHtmlEmail(string $to, string $subject, string $html, ?string $u
     return $ok;
 }
 
-function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null, array $attachments = [], ?string $text = null): bool {
+function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsubscribeUrl = null, array $attachments = [], ?string $text = null, ?string $replyTo = null): bool {
     $to = trim($to);
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
         return false;
@@ -512,7 +512,7 @@ function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsub
     $from = envVal('ALERT_FROM_EMAIL', 'no-reply@gdglome.org');
     $baseHeaders = [
         'From: ' . smtpEncodeHeader('GDG Lomé') . " <{$from}>",
-        'Reply-To: info@gdglome.org',
+        'Reply-To: ' . (($replyTo !== null && filter_var($replyTo, FILTER_VALIDATE_EMAIL) && !preg_match('/[\r\n]/', $replyTo)) ? trim($replyTo) : 'info@gdglome.org'),
         'MIME-Version: 1.0',
     ];
     if ($unsubscribeUrl !== null && trim($unsubscribeUrl) !== '') {
@@ -551,7 +551,7 @@ function sendHtmlEmail(string $to, string $subject, string $html, ?string $unsub
     }
 
     if (smtpConfigured()) {
-        return sendSmtpHtmlEmail($to, $subject, $html, $unsubscribeUrl, $attachments, $text);
+        return sendSmtpHtmlEmail($to, $subject, $html, $unsubscribeUrl, $attachments, $text, $replyTo);
     }
 
     $mime = buildMimeEmailPayload($baseHeaders, $html, $attachments, $text);

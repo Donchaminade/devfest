@@ -85,6 +85,7 @@ const SITE_PAGES: PageDef[] = [
   { href: "/call-for-benevoles", title: "Call for Bénévoles", subtitle: "Rejoindre les cellules bénévoles", keywords: "volunteer benevolat" },
   { href: "/call-for-medias", title: "Call for Médias", subtitle: "Couvrir les événements GDG Lomé", keywords: "presse media" },
   { href: "/call-for-community-partners", title: "Call for Community Partners", subtitle: "Communautés et clubs partenaires", keywords: "communaute club" },
+  { href: "/contact", title: "Contact", subtitle: "Écrire à l'équipe GDG Lomé : formulaire, email, WhatsApp et réseaux sociaux", keywords: "contact contacter message email whatsapp linkedin instagram reseaux sociaux ecrire" },
   { href: "/mentions-legales", title: "Mentions légales", subtitle: "Éditeur, hébergement et propriété intellectuelle", keywords: "legal mentions legales editeur hebergement" },
   { href: "/confidentialite", title: "Confidentialité & RGPD", subtitle: "Politique de confidentialité et protection des données", keywords: "rgpd confidentialite donnees personnelles privacy vie privee" },
 ];

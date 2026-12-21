@@ -528,3 +528,29 @@ CREATE TABLE IF NOT EXISTS post_event_email_logs (
 -- ALTER TABLE site_settings ADD COLUMN maintenance_title VARCHAR(200) DEFAULT NULL;
 -- ALTER TABLE site_settings ADD COLUMN maintenance_message TEXT DEFAULT NULL;
 -- ALTER TABLE site_settings ADD COLUMN maintenance_eta VARCHAR(120) DEFAULT NULL;
+
+-- Page Contact : coordonnées & réseaux sociaux éditables depuis l'admin — migration douce idempotente dans lib/contact.php
+-- ALTER TABLE site_settings ADD COLUMN contact_email VARCHAR(190) NULL;
+-- ALTER TABLE site_settings ADD COLUMN contact_whatsapp VARCHAR(500) NULL;
+-- ALTER TABLE site_settings ADD COLUMN contact_location VARCHAR(200) NULL;
+-- ALTER TABLE site_settings ADD COLUMN contact_linkedin_url VARCHAR(500) NULL;
+-- ALTER TABLE site_settings ADD COLUMN contact_x_url VARCHAR(500) NULL;
+-- ALTER TABLE site_settings ADD COLUMN contact_instagram_url VARCHAR(500) NULL;
+-- ALTER TABLE site_settings ADD COLUMN contact_gdg_community_url VARCHAR(500) NULL;
+-- ALTER TABLE site_settings ADD COLUMN contact_github_url VARCHAR(500) NULL;
+
+-- Messages envoyés depuis le formulaire public /contact — création idempotente dans lib/contact.php
+CREATE TABLE IF NOT EXISTS contact_messages (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  email VARCHAR(190) NOT NULL,
+  subject VARCHAR(180) NOT NULL DEFAULT '',
+  message TEXT NOT NULL,
+  status ENUM('new','read','replied','archived') NOT NULL DEFAULT 'new',
+  ip_hash CHAR(64) NULL,
+  email_sent TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_contact_messages_status (status),
+  INDEX idx_contact_messages_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
