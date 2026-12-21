@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ChevronDown,
@@ -141,8 +141,9 @@ function initials(name: string | null, email: string | null): string {
 }
 
 function csvEscape(v: unknown): string {
-  const s = v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v);
-  return '"' + s.replace(/"/g, '""') + '"';
+  const raw = v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v);
+  const safe = /^[\t\r]|^[ \t\r\n]*[=+\-@]/.test(raw) ? "'" + raw : raw;
+  return '"' + safe.replace(/"/g, '""') + '"';
 }
 
 const FIELD_LABELS: Record<string, string> = {
@@ -229,7 +230,15 @@ export function AuditLogsManager({ authHeaders, onUnauthorized }: Props) {
     [debouncedSearch, userFilter, category, action, periodRange]
   );
 
+  const requestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
   const load = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const reqId = ++requestSeqRef.current;
+
     if (!API_URL) {
       setLoading(false);
       setError("Le journal d'activité nécessite une connexion à l'API.");
@@ -241,7 +250,9 @@ export function AuditLogsManager({ authHeaders, onUnauthorized }: Props) {
       const res = await fetch(API_URL + "/admin/audit-logs?" + buildQuery(page, PAGE_SIZE), {
         headers: authHeaders(),
         cache: "no-store",
+        signal: controller.signal,
       });
+      if (reqId !== requestSeqRef.current) return;
       if (res.status === 401) {
         onUnauthorized?.();
         return;
@@ -251,6 +262,7 @@ export function AuditLogsManager({ authHeaders, onUnauthorized }: Props) {
         return;
       }
       const json = await res.json().catch(() => null);
+      if (reqId !== requestSeqRef.current) return;
       if (!res.ok || !json?.ok) {
         setError(json?.error || "Impossible de charger le journal d'activité.");
         return;
@@ -261,14 +273,20 @@ export function AuditLogsManager({ authHeaders, onUnauthorized }: Props) {
       setFacets(data.facets);
       setStats(data.stats);
     } catch {
+      if (controller.signal.aborted || reqId !== requestSeqRef.current) return;
       setError("Connexion à l'API impossible. Vérifiez votre réseau puis réessayez.");
     } finally {
-      setLoading(false);
+      if (reqId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [API_URL, authHeaders, buildQuery, page, onUnauthorized]);
 
   useEffect(() => {
     void load();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [load]);
 
   useEffect(() => {
@@ -294,6 +312,7 @@ export function AuditLogsManager({ authHeaders, onUnauthorized }: Props) {
       const rows: AuditLogItem[] = [];
       let p = 1;
       let totalPages = 1;
+      let fetchedCount = 0;
       do {
         const res = await fetch(API_URL + "/admin/audit-logs?" + buildQuery(p, 1000), {
           headers: authHeaders(),
@@ -302,10 +321,12 @@ export function AuditLogsManager({ authHeaders, onUnauthorized }: Props) {
         if (!res.ok) throw new Error("export");
         const json = await res.json();
         const data = json.data as AuditResponse;
-        rows.push(...data.items);
+        const batch = Array.isArray(data.items) ? data.items : [];
+        rows.push(...batch);
+        fetchedCount = batch.length;
         totalPages = data.pagination.totalPages;
         p += 1;
-      } while (p <= totalPages && p <= 20);
+      } while (p <= totalPages && fetchedCount > 0);
 
       const header = [
         "Date (GMT, Lomé)",

@@ -99,20 +99,9 @@ function auditSub(string $s, int $start, ?int $len = null): string {
 }
 
 function auditClientIp(): string {
-    $candidates = [];
-    if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
-        $candidates[] = (string)$_SERVER['HTTP_CF_CONNECTING_IP'];
-    }
-    if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-        foreach (explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR']) as $part) {
-            $candidates[] = trim($part);
-        }
-    }
-    $candidates[] = (string)($_SERVER['REMOTE_ADDR'] ?? '');
-    foreach ($candidates as $ip) {
-        if ($ip !== '' && filter_var($ip, FILTER_VALIDATE_IP)) {
-            return substr($ip, 0, 64);
-        }
+    $ip = trim((string)($_SERVER['REMOTE_ADDR'] ?? ''));
+    if ($ip !== '' && filter_var($ip, FILTER_VALIDATE_IP)) {
+        return substr($ip, 0, 64);
     }
     return '';
 }

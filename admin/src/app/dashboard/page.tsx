@@ -215,25 +215,68 @@ function normalizeAdminEvent(
   };
 }
 
+function canAccessSection(id: SectionTab, u: AdminUserProfile): boolean {
+  if (id === "overview") return true;
+  if (u.role === "super_admin") return true;
+  if (id === "users") return false;
+  if (id === "audit-logs") return hasPermission(u, "view_audit_logs");
+  if (id === "ctas") return hasPermission(u, "manage_settings");
+  if (id === "automations") return hasPermission(u, "manage_automations");
+  if (u.role === "viewer") return true;
+  if (id === "events") return hasPermission(u, "manage_events");
+  if (id === "speakers") return hasPermission(u, "manage_speakers");
+  if (id === "sponsors") return hasPermission(u, "manage_sponsors");
+  if (id === "gallery") return hasPermission(u, "manage_gallery");
+  if (id === "volunteers") return hasPermission(u, "manage_volunteers");
+  if (id === "goodies") return hasPermission(u, "manage_goodies");
+  if (id === "archives") return hasPermission(u, "manage_archives");
+  if (id === "editions") return hasPermission(u, "manage_archives") || hasPermission(u, "manage_events");
+  if (id === "lost-found") return hasPermission(u, "manage_events");
+  if (id === "calls") return hasPermission(u, "manage_calls");
+  if (id === "newsletter") return hasPermission(u, "manage_newsletter");
+  return false;
+}
+
 export default function AdminDashboardPage() {
   const router = useRouter();
+  const [currentUser, setCurrentUser] = useState<AdminUserProfile>(
+    () => getStoredAdminUser() ?? DEFAULT_SUPER_ADMIN_USER
+  );
   const [tab, setTabState] = useState<SectionTab>("overview");
   // Navigation synchronisée avec ?section=… : un accès direct par URL reste possible et passe par le même contrôle de permission.
-  const setTab = useCallback((next: SectionTab) => {
-    setTabState(next);
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      if (next === "overview") url.searchParams.delete("section");
-      else url.searchParams.set("section", next);
-      window.history.replaceState(window.history.state, "", url.toString());
-    }
-  }, []);
+  const setTab = useCallback(
+    (next: SectionTab) => {
+      const target: SectionTab = canAccessSection(next, currentUser) ? next : "overview";
+      setTabState(target);
+      if (typeof window !== "undefined") {
+        const url = new URL(window.location.href);
+        if (target === "overview") url.searchParams.delete("section");
+        else url.searchParams.set("section", target);
+        window.history.replaceState(window.history.state, "", url.toString());
+      }
+    },
+    [currentUser]
+  );
   useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get("section");
     if (requested && Object.prototype.hasOwnProperty.call(TAB_LABELS, requested)) {
-      setTabState(requested as SectionTab);
+      const candidate = requested as SectionTab;
+      if (canAccessSection(candidate, currentUser)) {
+        setTabState(candidate);
+      } else {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("section");
+        window.history.replaceState(window.history.state, "", url.toString());
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (!canAccessSection(tab, currentUser)) {
+      setTab("overview");
+    }
+  }, [tab, currentUser, setTab]);
+  const hasCurrentSectionAccess = canAccessSection(tab, currentUser);
   const [mobileMenu, setMobileMenu] = useState(false);
   const desktopNavRef = useRef<HTMLElement | null>(null);
   const mobileNavRef = useRef<HTMLElement | null>(null);
@@ -322,33 +365,8 @@ export default function AdminDashboardPage() {
   const [apiSyncStatus, setApiSyncStatus] = useState<"idle" | "syncing" | "connected" | "error">(
     API_URL ? "syncing" : "idle"
   );
-  const [currentUser, setCurrentUser] = useState<AdminUserProfile>(
-    () => getStoredAdminUser() ?? DEFAULT_SUPER_ADMIN_USER
-  );
   const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   const mustChangePassword = Boolean(API_URL && currentUser.mustChangePassword);
-
-  const canAccessSection = (id: SectionTab, u: AdminUserProfile): boolean => {
-    if (id === "overview") return true;
-    if (u.role === "super_admin") return true;
-    if (id === "users") return false;
-    if (id === "audit-logs") return hasPermission(u, "view_audit_logs");
-    if (id === "ctas") return hasPermission(u, "manage_settings");
-    if (id === "automations") return hasPermission(u, "manage_automations");
-    if (u.role === "viewer") return true;
-    if (id === "events") return hasPermission(u, "manage_events");
-    if (id === "speakers") return hasPermission(u, "manage_speakers");
-    if (id === "sponsors") return hasPermission(u, "manage_sponsors");
-    if (id === "gallery") return hasPermission(u, "manage_gallery");
-    if (id === "volunteers") return hasPermission(u, "manage_volunteers");
-    if (id === "goodies") return hasPermission(u, "manage_goodies");
-    if (id === "archives") return hasPermission(u, "manage_archives");
-    if (id === "editions") return hasPermission(u, "manage_archives") || hasPermission(u, "manage_events");
-    if (id === "lost-found") return hasPermission(u, "manage_events");
-    if (id === "calls") return hasPermission(u, "manage_calls");
-    if (id === "newsletter") return hasPermission(u, "manage_newsletter");
-    return false;
-  };
 
   const visibleNavGroups = useMemo(() => {
     return NAV_GROUPS.map((grp) => ({
@@ -1433,7 +1451,9 @@ export default function AdminDashboardPage() {
               <Menu className="h-4 w-4" />
             </button>
             <div>
-              <h1 className="text-base font-bold text-[#161519]">{TAB_LABELS[tab]}</h1>
+              <h1 className="text-base font-bold text-[#161519]">
+                {TAB_LABELS[hasCurrentSectionAccess ? tab : "overview"]}
+              </h1>
               <p className="text-[11px] text-[#5F6368] hidden sm:block">
                 Administration GDG Lomé · Saison 2027
               </p>
@@ -1827,6 +1847,8 @@ export default function AdminDashboardPage() {
           )}
 
 
+          {hasCurrentSectionAccess && (
+            <>
           {/* CTAS */}
           {tab === "ctas" && (
             <div className="rounded-2xl border border-[#DFE4ED] bg-white p-5 space-y-4">
@@ -3350,6 +3372,8 @@ export default function AdminDashboardPage() {
               onNotify={notify}
               onUnauthorized={handleLogout}
             />
+          )}
+            </>
           )}
         </main>
       </div>
