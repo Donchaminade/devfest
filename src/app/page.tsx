@@ -219,7 +219,7 @@ export default function HomePage() {
 
           <h1 className="hero-title hero-title-home hero-title-photo mt-6 max-w-5xl text-white md:mt-6">
             <span className="block">GDG LOMÉ</span>
-            <span className="mt-[0.08em] block">
+            <span className="hero-title-line mt-[0.08em] block whitespace-nowrap">
               DEV
               <span className="relative inline-block">
                 FEST <span className="text-[#8AB4F8]">2027</span>
