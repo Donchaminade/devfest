@@ -58,6 +58,8 @@ export interface SiteSettings {
   whatsappCommunityUrl?: string;
   sponsorDeckUrl?: string;
   sponsorDeckEnabled?: boolean;
+  /** Boutique Goodies visible et ouverte aux commandes (true par défaut). */
+  boutiqueEnabled?: boolean;
   sponsorTiers?: SponsorTier[];
   homeCtas?: HomeCtaButton[];
   calls?: CallConfig[];

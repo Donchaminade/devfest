@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
+import { BoutiqueClosed } from "@/components/BoutiqueClosed";
 import { ShareMenu } from "@/components/ShareMenu";
 import { useSiteData } from "@/lib/store";
 import { validatePromoCode } from "@/lib/api";
@@ -34,7 +35,7 @@ const STATUS_FILTERS: ("Tous" | GoodieStatus)[] = [
 
 export default function BoutiquePage() {
   const router = useRouter();
-  const { goodies } = useSiteData();
+  const { goodies, settings } = useSiteData();
   const [statusFilter, setStatusFilter] = useState<"Tous" | GoodieStatus>("Tous");
   const [catFilter, setCatFilter] = useState<string>("Toutes");
   const [selectedSizes, setSelectedSizes] = useState<Record<string, string>>({});
@@ -89,6 +90,11 @@ export default function BoutiquePage() {
     setPromoInput("");
     setPromoError(null);
   };
+
+  // Hooks appelés avant ce retour anticipé.
+  if (settings.boutiqueEnabled === false) {
+    return <BoutiqueClosed />;
+  }
 
   const buildProductHref = (item: GoodieItem, chosenSize?: string): string => {
     const base = `/boutique/${getGoodieSlug(item)}`;

@@ -76,6 +76,12 @@ export function Navbar() {
     return pathname === href || pathname.startsWith(href + "/");
   };
 
+  // Boutique masquée uniquement quand l'admin l'a explicitement désactivée
+  // (true par défaut, donc aucun lien ne disparaît pendant le chargement).
+  const boutiqueEnabled = settings.boutiqueEnabled !== false;
+  const navLinks = boutiqueEnabled
+    ? NAV_LINKS
+    : NAV_LINKS.filter((item) => item.href !== "/boutique");
   const heroPrimaryCta = settings.homeCtas?.find((c) => c.id === "hero_primary");
   const heroPrimaryOn = !heroPrimaryCta || heroPrimaryCta.enabled !== false;
   const registrationOn = Boolean(settings.registrationActive && settings.registrationUrl && heroPrimaryOn);
@@ -98,7 +104,7 @@ export function Navbar() {
 
           <nav aria-label="Navigation principale" className="hidden min-[1240px]:block">
             <ul className="apf-nav-pill">
-              {NAV_LINKS.map((item) => {
+              {navLinks.map((item) => {
                 const active = isActive(item.href);
                 return (
                   <li key={item.href} className="shrink-0">
@@ -194,7 +200,7 @@ export function Navbar() {
             </div>
             <nav aria-label="Navigation mobile" className="relative flex flex-1 flex-col overflow-y-auto px-6 pb-10 pt-4">
               <ul className="flex flex-col gap-1">
-                {NAV_LINKS.map((item) => {
+                {navLinks.map((item) => {
                   const active = isActive(item.href);
                   return (
                     <li key={item.href}>

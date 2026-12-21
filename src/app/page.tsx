@@ -170,7 +170,13 @@ export default function HomePage() {
     ? settings.homeCtas
     : DEFAULT_SITE_SETTINGS.homeCtas!;
 
-  const findCta = (id: string) => ctas.find((c) => c.id === id);
+  const boutiqueEnabled = settings.boutiqueEnabled !== false;
+  const pointsToBoutique = (cta?: HomeCtaButton) =>
+    !!cta && /^\/boutique(\/|[?#]|$)/.test((cta.url || "").trim());
+  const findCta = (id: string) => {
+    const cta = ctas.find((c) => c.id === id);
+    return !boutiqueEnabled && pointsToBoutique(cta) ? undefined : cta;
+  };
   const heroPrimary = findCta("hero_primary");
   const heroSecondary = findCta("hero_secondary");
   const heroTertiary = findCta("hero_tertiary");

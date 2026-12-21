@@ -28,6 +28,8 @@ export interface AdminSettings {
   whatsappCommunityUrl?: string;
   sponsorDeckUrl?: string;
   sponsorDeckEnabled?: boolean;
+  /** Boutique Goodies visible et ouverte aux commandes (true par défaut). */
+  boutiqueEnabled?: boolean;
   sponsorTiers?: AdminSponsorTier[];
   homeCtas: HomeCtaButton[];
   volunteerRoles?: string[];
@@ -398,6 +400,7 @@ export const INITIAL_ADMIN_DATA: AdminDataBundle = {
     whatsappCommunityUrl: "https://chat.whatsapp.com/GdgLomeCommunity2027",
     sponsorDeckUrl: DEFAULT_SPONSOR_DECK_URL,
     sponsorDeckEnabled: true,
+    boutiqueEnabled: true,
     sponsorTiers: DEFAULT_SPONSOR_TIERS,
     homeCtas: [
       { id: "hero_primary", slot: "Hero · Bouton principal", label: "S'inscrire maintenant", url: "https://gdg.community.dev/gdg-lome/", enabled: true, openInNewTab: true },
