@@ -17,6 +17,7 @@ require_once __DIR__ . '/lib/post_event_emails.php';
 require_once __DIR__ . '/lib/legal.php';
 require_once __DIR__ . '/lib/maintenance.php';
 require_once __DIR__ . '/lib/contact.php';
+require_once __DIR__ . '/lib/impact.php';
 require_once __DIR__ . '/cron/run_reminders.php';
 
 function decodeJsonList($value): array {
@@ -2086,6 +2087,29 @@ try {
         $pdo->prepare('UPDATE contact_messages SET status = ? WHERE id = ?')->execute([$newStatus, $id]);
         $stmt->execute([$id]);
         jsonSuccess(contactMessageRow($stmt->fetch()));
+    }
+
+    // 3a-quinquies. Tableau d'impact public GDG Lomé (page /impact)
+    if ($method === 'GET' && $path === '/impact') {
+        header('Cache-Control: no-store, max-age=0');
+        jsonSuccess(impactPublicPayload($pdo));
+    }
+
+    // 3a-sexies. Impact communautaire (console d'administration)
+    if ($path === '/admin/impact') {
+        if ($method === 'GET') {
+            requireAdminUser($pdo);
+            jsonSuccess(impactAdminPayload($pdo));
+        }
+        if ($method === 'POST') {
+            impactUpsertEndpoint($pdo);
+        }
+    }
+    if (preg_match('#^/admin/impact/(\d+)$#', $path, $m) && in_array($method, ['PUT', 'PATCH', 'DELETE'], true)) {
+        if ($method === 'DELETE') {
+            impactDeleteEndpoint($pdo, (int)$m[1]);
+        }
+        impactUpdateEndpoint($pdo, (int)$m[1]);
     }
 
     // 3a. Pages légales publiques (Mentions légales, Politique de confidentialité & RGPD)
