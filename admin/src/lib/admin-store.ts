@@ -95,6 +95,8 @@ export interface AdminVolunteer {
   roles?: string[];
   cellules?: string[];
   eventIds?: string[];
+  /** E-mail facultatif utilisé pour les rappels staff. */
+  email?: string;
 }
 
 export interface AdminGoodie {
@@ -216,6 +218,13 @@ export interface AutomationRule {
   poster_url?: string | null;
   require_poster?: boolean;
   updated_at?: string | null;
+  /** Rappels récurrents (staff) : intervalle en jours, ex. 7 = tous les 7 jours. */
+  interval_days?: number | null;
+  is_recurring?: boolean;
+  is_countdown?: boolean;
+  last_run_at?: string | null;
+  next_run_at?: string | null;
+  audience_count?: number;
 }
 
 export interface AutomationLog {

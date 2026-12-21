@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../lib/notifier.php';
 require_once __DIR__ . '/../lib/xai.php';
+require_once __DIR__ . '/../lib/staff_reminders.php';
 
 function runEventReminders(PDO $pdo): array {
     ensureAutomationsReady($pdo);
@@ -231,6 +232,17 @@ function runEventReminders(PDO $pdo): array {
             }
         } catch (Throwable $e) {
             error_log('[gdg-lome-cron] xaiMaybeRunMonthlyRegen error: ' . $e->getMessage());
+        }
+    }
+
+    // Rappels récurrents du staff (hebdomadaire tous les 7 jours, compte à rebours tous les 10 jours).
+    if (function_exists('runStaffRecurringReminders')) {
+        try {
+            foreach (runStaffRecurringReminders($pdo) as $staffRes) {
+                $fired[] = $staffRes;
+            }
+        } catch (Throwable $e) {
+            error_log('[gdg-lome-cron] runStaffRecurringReminders error: ' . $e->getMessage());
         }
     }
 

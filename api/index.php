@@ -9,6 +9,7 @@ require_once __DIR__ . '/lib/notifier.php';
 require_once __DIR__ . '/lib/mailerlite.php';
 require_once __DIR__ . '/lib/xai.php';
 require_once __DIR__ . '/lib/audit.php';
+require_once __DIR__ . '/lib/staff_reminders.php';
 require_once __DIR__ . '/cron/run_reminders.php';
 
 function decodeJsonList($value): array {
@@ -27,6 +28,7 @@ function ensureVolunteerTaxonomyColumns(PDO $pdo): void {
         ['volunteers', 'cellules_json', 'JSON NULL'],
         ['site_settings', 'volunteer_roles_json', 'JSON NULL'],
         ['site_settings', 'volunteer_cellules_json', 'JSON NULL'],
+        ['volunteers', 'email', 'VARCHAR(190) NULL'],
     ];
     foreach ($alters as $item) {
         [$table, $column, $definition] = $item;
@@ -64,6 +66,30 @@ function mapVolunteerRow(array $row): array {
         'missions' => decodeJsonList($row['missions_json'] ?? null),
         'socials' => !empty($row['socials_json']) ? json_decode((string)$row['socials_json'], true) : new stdClass(),
     ];
+}
+
+/** L'email d'un bénévole (rappels staff) n'est jamais exposé publiquement. */
+function volunteerEmailFromBody(array $b): ?string {
+    $email = strtolower(trim((string)($b['email'] ?? '')));
+    return $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null;
+}
+
+function volunteerViewerCanSeeEmails(PDO $pdo): bool {
+    if (getBearerToken() === null) return false;
+    try {
+        $claims = verifyJwt(getBearerToken());
+        if ($claims === null) return false;
+        $sub = (string)($claims['sub'] ?? '');
+        if ($sub === 'env-admin') return true;
+        $stmt = $pdo->prepare('SELECT * FROM admins WHERE id = ? LIMIT 1');
+        $stmt->execute([(int)$sub]);
+        $row = $stmt->fetch();
+        if (!$row || !(bool)($row['active'] ?? 1)) return false;
+        $u = formatAdminUserRow($row);
+        return $u['role'] === 'super_admin' || !empty($u['permissions']['manage_volunteers']) || !empty($u['permissions']['manage_automations']);
+    } catch (Throwable $e) {
+        return false;
+    }
 }
 
 function decodeJsonArray($value): array {
@@ -1426,7 +1452,12 @@ try {
     if ($path === '/volunteers') {
         if ($method === 'GET') {
             ensureVolunteerTaxonomyColumns($pdo);
-            $rows = array_map('mapVolunteerRow', $pdo->query('SELECT * FROM volunteers ORDER BY is_example ASC, name ASC')->fetchAll());
+            $withEmail = volunteerViewerCanSeeEmails($pdo);
+            $rows = array_map(function ($row) use ($withEmail) {
+                $m = mapVolunteerRow($row);
+                if ($withEmail) $m['email'] = !empty($row['email']) ? (string)$row['email'] : '';
+                return $m;
+            }, $pdo->query('SELECT * FROM volunteers ORDER BY is_example ASC, name ASC')->fetchAll());
             if (!empty($_GET['cellule'])) {
                 $cel = (string)$_GET['cellule'];
                 $rows = array_values(array_filter($rows, fn($v) => in_array($cel, $v['cellules'], true) || $v['cellule'] === $cel));
@@ -1445,8 +1476,8 @@ try {
             ensureVolunteerTaxonomyColumns($pdo);
             [$role, $cellule, $roles, $cellules] = volunteerListsFromBody($b);
             $stmt = $pdo->prepare(
-                'INSERT INTO volunteers (id, slug, name, role, badge, is_example, photo, cellule, roles_json, cellules_json, editions_json, bio, contribution, missions_json, socials_json)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                'INSERT INTO volunteers (id, slug, name, role, badge, is_example, photo, cellule, roles_json, cellules_json, editions_json, bio, contribution, missions_json, socials_json, email)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
             );
             $stmt->execute([
                 $id, $slug, (string)($b['name'] ?? ''), $role,
@@ -1454,7 +1485,7 @@ try {
                 (string)($b['photo'] ?? ''), $cellule, json_encode($roles), json_encode($cellules),
                 json_encode($b['editions'] ?? []), (string)($b['bio'] ?? ''),
                 (string)($b['contribution'] ?? ''), json_encode($b['missions'] ?? []),
-                json_encode($b['socials'] ?? new stdClass()),
+                json_encode($b['socials'] ?? new stdClass()), volunteerEmailFromBody($b),
             ]);
             jsonSuccess(['id' => $id, 'slug' => $slug], 201);
         }
@@ -1484,6 +1515,11 @@ try {
                 (string)($b['contribution'] ?? ''), json_encode($b['missions'] ?? []),
                 json_encode($b['socials'] ?? new stdClass()), $key, $key,
             ]);
+            // Email facultatif : mis à jour seulement s'il est transmis (les anciens clients ne l'effacent pas).
+            if (array_key_exists('email', $b)) {
+                $em = $pdo->prepare('UPDATE volunteers SET email = ? WHERE id = ? OR slug = ?');
+                $em->execute([volunteerEmailFromBody($b), $key, $key]);
+            }
             jsonSuccess(['updated' => true]);
         }
         if ($method === 'DELETE') {
@@ -1578,13 +1614,23 @@ try {
         requirePermission($pdo, 'manage_automations');
         ensureAutomationsReady($pdo);
         if ($method === 'GET') {
+            ensureStaffRemindersReady($pdo);
             $rows = $pdo->query('SELECT * FROM automation_rules ORDER BY id ASC')->fetchAll();
-            jsonSuccess(array_map('formatAutomationRow', $rows));
+            jsonSuccess(enrichAutomationRowsWithStaffInfo($pdo, array_map('formatAutomationRow', $rows)));
         }
         if ($method === 'POST') {
             $b = readJsonBody();
+            ensureStaffRemindersReady($pdo);
             $triggerType = trim((string)($b['trigger_type'] ?? $b['type'] ?? 'event_j_minus'));
             $ruleKey = trim((string)($b['rule_key'] ?? '')) ?: null;
+            $intervalRaw = $b['interval_days'] ?? $b['intervalDays'] ?? $b['interval'] ?? null;
+            $intervalDays = normalizeIntervalDays($intervalRaw);
+            if ($intervalDays === false) {
+                jsonError("Intervalle invalide : indiquez un nombre de jours entre 1 et 365.", 422);
+            }
+            if ($intervalDays !== null && !in_array($triggerType, ['staff_recurring', 'staff_countdown', 'recurring_interval'], true)) {
+                $triggerType = !empty($b['is_countdown']) ? 'staff_countdown' : 'staff_recurring';
+            }
             $stmt = $pdo->prepare(
                 'INSERT INTO automation_rules (rule_key, name, trigger_type, category, description, enabled, days_before, channel, target, template_subject, template_body, cta_label, cta_url, poster_url, require_poster)
                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
@@ -1606,8 +1652,18 @@ try {
                 $b['poster_url'] ?? $b['posterUrl'] ?? null,
                 !empty($b['require_poster'] ?? $b['requirePoster'] ?? false) ? 1 : 0,
             ]);
-            jsonSuccess(['id' => (int)$pdo->lastInsertId()], 201);
+            $newId = (int)$pdo->lastInsertId();
+            if ($intervalDays !== null) {
+                $pdo->prepare('UPDATE automation_rules SET interval_days = ? WHERE id = ?')->execute([$intervalDays, $newId]);
+            }
+            jsonSuccess(['id' => $newId], 201);
         }
+    }
+
+    // Compte à rebours DevFest (même calcul que le hero) + audience staff, pour la console.
+    if ($method === 'GET' && ($path === '/automations/staff-countdown' || $path === '/admin/automations/staff-countdown')) {
+        requirePermission($pdo, 'manage_automations');
+        jsonSuccess(staffCountdownPublicPayload($pdo));
     }
 
     if (preg_match('#^/(?:admin/)?automations/(\d+)/preview$#', $path, $m) && $method === 'POST') {
@@ -1715,6 +1771,15 @@ try {
                 : (array_key_exists('requirePoster', $b) ? (!empty($b['requirePoster']) ? 1 : 0) : (int)$cur['require_poster']);
             $category = array_key_exists('category', $b) ? (string)$b['category'] : (string)($cur['category'] ?? 'events');
             $description = array_key_exists('description', $b) ? (string)$b['description'] : ($cur['description'] ?? null);
+            ensureStaffRemindersReady($pdo);
+            $intervalUpdate = null;
+            $hasInterval = array_key_exists('interval_days', $b) || array_key_exists('intervalDays', $b) || array_key_exists('interval', $b);
+            if ($hasInterval) {
+                $intervalUpdate = normalizeIntervalDays($b['interval_days'] ?? $b['intervalDays'] ?? $b['interval'] ?? null);
+                if ($intervalUpdate === false) {
+                    jsonError("Intervalle invalide : indiquez un nombre de jours entre 1 et 365.", 422);
+                }
+            }
 
             $stmt = $pdo->prepare(
                 'UPDATE automation_rules
@@ -1737,9 +1802,13 @@ try {
                 $requirePoster,
                 $ruleId,
             ]);
+            if ($hasInterval && isStaffRecurringRule($cur)) {
+                $pdo->prepare('UPDATE automation_rules SET interval_days = ? WHERE id = ?')->execute([$intervalUpdate, $ruleId]);
+            }
             $curStmt->execute([$ruleId]);
             $updatedRow = $curStmt->fetch();
-            jsonSuccess(['updated' => true, 'rule' => $updatedRow ? formatAutomationRow($updatedRow) : null]);
+            $formatted = $updatedRow ? enrichAutomationRowsWithStaffInfo($pdo, [formatAutomationRow($updatedRow)])[0] : null;
+            jsonSuccess(['updated' => true, 'rule' => $formatted]);
         }
         if ($method === 'DELETE') {
             requirePermission($pdo, 'can_delete');

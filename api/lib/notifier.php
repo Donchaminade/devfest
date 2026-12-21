@@ -1785,6 +1785,51 @@ function getAutomationSampleVars(): array {
 function renderAutomationEmailPreview(array $rule, array $overrides = []): array {
     $vars = getAutomationSampleVars();
 
+    // Rappels récurrents staff : variables du compte à rebours réelles (même calcul que le hero public).
+    if (is_file(__DIR__ . '/staff_reminders.php')) {
+        require_once __DIR__ . '/staff_reminders.php';
+        if (function_exists('isStaffRecurringRule') && isStaffRecurringRule($rule)) {
+            try {
+                $c = devfestCountdownVars(getDb());
+                $vars = array_merge($vars, $c, [
+                    'prenom' => 'Afi',
+                    'name' => 'Afi Staff',
+                    'event_title' => $c['edition_name'],
+                ]);
+            } catch (Throwable $e) {
+                // valeurs d'exemple conservées
+            }
+            $vars += ['countdown_label' => 'J-X', 'jours_restants' => '', 'days_remaining' => '', 'edition_name' => 'DevFest Lomé'];
+            $rawSubject = (string)($overrides['subject'] ?? $overrides['template_subject'] ?? $rule['template_subject'] ?? '');
+            $rawBody = (string)($overrides['body'] ?? $overrides['template_body'] ?? $rule['template_body'] ?? '');
+            $subject = renderTemplate($rawSubject, $vars);
+            $body = renderTemplate($rawBody, $vars);
+            $ctaLabel = renderTemplate((string)($overrides['ctaLabel'] ?? $overrides['cta_label'] ?? $rule['cta_label'] ?? ''), $vars);
+            $ctaUrl = renderTemplate((string)($overrides['ctaUrl'] ?? $overrides['cta_url'] ?? $rule['cta_url'] ?? ''), $vars);
+            $posterUrl = $overrides['posterUrl'] ?? $overrides['poster_url'] ?? ($rule['poster_url'] ?? null);
+            $posterUrl = is_string($posterUrl) && trim($posterUrl) !== '' ? resolvePublicAssetUrl(trim($posterUrl)) : null;
+            $isCountdown = isStaffCountdownRule(array_merge($rule, ['template_subject' => $rawSubject, 'template_body' => $rawBody]));
+            $html = buildGdgEmailHtml([
+                'title' => $subject,
+                'badge' => $isCountdown ? ((string)$vars['countdown_label'] . ' · Compte à rebours DevFest') : 'Staff DevFest · Rappel hebdomadaire',
+                'badgeColor' => $isCountdown ? '#EA4335' : '#34A853',
+                'body' => $body,
+                'posterUrl' => $posterUrl,
+                'ctaLabel' => $ctaLabel,
+                'ctaUrl' => $ctaUrl,
+                'ctaColor' => $isCountdown ? '#EA4335' : '#34A853',
+            ]);
+            return [
+                'subject' => $subject,
+                'body' => $body,
+                'ctaLabel' => $ctaLabel,
+                'ctaUrl' => $ctaUrl,
+                'posterUrl' => $posterUrl,
+                'html' => $html,
+            ];
+        }
+    }
+
     $rawSubject = (string)($overrides['subject'] ?? $overrides['template_subject'] ?? $rule['template_subject'] ?? '[GDG Lomé] Notification');
     $rawBody = (string)($overrides['body'] ?? $overrides['template_body'] ?? $rule['template_body'] ?? '');
     $rawCtaLabel = (string)($overrides['ctaLabel'] ?? $overrides['cta_label'] ?? $rule['cta_label'] ?? '');

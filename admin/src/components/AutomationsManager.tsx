@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   Edit3,
@@ -19,6 +19,11 @@ import {
   Bot,
   Loader2,
   RotateCcw,
+  CalendarClock,
+  Hourglass,
+  Plus,
+  Repeat,
+  Users,
 } from "lucide-react";
 import type { AutomationCategory, AutomationRule } from "@/lib/admin-store";
 import { AiSettingsManager } from "./AiSettingsManager";
@@ -99,6 +104,53 @@ const DYNAMIC_VARIABLES: { token: string; label: string }[] = [
   { token: "{{goodie_name}}", label: "{{goodie_name}}" },
 ];
 
+const STAFF_VARIABLES: { token: string; label: string }[] = [
+  { token: "{{prenom}}", label: "{{prenom}}" },
+  { token: "{{jours_restants}}", label: "{{jours_restants}}" },
+  { token: "{{countdown_label}}", label: "{{countdown_label}}" },
+  { token: "{{edition_name}}", label: "{{edition_name}}" },
+  { token: "{{event_date}}", label: "{{event_date}}" },
+];
+
+interface StaffCountdownInfo {
+  daysRemaining: number;
+  label: string;
+  editionName: string;
+  eventDate: string;
+  target: string;
+  source: string;
+  passed: boolean;
+  staffAudienceCount: number;
+}
+
+function isRecurringRule(rule: AutomationRule): boolean {
+  return (
+    Boolean(rule.is_recurring) ||
+    (rule.interval_days !== null && rule.interval_days !== undefined) ||
+    ["staff_recurring", "staff_countdown", "recurring_interval"].includes(rule.trigger_type)
+  );
+}
+
+function formatIntervalLabel(days: number | null | undefined): string {
+  if (!days || days < 1) return "Récurrent";
+  if (days === 1) return "Tous les jours";
+  if (days === 7) return "Tous les 7 jours (chaque semaine)";
+  return "Tous les " + days + " jours";
+}
+
+function formatAudienceLabel(rule: AutomationRule): string {
+  const t = (rule.target || "").trim().toLowerCase();
+  if (!t || t === "staff" || !t.includes("@")) return "Staff (bénévoles & organisateurs)";
+  return rule.target;
+}
+
+function formatRunDate(value: string | null | undefined): string {
+  if (!value) return "";
+  const d = new Date(value.replace(" ", "T") + (value.endsWith("Z") ? "" : "Z"));
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString("fr-FR", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
 const SAMPLE_VARS: Record<string, string> = {
   prenom: "Kofi",
   name: "Kofi Mensah",
@@ -133,9 +185,9 @@ function inferCategory(rule: AutomationRule): AutomationCategory {
   return "events";
 }
 
-function interpolateTemplate(tpl: string): string {
+function interpolateTemplate(tpl: string, extra?: Record<string, string>): string {
   let out = tpl || "";
-  for (const [k, v] of Object.entries(SAMPLE_VARS)) {
+  for (const [k, v] of Object.entries({ ...SAMPLE_VARS, ...(extra || {}) })) {
     out = out.split("{{" + k + "}}").join(v);
   }
   return out;
@@ -258,6 +310,20 @@ export function AutomationsManager({
   const [draftCtaUrl, setDraftCtaUrl] = useState("");
   const [draftPosterUrl, setDraftPosterUrl] = useState("");
   const [draftRequirePoster, setDraftRequirePoster] = useState(false);
+  const [draftIntervalDays, setDraftIntervalDays] = useState<number>(7);
+  const [draftAudience, setDraftAudience] = useState<"staff" | "custom">("staff");
+  const [draftTargetEmail, setDraftTargetEmail] = useState("");
+  const [staffInfo, setStaffInfo] = useState<StaffCountdownInfo | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [newRule, setNewRule] = useState({
+    name: "",
+    interval: "7",
+    kind: "staff_recurring" as "staff_recurring" | "staff_countdown",
+    subject: "",
+    body: "",
+  });
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createSaving, setCreateSaving] = useState(false);
   const [previewMode, setPreviewMode] = useState<"desktop" | "mobile">("desktop");
   const [saving, setSaving] = useState(false);
   const [uploadingPoster, setUploadingPoster] = useState(false);
@@ -317,8 +383,40 @@ export function AutomationsManager({
     });
   }, [automations, categoryFilter, onlyActive, searchQuery]);
 
+  useEffect(() => {
+    if (!apiUrl) return;
+    let cancelled = false;
+    fetch(apiUrl.replace(/\/+$/, "") + "/admin/automations/staff-countdown", {
+      headers: getAuthHeaders(),
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.ok && json.data) setStaffInfo(json.data as StaffCountdownInfo);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [apiUrl, automations.length]);
+
+  const liveVars = useMemo<Record<string, string>>((): Record<string, string> => {
+    if (!staffInfo) return {};
+    return {
+      jours_restants: String(staffInfo.daysRemaining),
+      days_remaining: String(staffInfo.daysRemaining),
+      countdown_label: staffInfo.label,
+      edition_name: staffInfo.editionName,
+      event_date: staffInfo.eventDate,
+    };
+  }, [staffInfo]);
+
   const openEditor = (rule: AutomationRule, focusTest = false) => {
     setEditingRule(rule);
+    setDraftIntervalDays(rule.interval_days && rule.interval_days > 0 ? rule.interval_days : 7);
+    const tgt = (rule.target || "").trim().toLowerCase();
+    setDraftAudience(!tgt || tgt === "staff" || !tgt.includes("@") ? "staff" : "custom");
+    setDraftTargetEmail(tgt.includes("@") ? rule.target : "");
     setDraftName(rule.name);
     setDraftEnabled(Boolean(rule.enabled));
     setDraftSubject(rule.template_subject || "");
@@ -453,6 +551,15 @@ export function AutomationsManager({
         cta_url: draftCtaUrl.trim() || null,
         poster_url: draftPosterUrl.trim() || null,
         require_poster: draftRequirePoster,
+        ...(isRecurringRule(editingRule)
+          ? {
+              interval_days: Math.max(1, Math.min(365, Math.round(draftIntervalDays) || 1)),
+              target:
+                draftAudience === "custom" && draftTargetEmail.trim()
+                  ? draftTargetEmail.trim()
+                  : "staff",
+            }
+          : {}),
       };
       await onSaveRule(updated);
       setEditingRule(updated);
@@ -509,18 +616,83 @@ export function AutomationsManager({
     }
   };
 
-  const liveSubject = useMemo(() => interpolateTemplate(draftSubject), [draftSubject]);
+  const handleCreateRecurring = async () => {
+    if (isReadOnly || createSaving) return;
+    const interval = Number(newRule.interval);
+    if (!newRule.name.trim()) {
+      setCreateError("Donnez un nom à l'automatisation.");
+      return;
+    }
+    if (!Number.isInteger(interval) || interval < 1 || interval > 365) {
+      setCreateError("L'intervalle doit être un nombre de jours entre 1 et 365.");
+      return;
+    }
+    if (!apiUrl) {
+      setCreateError("Connexion serveur indisponible.");
+      return;
+    }
+    setCreateSaving(true);
+    setCreateError(null);
+    try {
+      const countdown = newRule.kind === "staff_countdown";
+      const res = await fetch(apiUrl.replace(/\/+$/, "") + "/admin/automations", {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          name: newRule.name.trim(),
+          trigger_type: newRule.kind,
+          category: "community",
+          description: countdown
+            ? "Rappel récurrent du compte à rebours DevFest envoyé au staff."
+            : "Rappel récurrent envoyé au staff (bénévoles & organisateurs).",
+          enabled: false,
+          interval_days: interval,
+          channel: "email",
+          target: "staff",
+          template_subject:
+            newRule.subject.trim() ||
+            (countdown
+              ? "[{{countdown_label}}] {{jours_restants}} jours avant {{edition_name}}"
+              : "[GDG Lomé] Point staff · {{edition_name}}"),
+          template_body:
+            newRule.body.trim() ||
+            (countdown
+              ? "Bonjour {{prenom}},\n\n{{countdown_label}} avant {{edition_name}} : il reste {{jours_restants}} jours avant le {{event_date}}.\n\nL'équipe organisatrice GDG Lomé"
+              : "Bonjour {{prenom}},\n\nMerci pour ton engagement ! N'hésite pas à faire des propositions aux organisateurs.\n\nChefs de cellule : pensez à partager vos plannings avec les organisateurs et à en assurer le suivi.\n\nL'équipe organisatrice GDG Lomé"),
+          cta_label: "Voir le site du DevFest",
+          cta_url: "https://devfest-beta.vercel.app",
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        setCreateError(json?.error || "Création impossible pour le moment.");
+        return;
+      }
+      setCreating(false);
+      setNewRule({ name: "", interval: "7", kind: "staff_recurring", subject: "", body: "" });
+      onNotify("Automatisation récurrente créée (en pause).");
+      if (typeof window !== "undefined") window.setTimeout(() => window.location.reload(), 600);
+    } catch {
+      setCreateError("Erreur réseau lors de la création.");
+    } finally {
+      setCreateSaving(false);
+    }
+  };
+
+  const recurringRules = useMemo(() => automations.filter(isRecurringRule), [automations]);
+
+  const liveSubject = useMemo(() => interpolateTemplate(draftSubject, liveVars), [draftSubject, liveVars]);
   const livePreviewHtml = useMemo(() => {
     if (!editingRule) return "";
     return buildLiveEmailHtml({
-      subject: interpolateTemplate(draftSubject),
-      body: interpolateTemplate(draftBody),
-      ctaLabel: interpolateTemplate(draftCtaLabel),
-      ctaUrl: interpolateTemplate(draftCtaUrl),
+      subject: interpolateTemplate(draftSubject, liveVars),
+      body: interpolateTemplate(draftBody, liveVars),
+      ctaLabel: interpolateTemplate(draftCtaLabel, liveVars),
+      ctaUrl: interpolateTemplate(draftCtaUrl, liveVars),
       posterUrl: resolvePosterForPreview(draftPosterUrl, apiUrl),
       category: inferCategory(editingRule),
     });
-  }, [editingRule, draftSubject, draftBody, draftCtaLabel, draftCtaUrl, draftPosterUrl, apiUrl]);
+  }, [editingRule, draftSubject, draftBody, draftCtaLabel, draftCtaUrl, draftPosterUrl, apiUrl, liveVars]);
 
   return (
     <div className="space-y-5">
@@ -662,6 +834,58 @@ export function AutomationsManager({
         </div>
       </div>
 
+      {/* Rappels récurrents du staff */}
+      {recurringRules.length > 0 && (
+        <div className="rounded-2xl border border-[#DFE4ED] bg-white p-4">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div className="min-w-0">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-[#111827]">
+                <Repeat className="h-4 w-4 text-[#34A853]" />
+                Rappels récurrents du staff
+              </h3>
+              <p className="mt-0.5 text-xs text-[#5F6368]">
+                Envoyés automatiquement aux bénévoles (avec e-mail renseigné) et aux organisateurs actifs, sans doublon.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {staffInfo && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-1 text-xs font-semibold text-[#111827]">
+                  <Hourglass className="h-3.5 w-3.5 text-[#EA4335]" />
+                  {staffInfo.passed ? "DevFest passé" : staffInfo.label} · {staffInfo.editionName}
+                </span>
+              )}
+              {staffInfo && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-1 text-xs font-semibold text-[#111827]">
+                  <Users className="h-3.5 w-3.5 text-[#4285F4]" />
+                  {staffInfo.staffAudienceCount} destinataire{staffInfo.staffAudienceCount > 1 ? "s" : ""} staff
+                </span>
+              )}
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreating(true);
+                    setCreateError(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFE4ED] bg-white px-3 py-1.5 text-xs font-semibold text-[#111827] transition hover:bg-[#F8FAFC]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Nouveau rappel récurrent
+                </button>
+              )}
+            </div>
+          </div>
+          {staffInfo && (
+            <p className="mt-2 text-[11px] text-[#6B7280]">
+              Compte à rebours calculé comme sur le hero du site : {staffInfo.daysRemaining} jour
+              {Math.abs(staffInfo.daysRemaining) > 1 ? "s" : ""} avant le {staffInfo.eventDate}
+              {staffInfo.source === "edition" ? " (date de l'édition DevFest)" : ""}. Les rappels du compte à rebours
+              s&apos;arrêtent une fois la date passée.
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Automation Cards Grid */}
       {filteredRules.length === 0 ? (
         <div className="rounded-2xl border border-[#DFE4ED] bg-white p-10 text-center">
@@ -671,18 +895,19 @@ export function AutomationsManager({
           </p>
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2 [&>*]:min-w-0">
           {filteredRules.map((rule) => {
             const cat = inferCategory(rule);
             const meta = CATEGORY_META[cat];
-            const timing = formatTimingBadge(rule.days_before);
+            const timing = isRecurringRule(rule) ? null : formatTimingBadge(rule.days_before);
+            const recurring = isRecurringRule(rule);
             const showPosterControls =
               rule.trigger_type === "event_j_minus" || Boolean(rule.poster_url);
 
             return (
               <div
                 key={rule.id}
-                className="flex flex-col justify-between rounded-2xl border border-[#DFE4ED] bg-white p-4 transition hover:border-[#C5D0E0]"
+                className="flex min-w-0 flex-col justify-between rounded-2xl border border-[#DFE4ED] bg-white p-4 transition hover:border-[#C5D0E0]"
               >
                 <div className="space-y-3">
                   {/* Card Top Row */}
@@ -701,6 +926,12 @@ export function AutomationsManager({
                       {timing && (
                         <span className="rounded-full border border-[#DFE4ED] bg-[#F8FAFC] px-2 py-0.5 text-[10px] font-bold text-[#374151]">
                           {timing}
+                        </span>
+                      )}
+                      {recurring && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#DFE4ED] bg-[#F8FAFC] px-2 py-0.5 text-[10px] font-bold text-[#374151]">
+                          <Repeat className="h-3 w-3" />
+                          {formatIntervalLabel(rule.interval_days)}
                         </span>
                       )}
                     </div>
@@ -733,13 +964,37 @@ export function AutomationsManager({
                     )}
                   </div>
 
+                  {recurring && (
+                    <div className="grid gap-1.5 rounded-xl border border-[#EAEEF5] bg-white px-3 py-2 text-[11px] text-[#374151] sm:grid-cols-2">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="h-3.5 w-3.5 shrink-0 text-[#4285F4]" />
+                        <span className="truncate">
+                          {formatAudienceLabel(rule)}
+                          {typeof rule.audience_count === "number" ? " · " + rule.audience_count : ""}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <CalendarClock className="h-3.5 w-3.5 shrink-0 text-[#5F6368]" />
+                        <span className="truncate">
+                          {rule.last_run_at ? "Dernier envoi : " + formatRunDate(rule.last_run_at) : "Pas encore envoyé"}
+                        </span>
+                      </span>
+                      {rule.is_countdown && staffInfo && (
+                        <span className="inline-flex items-center gap-1.5 sm:col-span-2">
+                          <Hourglass className="h-3.5 w-3.5 shrink-0 text-[#EA4335]" />
+                          Aperçu : {staffInfo.label} ({staffInfo.daysRemaining} jours restants)
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {/* Subject Preview Pill */}
                   <div className="rounded-xl border border-[#EAEEF5] bg-[#F8FAFC] px-3 py-2">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-[#6B7280]">
                       Objet de l&apos;email
                     </p>
                     <p className="mt-0.5 truncate text-xs font-medium text-[#1F2937]">
-                      {rule.template_subject}
+                      {recurring ? interpolateTemplate(rule.template_subject, liveVars) : rule.template_subject}
                     </p>
                   </div>
 
@@ -873,6 +1128,91 @@ export function AutomationsManager({
             <div className="grid flex-1 overflow-y-auto lg:grid-cols-12">
               {/* LEFT: Editor */}
               <div className="space-y-4 border-b border-[#DFE4ED] p-5 lg:col-span-6 lg:border-b-0 lg:border-r lg:overflow-y-auto">
+                {isRecurringRule(editingRule) && (
+                  <div className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-3 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#111827]">
+                        <Repeat className="h-3.5 w-3.5 text-[#34A853]" />
+                        Rappel récurrent · {formatIntervalLabel(draftIntervalDays)}
+                      </span>
+                      {editingRule.is_countdown && staffInfo && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#DFE4ED] bg-white px-2 py-0.5 text-[11px] font-bold text-[#111827]">
+                          <Hourglass className="h-3 w-3 text-[#EA4335]" />
+                          {staffInfo.label}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <label htmlFor="staff-interval" className="block text-[11px] font-bold text-[#374151]">
+                          Fréquence (jours entre deux envois)
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            id="staff-interval"
+                            type="number"
+                            min={1}
+                            max={365}
+                            disabled={isReadOnly}
+                            value={draftIntervalDays}
+                            onChange={(e) => setDraftIntervalDays(Number(e.target.value))}
+                            className="w-20 rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#4285F4] focus:outline-none"
+                          />
+                          {[7, 10, 14, 30].map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              disabled={isReadOnly}
+                              onClick={() => setDraftIntervalDays(n)}
+                              className={
+                                "rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition " +
+                                (draftIntervalDays === n
+                                  ? "border-[#111827] bg-[#111827] text-white"
+                                  : "border-[#DFE4ED] bg-white text-[#374151] hover:bg-[#F1F5F9]")
+                              }
+                            >
+                              {n} j
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label htmlFor="staff-audience" className="block text-[11px] font-bold text-[#374151]">
+                          Destinataires
+                        </label>
+                        <select
+                          id="staff-audience"
+                          disabled={isReadOnly}
+                          value={draftAudience}
+                          onChange={(e) => setDraftAudience(e.target.value as "staff" | "custom")}
+                          className="w-full rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#4285F4] focus:outline-none"
+                        >
+                          <option value="staff">
+                            Staff (bénévoles &amp; organisateurs)
+                            {staffInfo ? " · " + staffInfo.staffAudienceCount : ""}
+                          </option>
+                          <option value="custom">Une adresse e-mail précise</option>
+                        </select>
+                        {draftAudience === "custom" && (
+                          <input
+                            type="email"
+                            disabled={isReadOnly}
+                            value={draftTargetEmail}
+                            onChange={(e) => setDraftTargetEmail(e.target.value)}
+                            placeholder="adresse@example.com"
+                            className="w-full rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#4285F4] focus:outline-none"
+                          />
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-[#6B7280]">
+                      {editingRule.last_run_at
+                        ? "Dernier envoi : " + formatRunDate(editingRule.last_run_at) + (editingRule.next_run_at ? " · Prochain : " + formatRunDate(editingRule.next_run_at) : "")
+                        : "Pas encore envoyé : le premier envoi part au prochain passage du cron."}
+                      {" "}« Envoyer un test » n&apos;écrit qu&apos;à l&apos;adresse indiquée, jamais au staff.
+                    </p>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-[#111827]">
                     Objet de l&apos;email
@@ -898,7 +1238,7 @@ export function AutomationsManager({
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {DYNAMIC_VARIABLES.map((v) => (
+                    {(editingRule && isRecurringRule(editingRule) ? STAFF_VARIABLES : DYNAMIC_VARIABLES).map((v) => (
                       <button
                         key={v.token}
                         type="button"
@@ -1215,6 +1555,88 @@ export function AutomationsManager({
                   </button>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {creating && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/50 p-3 sm:p-5"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Nouveau rappel récurrent"
+        >
+          <div className="w-full max-w-lg space-y-4 rounded-2xl border border-[#DFE4ED] bg-white p-5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#111827]">Nouveau rappel récurrent</h3>
+              <button
+                type="button"
+                onClick={() => setCreating(false)}
+                aria-label="Fermer"
+                className="rounded-lg p-1.5 text-[#5F6368] hover:bg-[#F1F3F6]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="new-rule-name" className="block text-xs font-bold text-[#111827]">Nom</label>
+              <input
+                id="new-rule-name"
+                type="text"
+                value={newRule.name}
+                onChange={(e) => setNewRule({ ...newRule, name: e.target.value })}
+                placeholder="Ex. Rappel mensuel · Bilan des cellules"
+                className="w-full rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#4285F4] focus:outline-none"
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="new-rule-kind" className="block text-xs font-bold text-[#111827]">Type</label>
+                <select
+                  id="new-rule-kind"
+                  value={newRule.kind}
+                  onChange={(e) => setNewRule({ ...newRule, kind: e.target.value as "staff_recurring" | "staff_countdown" })}
+                  className="w-full rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#4285F4] focus:outline-none"
+                >
+                  <option value="staff_recurring">Rappel staff</option>
+                  <option value="staff_countdown">Compte à rebours J-X</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="new-rule-interval" className="block text-xs font-bold text-[#111827]">Tous les (jours)</label>
+                <input
+                  id="new-rule-interval"
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={newRule.interval}
+                  onChange={(e) => setNewRule({ ...newRule, interval: e.target.value })}
+                  className="w-full rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#4285F4] focus:outline-none"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-[#6B7280]">
+              Destinataires : Staff (bénévoles &amp; organisateurs). La règle est créée en pause : vous pourrez
+              modifier le texte puis l&apos;activer.
+            </p>
+            {createError && <p className="text-xs font-semibold text-[#C5221F]">{createError}</p>}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCreating(false)}
+                className="rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs font-semibold text-[#111827] hover:bg-[#F8FAFC]"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={createSaving}
+                onClick={() => void handleCreateRecurring()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#111827] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1F2937] disabled:opacity-50"
+              >
+                {createSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                Créer
+              </button>
             </div>
           </div>
         </div>

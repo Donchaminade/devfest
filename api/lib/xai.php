@@ -852,7 +852,7 @@ function xaiRegenerateAllAutomations(PDO $pdo, string $tone = 'variante'): array
     }
 
     $rows = $pdo->query(
-        'SELECT id, name, enabled, template_subject, template_body, cta_label FROM automation_rules ORDER BY id ASC'
+        'SELECT * FROM automation_rules ORDER BY id ASC'
     )->fetchAll();
 
     $updatedCount = 0;
@@ -866,6 +866,12 @@ function xaiRegenerateAllAutomations(PDO $pdo, string $tone = 'variante'): array
 
     foreach ($rows as $row) {
         if (empty($row['enabled'])) {
+            $skippedCount++;
+            continue;
+        }
+        // Les rappels récurrents du staff gardent leur texte validé (consignes chefs de cellule, J-X).
+        if (in_array((string)($row['trigger_type'] ?? ''), ['staff_recurring', 'staff_countdown', 'recurring_interval'], true)
+            || (isset($row['interval_days']) && $row['interval_days'] !== null)) {
             $skippedCount++;
             continue;
         }
