@@ -29,6 +29,8 @@ export interface AdminUserProfile {
   role: AdminRole;
   permissions: AdminPermissions;
   active: boolean;
+  /** true quand le compte doit modifier son mot de passe temporaire (première connexion). */
+  mustChangePassword?: boolean;
   lastLoginAt?: string | null;
   createdBy?: number | null;
   createdAt?: string | null;
@@ -193,6 +195,12 @@ export function normalizeAdminUser(raw: Record<string, unknown> | null | undefin
     role,
     permissions: merged,
     active: raw?.active === undefined ? true : Boolean(raw.active),
+    mustChangePassword:
+      raw?.mustChangePassword !== undefined
+        ? Boolean(raw.mustChangePassword)
+        : raw?.must_change_password !== undefined
+        ? Boolean(Number(raw.must_change_password)) || raw.must_change_password === true
+        : false,
     lastLoginAt: (raw?.lastLoginAt as string | null) ?? (raw?.last_login_at as string | null) ?? null,
     createdBy: typeof raw?.createdBy === "number" ? raw.createdBy : null,
     createdAt: (raw?.createdAt as string | null) ?? (raw?.created_at as string | null) ?? null,

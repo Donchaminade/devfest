@@ -158,6 +158,17 @@ function resolveAdminPermissions(string $role, $rawPermissions = null): array {
     return $resolved;
 }
 
+function adminRoleLabelFr(string $role): string {
+    return match (normalizeAdminRole($role)) {
+        'super_admin' => 'Admin Principal',
+        'organizer' => 'Organisateur',
+        'content_editor' => 'Éditeur Contenu',
+        'moderator' => 'Modérateur Candidatures',
+        'viewer' => 'Lecteur',
+        default => 'Administrateur',
+    };
+}
+
 function ensureAdminRbacColumns(PDO $pdo): void {
     static $checked = false;
     if ($checked) {
@@ -187,6 +198,10 @@ function ensureAdminRbacColumns(PDO $pdo): void {
         if (!in_array('updated_at', $cols, true)) {
             $pdo->exec("ALTER TABLE admins ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at");
         }
+        if (!in_array('must_change_password', $cols, true)) {
+            // DEFAULT 0 : les comptes existants ne sont jamais forcés à changer leur mot de passe.
+            $pdo->exec("ALTER TABLE admins ADD COLUMN must_change_password TINYINT(1) NOT NULL DEFAULT 0 AFTER active");
+        }
         $pdo->exec("UPDATE admins SET role = 'super_admin' WHERE role = 'admin'");
     } catch (Throwable $e) {
         // Ignore if table already upgraded or permission-restricted
@@ -209,6 +224,8 @@ function formatAdminUserRow(array $row): array {
         'role' => $role,
         'permissions' => resolveAdminPermissions($role, $row['permissions_json'] ?? null),
         'active' => isset($row['active']) ? (bool)$row['active'] : true,
+        'mustChangePassword' => isset($row['must_change_password']) ? (bool)$row['must_change_password'] : false,
+        'must_change_password' => isset($row['must_change_password']) ? (bool)$row['must_change_password'] : false,
         'lastLoginAt' => $row['last_login_at'] ?? null,
         'createdBy' => isset($row['created_by']) && $row['created_by'] !== null ? (int)$row['created_by'] : null,
         'createdAt' => $row['created_at'] ?? null,
@@ -269,6 +286,8 @@ function requireAdminUser(PDO $pdo): array {
             'role' => 'super_admin',
             'permissions' => roleDefaultPermissions('super_admin'),
             'active' => true,
+            'mustChangePassword' => false,
+            'must_change_password' => false,
             'lastLoginAt' => gmdate('Y-m-d H:i:s'),
             'createdBy' => null,
             'createdAt' => null,

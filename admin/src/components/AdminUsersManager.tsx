@@ -2,10 +2,17 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
   CheckSquare,
+  Copy,
   Edit3,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
+  Mail,
   Plus,
   RefreshCw,
   Shield,
@@ -44,6 +51,71 @@ interface AdminUsersManagerProps {
 const LOCAL_USERS_KEY = "gdg-admin-users-local-v1";
 const PAGE_SIZE = 6;
 
+const PWD_UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+const PWD_LOWER = "abcdefghijkmnopqrstuvwxyz";
+const PWD_DIGITS = "23456789";
+const PWD_SYMBOLS = "!@#$%&*+-_=?";
+
+function secureRandomInt(max: number): number {
+  if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+    const buf = new Uint32Array(1);
+    // Rejet des valeurs hors multiple de max pour éviter tout biais.
+    const limit = Math.floor(0xffffffff / max) * max;
+    do {
+      window.crypto.getRandomValues(buf);
+    } while (buf[0] >= limit);
+    return buf[0] % max;
+  }
+  return Math.floor(Math.random() * max);
+}
+
+/** Mot de passe temporaire fort : 16 caractères, majuscules, minuscules, chiffres et symboles. */
+export function generateStrongPassword(length = 16): string {
+  const all = PWD_UPPER + PWD_LOWER + PWD_DIGITS + PWD_SYMBOLS;
+  const pick = (set: string) => set[secureRandomInt(set.length)];
+  const chars = [pick(PWD_UPPER), pick(PWD_LOWER), pick(PWD_DIGITS), pick(PWD_SYMBOLS)];
+  while (chars.length < Math.max(14, length)) chars.push(pick(all));
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = secureRandomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
+}
+
+async function copyToClipboard(value: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    // fallback ci-dessous
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = value;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+interface CreationResult {
+  name: string;
+  email: string;
+  password: string;
+  emailSent: boolean;
+  emailError?: string | null;
+  local?: boolean;
+}
+
 function formatDateTimeFr(raw?: string | null): string {
   if (!raw) return "Jamais connecté";
   const normalized = raw.includes("T") ? raw : raw.replace(" ", "T") + "Z";
@@ -74,6 +146,10 @@ export function AdminUsersManager({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(true);
+  const [passwordCopied, setPasswordCopied] = useState(false);
+  const [creationResult, setCreationResult] = useState<CreationResult | null>(null);
+  const [resultCopied, setResultCopied] = useState<"email" | "password" | "both" | null>(null);
   const [role, setRole] = useState<AdminRole>("organizer");
   const [permissions, setPermissions] = useState<AdminPermissions>(() =>
     getRoleDefaultPermissions("organizer")
@@ -156,6 +232,13 @@ export function AdminUsersManager({
     fetchUsers();
   }, [fetchUsers]);
 
+  // Pré-remplit un mot de passe fort dès l'ouverture du formulaire de création.
+  useEffect(() => {
+    if (editingId === null && !password) {
+      setPassword(generateStrongPassword());
+    }
+  }, [editingId, password]);
+
   const resetForm = () => {
     if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
@@ -167,10 +250,40 @@ export function AdminUsersManager({
     setName("");
     setEmail("");
     setPassword("");
+    setShowPassword(true);
+    setPasswordCopied(false);
     setRole("organizer");
     setPermissions(getRoleDefaultPermissions("organizer"));
     setActive(true);
     setErrorMsg("");
+  };
+
+  const handleGeneratePassword = () => {
+    setPassword(generateStrongPassword());
+    setShowPassword(true);
+    setPasswordCopied(false);
+  };
+
+  const handleCopyPassword = async () => {
+    if (!password) return;
+    if (await copyToClipboard(password)) {
+      setPasswordCopied(true);
+      window.setTimeout(() => setPasswordCopied(false), 1800);
+    }
+  };
+
+  const handleCopyResult = async (what: "email" | "password" | "both") => {
+    if (!creationResult) return;
+    const value =
+      what === "email"
+        ? creationResult.email
+        : what === "password"
+        ? creationResult.password
+        : `Adresse e-mail : ${creationResult.email}\nMot de passe temporaire : ${creationResult.password}`;
+    if (await copyToClipboard(value)) {
+      setResultCopied(what);
+      window.setTimeout(() => setResultCopied(null), 1800);
+    }
   };
 
   const handleRoleChange = (nextRole: AdminRole) => {
@@ -213,8 +326,8 @@ export function AdminUsersManager({
       setErrorMsg("Veuillez renseigner un nom complet et une adresse email valide.");
       return;
     }
-    if (!editingId && password.length < 8) {
-      setErrorMsg("Le mot de passe initial doit contenir au moins 8 caractères.");
+    if (!editingId && password.length > 0 && password.length < 8) {
+      setErrorMsg("Le mot de passe initial doit contenir au moins 8 caractères (ou laissez-le vide pour une génération automatique).");
       return;
     }
     if (editingId && password.length > 0 && password.length < 8) {
@@ -222,7 +335,9 @@ export function AdminUsersManager({
       return;
     }
 
+    const isEditing = Boolean(editingId);
     setSaving(true);
+    setCreationResult(null);
     try {
       if (!API_URL) {
         if (editingId) {
@@ -254,6 +369,13 @@ export function AdminUsersManager({
           const next = [...users, created];
           setUsers(next);
           saveLocalFallback(next);
+          setCreationResult({
+            name: cleanName,
+            email: cleanEmail,
+            password: password || generateStrongPassword(),
+            emailSent: false,
+            local: true,
+          });
           onNotify("Nouvel administrateur créé (mode local).");
         }
         resetForm();
@@ -269,6 +391,8 @@ export function AdminUsersManager({
       };
       if (password.length > 0) {
         payload.password = password;
+      } else if (!isEditing) {
+        payload.generate_password = true;
       }
 
       const url = editingId
@@ -291,11 +415,25 @@ export function AdminUsersManager({
 
       await fetchUsers();
       resetForm();
-      onNotify(
-        editingId
-          ? "Compte administrateur et permissions mis à jour."
-          : "Nouvel utilisateur administrateur créé avec succès."
-      );
+      if (isEditing) {
+        onNotify("Compte administrateur et permissions mis à jour.");
+      } else {
+        const d = (json?.data || {}) as Record<string, unknown>;
+        const tempPwd = typeof d.temporary_password === "string" ? d.temporary_password : password;
+        const emailSent = d.email_sent === true;
+        setCreationResult({
+          name: cleanName,
+          email: cleanEmail,
+          password: tempPwd,
+          emailSent,
+          emailError: typeof d.email_error === "string" ? d.email_error : null,
+        });
+        onNotify(
+          emailSent
+            ? "Utilisateur créé : l'e-mail avec ses identifiants a été envoyé."
+            : "Utilisateur créé, mais l'e-mail d'identifiants n'a pas pu être envoyé."
+        );
+      }
     } catch {
       setErrorMsg("Erreur réseau lors de la sauvegarde.");
     } finally {
@@ -416,6 +554,98 @@ export function AdminUsersManager({
         </div>
       </div>
 
+      {/* Creation result */}
+      {creationResult && (
+        <div
+          role="status"
+          className={
+            "rounded-2xl border bg-white p-5 sm:p-6 " +
+            (creationResult.emailSent ? "border-[#CEEAD6]" : "border-[#FEEFC3]")
+          }
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div
+                className={
+                  "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl " +
+                  (creationResult.emailSent ? "bg-[#E6F4EA] text-[#1E8E3E]" : "bg-[#FEF7E0] text-[#B06000]")
+                }
+              >
+                {creationResult.emailSent ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-[#111827]">
+                  Compte créé pour {creationResult.name}
+                </h3>
+                <p className="text-xs text-[#5F6368] mt-0.5">
+                  {creationResult.local
+                    ? "Mode démonstration local : aucun e-mail réel n'est envoyé."
+                    : creationResult.emailSent
+                    ? `L'e-mail avec les identifiants a été envoyé à ${creationResult.email}. La personne devra modifier ce mot de passe dès sa première connexion.`
+                    : `L'e-mail d'identifiants n'a pas pu être envoyé.${
+                        creationResult.emailError ? " " + creationResult.emailError : ""
+                      } Copiez le mot de passe temporaire ci-dessous et transmettez-le à la personne par un canal sûr.`}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCreationResult(null)}
+              aria-label="Fermer"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#5F6368] hover:bg-[#F5F7FD] hover:text-[#111827]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3.5 py-2.5 flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-[#5F6368]">Adresse e-mail</p>
+                <p className="text-sm font-semibold text-[#111827] truncate">{creationResult.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopyResult("email")}
+                aria-label="Copier l'adresse e-mail"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DFE4ED] bg-white text-[#5F6368] hover:text-[#111827]"
+              >
+                {resultCopied === "email" ? <Check className="h-3.5 w-3.5 text-[#1E8E3E]" /> : <Copy className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+            <div className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3.5 py-2.5 flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-[#5F6368]">Mot de passe temporaire</p>
+                <p className="text-sm font-semibold font-mono text-[#111827] break-all">{creationResult.password}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopyResult("password")}
+                aria-label="Copier le mot de passe temporaire"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DFE4ED] bg-white text-[#5F6368] hover:text-[#111827]"
+              >
+                {resultCopied === "password" ? <Check className="h-3.5 w-3.5 text-[#1E8E3E]" /> : <Copy className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <p className="flex items-start gap-1.5 text-[11px] leading-snug text-[#B06000]">
+              <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
+              <span>Mot de passe temporaire : la personne devra le modifier dès sa première connexion.</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => handleCopyResult("both")}
+              className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#DFE4ED] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#111827] hover:bg-[#F5F7FD] whitespace-nowrap"
+            >
+              {resultCopied === "both" ? <Check className="h-3.5 w-3.5 text-[#1E8E3E]" /> : <Copy className="h-3.5 w-3.5" />}
+              {resultCopied === "both" ? "Identifiants copiés" : "Copier les identifiants"}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Create / Edit form */}
       <form
         key={formResetKey}
@@ -511,13 +741,13 @@ export function AdminUsersManager({
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-[#111827]">
-              {editingId ? "Nouveau mot de passe (optionnel)" : "Mot de passe initial *"}
+            <label htmlFor="member_initial_secret" className="block text-xs font-semibold text-[#111827]">
+              {editingId ? "Nouveau mot de passe (optionnel)" : "Mot de passe temporaire"}
             </label>
             <div className="relative">
               <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#5F6368]" />
               <input
-                type="password"
+                type={showPassword && !editingId ? "text" : "password"}
                 id="member_initial_secret"
                 name="member_initial_secret"
                 autoComplete="new-password"
@@ -526,14 +756,61 @@ export function AdminUsersManager({
                 readOnly={!inputsUnlocked}
                 onFocus={unlockInputs}
                 onPointerDown={unlockInputs}
-                required={!editingId}
                 minLength={editingId ? 0 : 8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={editingId ? "Laisser vide pour conserver" : "Minimum 8 caractères"}
-                className="w-full rounded-xl border border-[#DFE4ED] bg-white pl-9 pr-3.5 py-2 text-sm text-[#111827] outline-none read-only:bg-white focus:border-[#4285F4] focus:bg-white"
+                placeholder={
+                  editingId ? "Laisser vide pour conserver" : "Généré automatiquement si laissé vide"
+                }
+                spellCheck={false}
+                className={
+                  "w-full rounded-xl border border-[#DFE4ED] bg-white pl-9 py-2 text-sm text-[#111827] outline-none read-only:bg-white focus:border-[#4285F4] focus:bg-white " +
+                  (editingId ? "pr-3.5" : "pr-[4.25rem] font-mono tracking-tight")
+                }
               />
+              {!editingId && (
+                <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+                    title={showPassword ? "Masquer" : "Afficher"}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-[#5F6368] hover:bg-[#F5F7FD] hover:text-[#111827]"
+                  >
+                    {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyPassword}
+                    disabled={!password}
+                    aria-label="Copier le mot de passe"
+                    title="Copier"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-[#5F6368] hover:bg-[#F5F7FD] hover:text-[#111827] disabled:opacity-40"
+                  >
+                    {passwordCopied ? <Check className="h-3.5 w-3.5 text-[#1E8E3E]" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              )}
             </div>
+            {!editingId && (
+              <button
+                type="button"
+                onClick={handleGeneratePassword}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#DFE4ED] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1A73E8] hover:bg-[#F5F7FD]"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Générer un mot de passe fort
+              </button>
+            )}
+            {!editingId && (
+              <p className="flex items-start gap-1.5 text-[11px] leading-snug text-[#5F6368]">
+                <Mail className="h-3 w-3 mt-0.5 shrink-0" />
+                <span>
+                  Un e-mail avec l&apos;adresse et ce mot de passe sera envoyé automatiquement à la personne, avec la
+                  consigne de le modifier dès sa première connexion.
+                </span>
+              </p>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -663,7 +940,7 @@ export function AdminUsersManager({
               ? "Enregistrement…"
               : editingId
               ? "Enregistrer les modifications"
-              : "Créer l'utilisateur admin"}
+              : "Créer l'utilisateur et envoyer l'e-mail"}
           </button>
         </div>
       </form>

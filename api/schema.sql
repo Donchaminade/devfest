@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS admins (
   role VARCHAR(32) NOT NULL DEFAULT 'organizer',
   permissions_json TEXT NULL,
   active TINYINT(1) NOT NULL DEFAULT 1,
+  must_change_password TINYINT(1) NOT NULL DEFAULT 0,
   last_login_at DATETIME NULL,
   created_by INT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
