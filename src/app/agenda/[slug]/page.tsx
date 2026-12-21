@@ -270,7 +270,7 @@ export default function EventDetailPage() {
               </div>
 
               {eventSpeakers.length > 0 && (
-                <div className="apf-surface-card p-6 md:p-8 space-y-5">
+                <div id="intervenants" className="apf-surface-card p-6 md:p-8 space-y-5">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <span className="etiquette font-bold text-[#4285F4]">Intervenants</span>

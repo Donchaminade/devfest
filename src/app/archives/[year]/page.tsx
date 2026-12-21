@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -32,6 +32,22 @@ export default function ArchiveEditionPage() {
   const edition = archives.find((a) => String(a.year) === params.year);
   const [tab, setTab] = useState<TabId>("overview");
 
+  // Lien direct vers un onglet via l'ancre (ex. /archives/2026#intervenants depuis la recherche).
+  useEffect(() => {
+    const applyHash = () => {
+      const hash = window.location.hash.replace("#", "");
+      if (hash === "intervenants" || hash === "speakers") {
+        setTab("speakers");
+        window.setTimeout(() => {
+          document.getElementById("intervenants")?.scrollIntoView({ block: "start" });
+        }, 80);
+      }
+    };
+    applyHash();
+    window.addEventListener("hashchange", applyHash);
+    return () => window.removeEventListener("hashchange", applyHash);
+  }, []);
+
   if (!edition) {
     return (
       <div className="cadre py-16 text-center space-y-4">
@@ -57,7 +73,7 @@ export default function ArchiveEditionPage() {
         subtitle={"« " + edition.theme + " » · " + edition.dates + " · " + edition.attendees + " participants · " + edition.speakersCount + " intervenants"}
         accent="blue"
       />
-      <div className="apf-container py-10 space-y-8">
+      <div id="intervenants" className="apf-container py-10 space-y-8">
 
       {/* Wrapping tabs — ZERO mobile horizontal overflow */}
       <div
