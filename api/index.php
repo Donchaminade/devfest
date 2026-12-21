@@ -1943,9 +1943,10 @@ try {
                 $bq = $pdo->prepare('UPDATE site_settings SET boutique_enabled = ? WHERE id = 1');
                 $bq->execute([!empty($b['boutiqueEnabled']) ? 1 : 0]);
             }
-            if ($canManageSettings && maintenanceHasAnyKey($b)) {
-                saveMaintenanceSettings($pdo, $b);
-            }
+            // Les champs de maintenance ne sont écrits que par une sauvegarde dédiée (branche $maintenanceOnly
+            // ci-dessus) : la console renvoie l'objet settings complet (issu de GET /settings) lors d'un
+            // enregistrement des CTA, de la boutique, etc., et des valeurs périmées réactiveraient ou
+            // désactiveraient sinon le mode maintenance à l'insu de l'administrateur.
             // Les pages légales ne sont écrites que par une sauvegarde dédiée (branche $legalOnly ci-dessus),
             // afin qu'un enregistrement des réglages généraux (CTA, boutique…) ne réécrase jamais un texte légal plus récent.
             jsonSuccess(['updated' => true]);
