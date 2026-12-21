@@ -67,6 +67,7 @@ import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
 import { AdminUsersManager } from "@/components/AdminUsersManager";
 import { AuditAccessDenied, AuditLogsManager } from "@/components/AuditLogsManager";
 import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
+import { confirmDelete } from "@/lib/swal";
 import {
   ADMIN_ROLE_META,
   AdminUserProfile,
@@ -2198,7 +2199,13 @@ export default function AdminDashboardPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
+                                onClick={async () => {
+                                  const confirmed = await confirmDelete({
+                                    title: "Supprimer l'événement ?",
+                                    subject: "l'événement",
+                                    itemName: ev.title,
+                                  });
+                                  if (!confirmed) return;
                                   persist(
                                     { ...data, events: data.events.filter((x) => x.id !== ev.id) },
                                     "Événement supprimé."
@@ -2235,7 +2242,14 @@ export default function AdminDashboardPage() {
                 );
                 void syncSponsorToApi(sp, isEdit);
               }}
-              onDeleteSponsor={(id: string) => {
+              onDeleteSponsor={async (id: string) => {
+                const sponsor = data.sponsors.find((x) => x.id === id);
+                const confirmed = await confirmDelete({
+                  title: "Supprimer le sponsor ?",
+                  subject: "le sponsor",
+                  itemName: sponsor?.name,
+                });
+                if (!confirmed) return;
                 persist(
                   { ...data, sponsors: data.sponsors.filter((x) => x.id !== id) },
                   "Sponsor supprimé."
@@ -2278,7 +2292,14 @@ export default function AdminDashboardPage() {
                   }
                 })();
               }}
-              onDeleteSpeaker={(id) => {
+              onDeleteSpeaker={async (id) => {
+                const speaker = data.speakers.find((s) => s.id === id);
+                const confirmed = await confirmDelete({
+                  title: "Supprimer le speaker ?",
+                  subject: "le speaker",
+                  itemName: speaker?.name,
+                });
+                if (!confirmed) return;
                 persist(
                   { ...data, speakers: data.speakers.filter((s) => s.id !== id) },
                   "Speaker supprimé."
@@ -2454,7 +2475,13 @@ export default function AdminDashboardPage() {
                           <td className="px-4 py-2.5 text-right">
                             <button
                               type="button"
-                              onClick={() => {
+                              onClick={async () => {
+                                const confirmed = await confirmDelete({
+                                  title: "Supprimer la photo ?",
+                                  subject: "la photo",
+                                  itemName: ph.caption || undefined,
+                                });
+                                if (!confirmed) return;
                                 persist(
                                   { ...data, gallery: data.gallery.filter((x) => x.id !== ph.id) },
                                   "Photo supprimée."
@@ -2954,7 +2981,13 @@ export default function AdminDashboardPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
+                                onClick={async () => {
+                                  const confirmed = await confirmDelete({
+                                    title: "Supprimer le bénévole ?",
+                                    subject: "le bénévole",
+                                    itemName: v.name,
+                                  });
+                                  if (!confirmed) return;
                                   persist(
                                     { ...data, volunteers: data.volunteers.filter((x) => x.id !== v.id) },
                                     "Bénévole supprimé."
@@ -3179,7 +3212,13 @@ export default function AdminDashboardPage() {
                           <td className="px-4 py-3 text-right">
                             <button
                               type="button"
-                              onClick={() => {
+                              onClick={async () => {
+                                const confirmed = await confirmDelete({
+                                  title: "Supprimer l'article ?",
+                                  subject: "l'article",
+                                  itemName: g.name,
+                                });
+                                if (!confirmed) return;
                                 persist(
                                   { ...data, goodies: data.goodies.filter((x) => x.id !== g.id) },
                                   "Article supprimé."
@@ -3284,7 +3323,17 @@ export default function AdminDashboardPage() {
                   added.length + " nouveaux abonnés importés depuis le CSV (doublons ignorés)."
                 );
               }}
-              onDeleteSubscriber={(id) => {
+              onDeleteSubscriber={async (id) => {
+                const subscriber = data.newsletterSubscribers.find((s) => s.id === id);
+                const confirmed = await confirmDelete({
+                  title: "Retirer l'abonné ?",
+                  text:
+                    "Retirer définitivement " +
+                    (subscriber ? "« " + (subscriber.name || subscriber.email) + " » (" + subscriber.email + ")" : "cet abonné") +
+                    " de la newsletter ? Cette action est irréversible.",
+                  confirmText: "Retirer définitivement",
+                });
+                if (!confirmed) return;
                 if (API_URL) {
                   fetch(API_URL + "/admin/newsletter/subscribers/" + encodeURIComponent(id), {
                     method: "DELETE",

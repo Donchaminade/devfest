@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDelete } from "@/lib/swal";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
@@ -401,7 +402,15 @@ export function AiSettingsManager({
                 {settings.hasApiKey && settings.source === "db" && !isReadOnly && (
                   <button
                     type="button"
-                    onClick={() => void handleSave(true)}
+                    onClick={async () => {
+                      const confirmed = await confirmDelete({
+                        title: "Effacer la clé API ?",
+                        text: "Effacer définitivement la clé API xAI enregistrée ? Les fonctions IA seront indisponibles tant qu'une nouvelle clé n'est pas fournie.",
+                        confirmText: "Effacer la clé",
+                      });
+                      if (!confirmed) return;
+                      void handleSave(true);
+                    }}
                     disabled={saving}
                     className="inline-flex items-center gap-1 font-semibold text-[#C5221F] hover:underline"
                   >

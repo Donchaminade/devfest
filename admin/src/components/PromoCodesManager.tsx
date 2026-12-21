@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDelete } from "@/lib/swal";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -409,6 +410,12 @@ export function PromoCodesManager({
 
   const handleDelete = async (item: AdminPromoCode) => {
     if (isReadOnly || !canDelete) return;
+    const confirmed = await confirmDelete({
+      title: "Supprimer le code promo ?",
+      subject: "le code promo",
+      itemName: item.code,
+    });
+    if (!confirmed) return;
     if (apiUrl) {
       try {
         const res = await fetch(

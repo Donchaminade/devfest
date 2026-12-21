@@ -39,6 +39,7 @@ import {
   normalizeAdminUser,
 } from "@/lib/rbac";
 import { DataTableShell } from "./DataTableShell";
+import { confirmDelete } from "@/lib/swal";
 import { OnOffRadio, StatusBadge } from "./OnOffRadio";
 
 interface AdminUsersManagerProps {
@@ -453,12 +454,11 @@ export function AdminUsersManager({
       setErrorMsg("Impossible de supprimer le dernier Admin Principal actif.");
       return;
     }
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(
-        `Supprimer définitivement le compte administrateur de "${target.name}" (${target.email}) ?`
-      )
-    ) {
+    const confirmed = await confirmDelete({
+      title: "Supprimer le compte administrateur ?",
+      text: `Supprimer définitivement le compte administrateur de « ${target.name} » (${target.email}) ? Cette action est irréversible.`,
+    });
+    if (!confirmed) {
       return;
     }
 

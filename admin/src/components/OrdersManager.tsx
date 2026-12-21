@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDelete } from "@/lib/swal";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
@@ -398,15 +399,16 @@ export default function OrdersManager({
 
   const handleDeleteOrder = async (order: AdminGoodieOrder) => {
     if (!canDelete || isReadOnly || busyId) return;
-    if (
-      !window.confirm(
+    const confirmed = await confirmDelete({
+      title: "Supprimer la commande ?",
+      text:
         "Supprimer définitivement la commande " +
-          order.orderNumber +
-          " (" +
-          order.customerName +
-          ") ?"
-      )
-    ) {
+        order.orderNumber +
+        " (" +
+        order.customerName +
+        ") ? Cette action est irréversible.",
+    });
+    if (!confirmed) {
       return;
     }
     setBusyId(order.id);
