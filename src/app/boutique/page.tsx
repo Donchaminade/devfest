@@ -1,27 +1,28 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { createPortal } from "react-dom";
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
-  FileText,
-  Mail,
-  MessageCircle,
-  Minus,
-  Plus,
+  ChevronRight,
   ShoppingBag,
   Tag,
   X,
 } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
+import { ShareMenu } from "@/components/ShareMenu";
 import { useSiteData } from "@/lib/store";
+import { validatePromoCode } from "@/lib/api";
 import {
-  createGoodieOrder,
-  validatePromoCode,
-  type CreatedGoodieOrder,
-} from "@/lib/api";
-import { buildWhatsAppUrl } from "@/lib/seed-data";
+  computePromoForSubtotal,
+  formatFcfa,
+  getGoodieSlug,
+  resolveGoodiePriceFcfa,
+  statusStyle,
+} from "@/lib/goodies";
+import { getSiteUrl } from "@/lib/site-url";
 import type { GoodieItem, GoodieStatus, PromoCodeValidationData } from "@/lib/types";
 
 const STATUS_FILTERS: ("Tous" | GoodieStatus)[] = [
@@ -31,84 +32,25 @@ const STATUS_FILTERS: ("Tous" | GoodieStatus)[] = [
   "Épuisé",
 ];
 
-function statusStyle(status: GoodieStatus) {
-  switch (status) {
-    case "Disponible":
-      return { bg: "#E6F4EA", text: "#137333" };
-    case "Précommande":
-      return { bg: "#FEF7E0", text: "#B06000" };
-    case "Épuisé":
-      return { bg: "#FCE8E6", text: "#C5221F" };
-  }
-}
-
-function parseFcfaFromLabel(label?: string): number {
-  if (!label) return 0;
-  const digits = label.replace(/[^0-9]/g, "");
-  return digits ? Number(digits) : 0;
-}
-
-function resolveGoodiePriceFcfa(item: GoodieItem): number {
-  if (item.onPromo && typeof item.promoPrice === "number" && item.promoPrice > 0) {
-    return item.promoPrice;
-  }
-  if (item.onPromo && item.promoPriceLabel) {
-    const p = parseFcfaFromLabel(item.promoPriceLabel);
-    if (p > 0) return p;
-  }
-  if (typeof item.price === "number" && item.price > 0) {
-    return item.price;
-  }
-  return parseFcfaFromLabel(item.priceLabel);
-}
-
-function formatFcfa(amount: number): string {
-  return (
-    Math.max(0, Math.round(amount))
-      .toString()
-      .replace(/B(?=(d{3})+(?!d))/g, " ") + " FCFA"
-  );
-}
-
-function computePromoForSubtotal(
-  promo: PromoCodeValidationData,
-  subtotalFcfa: number
-): { discountFcfa: number; finalFcfa: number } {
-  const safeSubtotal = Math.max(0, Math.round(subtotalFcfa));
-  const discountFcfa =
-    promo.discountType === "percent"
-      ? Math.round((safeSubtotal * promo.discountValue) / 100)
-      : Math.min(safeSubtotal, promo.discountValue);
-  const finalFcfa = Math.max(0, safeSubtotal - discountFcfa);
-  return { discountFcfa, finalFcfa };
-}
-
 export default function BoutiquePage() {
+  const router = useRouter();
   const { goodies } = useSiteData();
   const [statusFilter, setStatusFilter] = useState<"Tous" | GoodieStatus>("Tous");
   const [catFilter, setCatFilter] = useState<string>("Toutes");
   const [selectedSizes, setSelectedSizes] = useState<Record<string, string>>({});
+  const [origin, setOrigin] = useState(() => getSiteUrl());
 
-  // Promo code state (shared between banner & reservation modal)
+  // Promo code banner state (forwarded via ?promo= when opening a product page)
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState<PromoCodeValidationData | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
   const [promoLoading, setPromoLoading] = useState(false);
 
-  // Reservation modal state
-  const [modalItem, setModalItem] = useState<GoodieItem | null>(null);
-  const [modalSize, setModalSize] = useState<string>("");
-  const [modalQty, setModalQty] = useState<number>(1);
-  const [customerName, setCustomerName] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [customerNote, setCustomerNote] = useState("");
-  const [submittingOrder, setSubmittingOrder] = useState(false);
-  const [orderError, setOrderError] = useState<string | null>(null);
-  const [confirmedOrder, setConfirmedOrder] = useState<{
-    order: CreatedGoodieOrder;
-    emailSent: boolean;
-  } | null>(null);
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setOrigin(window.location.origin);
+    }
+  }, []);
 
   const categories = useMemo(
     () => ["Toutes", ...Array.from(new Set(goodies.map((g) => g.category)))],
@@ -123,24 +65,15 @@ export default function BoutiquePage() {
     });
   }, [goodies, statusFilter, catFilter]);
 
-  const referenceSubtotal = useMemo(() => {
-    if (modalItem) {
-      return resolveGoodiePriceFcfa(modalItem) * modalQty;
-    }
-    const first = filtered[0] ?? goodies[0];
-    return first ? resolveGoodiePriceFcfa(first) : 5000;
-  }, [modalItem, modalQty, filtered, goodies]);
-
-  const handleApplyPromo = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const handleApplyPromo = async () => {
     const clean = promoInput.trim().toUpperCase();
     if (!clean) {
-      setPromoError("Veuillez saisir un code promo.");
+      setPromoError("Saisissez un code promo avant de valider.");
       return;
     }
     setPromoLoading(true);
     setPromoError(null);
-    const res = await validatePromoCode(clean, referenceSubtotal);
+    const res = await validatePromoCode(clean, 10000);
     setPromoLoading(false);
     if (!res.ok) {
       setAppliedPromo(null);
@@ -149,165 +82,87 @@ export default function BoutiquePage() {
     }
     setAppliedPromo(res.data);
     setPromoInput(res.data.code);
-    setPromoError(null);
   };
 
   const handleRemovePromo = () => {
     setAppliedPromo(null);
-    setPromoError(null);
     setPromoInput("");
+    setPromoError(null);
   };
 
-  const openReservationModal = (item: GoodieItem, chosenSize: string) => {
-    setModalItem(item);
-    setModalSize(chosenSize || (item.sizes && item.sizes[0]) || "Standard");
-    setModalQty(1);
-    setOrderError(null);
-    setConfirmedOrder(null);
-  };
-
-  const closeReservationModal = () => {
-    setModalItem(null);
-    setOrderError(null);
-    setConfirmedOrder(null);
-  };
-
-  const modalUnitPrice = modalItem ? resolveGoodiePriceFcfa(modalItem) : 0;
-  const modalSubtotal = modalUnitPrice * modalQty;
-  const modalPromoCalc =
-    appliedPromo && modalSubtotal > 0
-      ? computePromoForSubtotal(appliedPromo, modalSubtotal)
-      : { discountFcfa: 0, finalFcfa: modalSubtotal };
-
-  const handleConfirmOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!modalItem) return;
-    setOrderError(null);
-    setSubmittingOrder(true);
-
-    const res = await createGoodieOrder({
-      customerName: customerName.trim(),
-      customerEmail: customerEmail.trim(),
-      customerPhone: customerPhone.trim(),
-      customerNote: customerNote.trim() || undefined,
-      promoCode: appliedPromo ? appliedPromo.code : undefined,
-      items: [
-        {
-          goodieId: modalItem.id,
-          name: modalItem.name,
-          variant: modalSize || "Standard",
-          qty: modalQty,
-          unitPriceFcfa: modalUnitPrice,
-        },
-      ],
-    });
-
-    setSubmittingOrder(false);
-    if (!res.ok) {
-      setOrderError(res.error);
-      return;
+  const buildProductHref = (item: GoodieItem, chosenSize?: string): string => {
+    const base = `/boutique/${getGoodieSlug(item)}`;
+    const qp = new URLSearchParams();
+    if (chosenSize && item.sizes && item.sizes.includes(chosenSize)) {
+      qp.set("size", chosenSize);
     }
-    setConfirmedOrder(res.data);
+    if (appliedPromo?.code) {
+      qp.set("promo", appliedPromo.code);
+    }
+    const qs = qp.toString();
+    return qs ? `${base}?${qs}` : base;
   };
 
   return (
     <div className="animate-fade-up">
       <PageHero
-        preTitle="GOODIES OFFICIELS GDG LOMÉ"
+        preTitle="BOUTIQUE OFFICIELLE"
         breadcrumbLabel="Boutique"
+        accent="yellow"
         title={
           <>
-            La <span className="text-[#4285F4]">Boutique</span> Communautaire
+            Goodies <span className="text-[#4285F4]">GDG Lomé</span> &amp; DevFest
           </>
         }
-        subtitle="T-shirts DevFest, tote bags, mugs et stickers officiels GDG Lomé. Réservez vos goodies en ligne, recevez immédiatement votre reçu PDF par email et réglez lors de la confirmation."
-        accent="yellow"
+        subtitle="Portez fièrement les couleurs de la communauté. Sélectionnez un article pour voir ses détails, choisir votre taille et réserver votre reçu PDF officiel par e-mail."
       />
-      <div className="apf-container py-10 space-y-8">
-        {/* Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            {STATUS_FILTERS.map((st) => {
-              const active = statusFilter === st;
-              return (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setStatusFilter(st)}
-                  className={
-                    "gdg-filter rounded-full px-3.5 py-1.5 text-xs font-semibold border" +
-                    (active ? " is-active" : "")
-                  }
-                >
-                  {st}
-                </button>
-              );
-            })}
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {categories.map((cat) => {
-              const active = catFilter === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCatFilter(cat)}
-                  className={
-                    "gdg-filter rounded-full px-3 py-1.5 text-xs font-medium border" +
-                    (active ? " is-active" : "")
-                  }
-                >
-                  {cat}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
+      <div className="apf-container py-12 space-y-8">
         {/* Promo Code Banner */}
-        <div
-          className="rounded-2xl border bg-white p-4 sm:p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4"
-          style={{ borderColor: "var(--border)" }}
-        >
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E8F0FE] text-[#1967D2]">
-              <Tag className="h-5 w-5" />
+        <section className="rounded-3xl border border-[#DFE4ED] bg-white dark:bg-[#161922] p-5 sm:p-6 shadow-xs">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#E8F0FE] text-[#4285F4]">
+                <Tag className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-[#161519] dark:text-white">
+                  Vous avez un code promo ?
+                </h2>
+                <p className="text-xs text-[#5F6368] dark:text-slate-400">
+                  Appliquez-le pour prévisualiser votre réduction sur tous les goodies et
+                  l&apos;emporter automatiquement sur la page de commande.
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-sm font-bold text-[#161519]">
-                Vous avez un code promo GDG Lomé ?
-              </p>
-              <p className="text-xs text-[#5F6368]">
-                Appliquez votre code pour voir le prix remisé sur tous les articles et sur votre reçu PDF.
-              </p>
-            </div>
-          </div>
 
-          <div className="flex flex-col gap-1.5 w-full md:w-auto md:min-w-[320px]">
             {appliedPromo ? (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#34A853]/30 bg-[#E6F4EA] px-3.5 py-2 text-xs font-semibold text-[#137333]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span className="truncate">
-                    Code <strong>{appliedPromo.code}</strong> appliqué (
-                    {appliedPromo.discountType === "percent"
-                      ? "-" + appliedPromo.discountValue + "%"
-                      : "-" + formatFcfa(appliedPromo.discountValue)}
-                    )
-                  </span>
-                </div>
+              <div className="flex items-center gap-2 rounded-full border border-[#34A853]/30 bg-[#E6F4EA] px-4 py-2 text-xs font-semibold text-[#137333]">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>
+                  Code <strong>{appliedPromo.code}</strong> appliqué (-
+                  {appliedPromo.discountType === "percent"
+                    ? `${appliedPromo.discountValue}%`
+                    : formatFcfa(appliedPromo.discountValue)}
+                  )
+                </span>
                 <button
                   type="button"
                   onClick={handleRemovePromo}
                   aria-label="Retirer le code promo"
-                  className="shrink-0 rounded-full p-1 hover:bg-[#137333]/10 transition-colors"
+                  className="ml-1 rounded-full p-0.5 hover:bg-[#137333]/10"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleApplyPromo} className="flex items-center gap-2">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleApplyPromo();
+                }}
+                className="flex items-center gap-2"
+              >
                 <input
                   type="text"
                   value={promoInput}
@@ -316,58 +171,103 @@ export default function BoutiquePage() {
                     if (promoError) setPromoError(null);
                   }}
                   placeholder="Ex : DEVFEST20"
-                  aria-label="Code promo"
-                  className="flex-1 min-w-0 rounded-xl border bg-[#F8FAFC] px-3.5 py-2 text-xs font-mono font-bold tracking-wider text-[#161519] focus:border-[#4285F4] focus:bg-white focus:outline-none"
-                  style={{ borderColor: "var(--border)" }}
+                  className="w-40 sm:w-48 rounded-full border border-[#DFE4ED] bg-[#F8FAFC] dark:bg-[#1E2230] px-4 py-2 text-xs font-mono font-bold tracking-wider text-[#161519] dark:text-white focus:border-[#4285F4] focus:bg-white focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={promoLoading}
-                  className="shrink-0 rounded-xl bg-[#4285F4] hover:bg-[#3367D6] disabled:opacity-60 px-4 py-2 text-xs font-semibold text-white transition-colors"
+                  className="rounded-full bg-[#4285F4] hover:bg-[#3367D6] disabled:opacity-60 px-4 py-2 text-xs font-bold text-white transition-colors"
                 >
-                  {promoLoading ? "Vérification..." : "Appliquer"}
+                  {promoLoading ? "..." : "Appliquer"}
                 </button>
               </form>
             )}
+          </div>
+          {promoError && (
+            <p className="mt-2.5 flex items-center gap-1.5 text-xs font-medium text-[#C5221F]">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              {promoError}
+            </p>
+          )}
+        </section>
 
-            {promoError && (
-              <div className="flex items-center gap-1.5 text-xs font-medium text-[#C5221F]">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                <span>{promoError}</span>
-              </div>
-            )}
+        {/* Filters */}
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap gap-2">
+            {STATUS_FILTERS.map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={
+                  "gdg-filter rounded-full border px-4 py-1.5 text-xs font-bold" +
+                  (statusFilter === st ? " is-active" : "")
+                }
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {categories.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCatFilter(c)}
+                className={
+                  "gdg-filter rounded-full border px-3.5 py-1.5 text-xs font-semibold" +
+                  (catFilter === c ? " is-active" : "")
+                }
+              >
+                {c}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Product Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        {/* Grid */}
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((item) => {
             const st = statusStyle(item.status);
             const chosenSize =
-              selectedSizes[item.id] || (item.sizes ? item.sizes[0] : "");
+              selectedSizes[item.id] ||
+              (item.sizes && item.sizes.length > 0 ? item.sizes[0] : undefined);
             const isSoldOut = item.status === "Épuisé";
             const basePrice = resolveGoodiePriceFcfa(item);
             const promoCalc =
               appliedPromo && basePrice > 0
                 ? computePromoForSubtotal(appliedPromo, basePrice)
                 : null;
-            const quickWaMsg =
-              "Bonjour GDG Lomé, je souhaite un renseignement sur : " +
-              item.name +
-              (chosenSize ? " (Taille " + chosenSize + ")" : "") +
-              ".";
+
+            const productHref = buildProductHref(item, chosenSize);
+            const canonicalUrl = `${origin}/boutique/${getGoodieSlug(item)}`;
+            const displayPrice =
+              item.onPromo && item.promoPriceLabel
+                ? item.promoPriceLabel
+                : item.priceLabel;
+            const shareText = `Découvrez ${item.name} (${displayPrice}) dans la boutique officielle GDG Lomé !`;
 
             return (
               <article
                 key={item.id}
-                className="flex flex-col overflow-hidden rounded-[24px] card-surface"
+                role="link"
+                tabIndex={0}
+                onClick={() => router.push(productHref)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    router.push(productHref);
+                  }
+                }}
+                className="group flex flex-col rounded-[24px] card-surface transition-all duration-200 hover:border-[#4285F4]/60 hover:shadow-md cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4285F4]"
               >
-                <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F1F3F4]">
+                <div className="relative aspect-[4/3] w-full overflow-hidden rounded-t-[24px] bg-[#F1F3F4]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={item.image}
                     alt={item.name}
-                    className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
+                    loading="lazy"
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                   <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
                     <span
@@ -390,8 +290,13 @@ export default function BoutiquePage() {
                       <p className="text-[11px] font-bold uppercase tracking-wider text-[#5F6368]">
                         {item.category}
                       </p>
-                      <h3 className="mt-0.5 text-base font-bold text-[#161519]">
-                        {item.name}
+                      <h3 className="mt-0.5 text-base font-bold text-[#161519] dark:text-white group-hover:text-[#4285F4] transition-colors">
+                        <Link
+                          href={productHref}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {item.name}
+                        </Link>
                       </h3>
                     </div>
                     <div className="text-right shrink-0">
@@ -414,7 +319,7 @@ export default function BoutiquePage() {
                           </div>
                         </>
                       ) : (
-                        <div className="text-sm font-extrabold text-[#161519]">
+                        <div className="text-sm font-extrabold text-[#161519] dark:text-white">
                           {item.priceLabel}
                         </div>
                       )}
@@ -426,8 +331,14 @@ export default function BoutiquePage() {
                   </p>
 
                   {item.sizes && item.sizes.length > 0 && (
-                    <div className="pt-1">
-                      <p className="text-xs font-semibold mb-1.5" style={{ color: "var(--muted)" }}>
+                    <div
+                      className="pt-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <p
+                        className="text-xs font-semibold mb-1.5"
+                        style={{ color: "var(--muted)" }}
+                      >
                         Taille
                       </p>
                       <div className="flex flex-wrap gap-1.5">
@@ -437,12 +348,13 @@ export default function BoutiquePage() {
                             <button
                               key={sz}
                               type="button"
-                              onClick={() =>
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 setSelectedSizes((prev) => ({
                                   ...prev,
                                   [item.id]: sz,
-                                }))
-                              }
+                                }));
+                              }}
                               className={
                                 "gdg-filter rounded-lg border px-2.5 py-1 text-xs font-semibold" +
                                 (active ? " is-active" : "")
@@ -456,42 +368,28 @@ export default function BoutiquePage() {
                     </div>
                   )}
 
-                  <div className="mt-auto pt-4 flex items-center gap-2">
-                    {isSoldOut ? (
-                      <button
-                        type="button"
-                        disabled
-                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold opacity-60 cursor-not-allowed border"
-                        style={{
-                          borderColor: "var(--border)",
-                          color: "var(--muted)",
-                        }}
-                      >
-                        <ShoppingBag className="h-4 w-4" />
-                        Actuellement épuisé
-                      </button>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => openReservationModal(item, chosenSize)}
-                          className="flex-1 inline-flex items-center justify-center gap-2 rounded-full bg-[#4285F4] hover:bg-[#3367D6] px-4 py-2.5 text-sm font-semibold text-white transition-colors"
-                        >
-                          <ShoppingBag className="h-4 w-4" />
-                          Réserver (reçu PDF)
-                        </button>
-                        <a
-                          href={buildWhatsAppUrl(quickWaMsg)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={"Poser une question WhatsApp sur " + item.name}
-                          title="Discuter sur WhatsApp"
-                          className="gdg-btn-soft flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-[#137333]"
-                        >
-                          <MessageCircle className="h-4 w-4" />
-                        </a>
-                      </>
-                    )}
+                  <div className="mt-auto pt-4 flex items-center justify-between gap-2 border-t border-[var(--border)]">
+                    <Link
+                      href={productHref}
+                      onClick={(e) => e.stopPropagation()}
+                      className={
+                        isSoldOut
+                          ? "flex-1 inline-flex items-center justify-center gap-2 rounded-full border border-[var(--border)] px-4 py-2 text-xs font-bold text-[#64748B] hover:border-[#4285F4] hover:text-[#4285F4] transition-colors"
+                          : "flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#4285F4] hover:bg-[#3367D6] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white transition-colors"
+                      }
+                    >
+                      <ShoppingBag className="h-4 w-4" />
+                      {isSoldOut ? "Voir le produit" : "Commander"}
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </Link>
+
+                    <ShareMenu
+                      url={canonicalUrl}
+                      title={`${item.name} — Boutique GDG Lomé`}
+                      text={shareText}
+                      align="right"
+                      variant="compact"
+                    />
                   </div>
                 </div>
               </article>
@@ -499,316 +397,6 @@ export default function BoutiquePage() {
           })}
         </div>
       </div>
-
-      {/* === RESERVATION MODAL === */}
-      {modalItem && typeof document !== "undefined" && createPortal(
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reservation-modal-title"
-        >
-          <div className="relative w-full max-w-lg max-h-[90vh] flex flex-col rounded-3xl bg-white border border-[#DFE4ED] shadow-2xl overflow-hidden">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-[#EEF2F6] px-5 py-3.5 shrink-0">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#4285F4]">
-                  Boutique officielle GDG Lomé
-                </p>
-                <h2 id="reservation-modal-title" className="text-base font-extrabold text-[#161519]">
-                  {confirmedOrder ? "Réservation confirmée !" : "Réserver votre goodie"}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={closeReservationModal}
-                aria-label="Fermer la fenêtre"
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-[#DFE4ED] text-[#5F6368] hover:bg-[#F8FAFC] hover:text-[#161519]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {confirmedOrder ? (
-              <div className="p-5 space-y-4 overflow-y-auto">
-                <div className="flex items-start gap-3 rounded-2xl border border-[#34A853]/30 bg-[#E6F4EA] p-4">
-                  <CheckCircle2 className="h-6 w-6 shrink-0 text-[#137333] mt-0.5" />
-                  <div className="space-y-1 text-sm">
-                    <p className="font-bold text-[#137333]">
-                      Commande N° {confirmedOrder.order.orderNumber} enregistrée
-                    </p>
-                    <p className="text-xs text-[#1E4620]">
-                      {confirmedOrder.emailSent
-                        ? "Votre reçu PDF officiel a été envoyé à " +
-                          confirmedOrder.order.customerEmail +
-                          "."
-                        : "Votre réservation est enregistrée. Un reçu PDF sera envoyé à " +
-                          confirmedOrder.order.customerEmail +
-                          "."}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-[#DFE4ED] bg-[#F8FAFC] p-4 space-y-2 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-[#5F6368]">Article</span>
-                    <span className="font-bold text-[#161519]">
-                      {modalQty}× {modalItem.name} ({modalSize})
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#5F6368]">Sous-total</span>
-                    <span className="font-semibold text-[#161519]">
-                      {formatFcfa(confirmedOrder.order.subtotalFcfa)}
-                    </span>
-                  </div>
-                  {confirmedOrder.order.promoCode && confirmedOrder.order.discountFcfa > 0 && (
-                    <div className="flex justify-between text-[#137333] font-semibold">
-                      <span>Code promo ({confirmedOrder.order.promoCode})</span>
-                      <span>-{formatFcfa(confirmedOrder.order.discountFcfa)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between border-t border-[#DFE4ED] pt-2 text-sm font-extrabold text-[#161519]">
-                    <span>Net à payer</span>
-                    <span>{formatFcfa(confirmedOrder.order.totalFcfa)}</span>
-                  </div>
-                </div>
-
-                <p className="text-xs text-[#5F6368] leading-relaxed">
-                  Pas de paiement en ligne : notre équipe vous appellera au{" "}
-                  <strong>{confirmedOrder.order.customerPhone}</strong> pour confirmer le règlement
-                  et la remise. Dès validation, vous recevrez un nouveau reçu PDF portant la mention{" "}
-                  <strong>PAYÉ</strong>.
-                </p>
-
-                <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                  <a
-                    href={buildWhatsAppUrl(
-                      "Bonjour GDG Lomé ! Je viens de réserver ma commande " +
-                        confirmedOrder.order.orderNumber +
-                        " (" +
-                        modalQty +
-                        "x " +
-                        modalItem.name +
-                        ", Net : " +
-                        formatFcfa(confirmedOrder.order.totalFcfa) +
-                        ")."
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-full bg-[#34A853] hover:bg-[#2a8c44] px-4 py-2.5 text-sm font-semibold text-white transition-colors"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    Discuter sur WhatsApp
-                  </a>
-                  <button
-                    type="button"
-                    onClick={closeReservationModal}
-                    className="rounded-full border border-[#DFE4ED] bg-white px-5 py-2.5 text-sm font-semibold text-[#161519] hover:bg-[#F8FAFC]"
-                  >
-                    Fermer
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleConfirmOrder} className="p-5 space-y-3 overflow-y-auto">
-                {/* Selected product summary */}
-                <div className="flex items-center gap-3 rounded-2xl border border-[#DFE4ED] bg-[#F8FAFC] p-2.5">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={modalItem.image}
-                    alt={modalItem.name}
-                    className="h-14 w-14 rounded-xl object-cover shrink-0 border border-[#DFE4ED]"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="font-bold text-xs text-[#161519] truncate">{modalItem.name}</div>
-                    <div className="text-[11px] text-[#5F6368]">
-                      Prix unitaire : <strong>{formatFcfa(modalUnitPrice)}</strong>
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
-                      {modalItem.sizes && modalItem.sizes.length > 0 && (
-                        <select
-                          value={modalSize}
-                          onChange={(e) => setModalSize(e.target.value)}
-                          aria-label="Taille"
-                          className="rounded-lg border border-[#DFE4ED] bg-white px-2 py-1 text-[11px] font-semibold text-[#161519]"
-                        >
-                          {modalItem.sizes.map((sz) => (
-                            <option key={sz} value={sz}>
-                              Taille : {sz}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      <div className="inline-flex items-center rounded-lg border border-[#DFE4ED] bg-white">
-                        <button
-                          type="button"
-                          onClick={() => setModalQty((q) => Math.max(1, q - 1))}
-                          aria-label="Diminuer la quantité"
-                          className="px-2 py-0.5 text-[#5F6368] hover:text-[#161519]"
-                        >
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <span className="px-2 text-xs font-bold text-[#161519]">{modalQty}</span>
-                        <button
-                          type="button"
-                          onClick={() => setModalQty((q) => Math.min(20, q + 1))}
-                          aria-label="Augmenter la quantité"
-                          className="px-2 py-0.5 text-[#5F6368] hover:text-[#161519]"
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Buyer fields */}
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-bold text-[#161519] mb-1">
-                      Nom complet *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Ex : Kofi Mensah"
-                      className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs text-[#161519] focus:border-[#4285F4] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#161519] mb-1">
-                      Email (pour le reçu PDF) *
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={customerEmail}
-                      onChange={(e) => setCustomerEmail(e.target.value)}
-                      placeholder="vous@exemple.com"
-                      className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs text-[#161519] focus:border-[#4285F4] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#161519] mb-1">
-                      Téléphone / WhatsApp *
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="+228 90 00 00 00"
-                      className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs text-[#161519] focus:border-[#4285F4] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-bold text-[#161519] mb-1">
-                      Note / Point de retrait (optionnel)
-                    </label>
-                    <input
-                      type="text"
-                      value={customerNote}
-                      onChange={(e) => setCustomerNote(e.target.value)}
-                      placeholder="Ex : Retrait au prochain événement ou livraison Lomé centre"
-                      className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs text-[#161519] focus:border-[#4285F4] focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                {/* Inline Promo Code inside Modal */}
-                <div className="space-y-1">
-                  <label className="block text-[11px] font-bold text-[#161519]">
-                    Code promo (optionnel)
-                  </label>
-                  {appliedPromo ? (
-                    <div className="flex items-center justify-between rounded-xl border border-[#34A853]/30 bg-[#E6F4EA] px-3 py-1.5 text-xs font-semibold text-[#137333]">
-                      <span>
-                        Code <strong>{appliedPromo.code}</strong> appliqué (-
-                        {formatFcfa(modalPromoCalc.discountFcfa)})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleRemovePromo}
-                        className="rounded-full p-0.5 hover:bg-[#137333]/10"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={promoInput}
-                        onChange={(e) => {
-                          setPromoInput(e.target.value.toUpperCase());
-                          if (promoError) setPromoError(null);
-                        }}
-                        placeholder="Ex : DEVFEST20"
-                        className="flex-1 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-1.5 text-xs font-mono font-bold tracking-wider text-[#161519] focus:border-[#4285F4] focus:bg-white focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        disabled={promoLoading}
-                        onClick={() => void handleApplyPromo()}
-                        className="rounded-xl border border-[#DFE4ED] bg-white hover:bg-[#E8F0FE] hover:border-[#4285F4] hover:text-[#1967D2] px-3.5 py-1.5 text-xs font-semibold text-[#161519] transition-colors"
-                      >
-                        {promoLoading ? "..." : "Appliquer"}
-                      </button>
-                    </div>
-                  )}
-                  {promoError && (
-                    <p className="text-[11px] font-medium text-[#C5221F]">{promoError}</p>
-                  )}
-                </div>
-
-                {/* Live Totals Summary */}
-                <div className="rounded-2xl border border-[#DFE4ED] bg-[#F8FAFC] p-3 space-y-1 text-xs">
-                  <div className="flex justify-between text-[#5F6368]">
-                    <span>Sous-total ({modalQty} article{modalQty > 1 ? "s" : ""})</span>
-                    <span className="font-semibold text-[#161519]">{formatFcfa(modalSubtotal)}</span>
-                  </div>
-                  {appliedPromo && modalPromoCalc.discountFcfa > 0 && (
-                    <div className="flex justify-between text-[#137333] font-semibold">
-                      <span>Remise ({appliedPromo.code})</span>
-                      <span>-{formatFcfa(modalPromoCalc.discountFcfa)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between border-t border-[#DFE4ED] pt-1.5 text-sm font-extrabold text-[#161519]">
-                    <span>Net à payer</span>
-                    <span>{formatFcfa(modalPromoCalc.finalFcfa)}</span>
-                  </div>
-                </div>
-
-                {orderError && (
-                  <div className="flex items-center gap-2 rounded-xl border border-[#EA4335]/30 bg-[#FCE8E6] px-3 py-2 text-xs font-medium text-[#C5221F]">
-                    <AlertCircle className="h-4 w-4 shrink-0" />
-                    <span>{orderError}</span>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submittingOrder}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#4285F4] hover:bg-[#3367D6] disabled:opacity-60 px-5 py-2.5 text-sm font-bold text-white transition-colors"
-                >
-                  <FileText className="h-4 w-4" />
-                  {submittingOrder
-                    ? "Enregistrement & génération du reçu PDF..."
-                    : "Confirmer ma réservation (reçu PDF par email)"}
-                </button>
-                <p className="text-center text-[11px] text-[#5F6368] flex items-center justify-center gap-1">
-                  <Mail className="h-3 w-3" />
-                  Aucun paiement en ligne requis — paiement lors de la confirmation avec l&apos;équipe.
-                </p>
-              </form>
-            )}
-          </div>
-        </div>
-        , document.body
-      )}
     </div>
   );
 }
