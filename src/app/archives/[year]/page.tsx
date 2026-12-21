@@ -15,6 +15,7 @@ import {
 import { PageHero } from "@/components/apf/PageHero";
 import { useSiteData } from "@/lib/store";
 import { PhotoGallery } from "@/components/PhotoGallery";
+import { VolunteersTeamSection } from "@/components/VolunteersTeamSection";
 
 type TabId = "overview" | "program" | "speakers" | "gallery" | "partners";
 
@@ -334,6 +335,7 @@ export default function ArchiveEditionPage() {
         </section>
       )}
       </div>
+      <VolunteersTeamSection editionYear={String(edition.year)} editionTitle={edition.title} />
     </div>
   );
 }

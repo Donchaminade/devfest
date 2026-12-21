@@ -204,6 +204,10 @@ export function CallPageClient({ callType }: { callType: CallType }) {
   const [roleOrTitle, setRoleOrTitle] = useState("");
   const [details, setDetails] = useState("");
   const [links, setLinks] = useState("");
+  const [linkedinUrl, setLinkedinUrl] = useState("");
+  const [xUrl, setXUrl] = useState("");
+  const [instagramUrl, setInstagramUrl] = useState("");
+  const [githubUrl, setGithubUrl] = useState("");
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
@@ -243,7 +247,17 @@ export function CallPageClient({ callType }: { callType: CallType }) {
       roleOrTitle: roleOrTitle.trim(),
       details: details.trim(),
       links: links.trim(),
-      extra,
+      linkedinUrl: linkedinUrl.trim() || undefined,
+      xUrl: xUrl.trim() || undefined,
+      instagramUrl: instagramUrl.trim() || undefined,
+      githubUrl: githubUrl.trim() || undefined,
+      extra: {
+        ...extra,
+        ...(linkedinUrl.trim() ? { linkedinUrl: linkedinUrl.trim() } : {}),
+        ...(xUrl.trim() ? { xUrl: xUrl.trim() } : {}),
+        ...(instagramUrl.trim() ? { instagramUrl: instagramUrl.trim() } : {}),
+        ...(githubUrl.trim() ? { githubUrl: githubUrl.trim() } : {}),
+      },
     });
     setSubmitting(false);
     if (res.ok) {
@@ -668,6 +682,69 @@ export function CallPageClient({ callType }: { callType: CallType }) {
                       }}
                     />
                   </div>
+
+                  {callType === "benevoles" && (
+                    <div className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 space-y-3">
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wider text-[#111827]">
+                          Vos réseaux sociaux (pour vous contacter)
+                        </p>
+                        <p className="text-[11px] text-[#5F6368]">
+                          Lien complet ou @pseudo — affichés sur votre fiche bénévole GDG Lomé.
+                        </p>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold uppercase tracking-wider text-[#5F6368]">
+                            LinkedIn
+                          </label>
+                          <input
+                            type="text"
+                            value={linkedinUrl}
+                            onChange={(e) => setLinkedinUrl(e.target.value)}
+                            placeholder="https://linkedin.com/in/votre-profil"
+                            className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-sm text-[#111827] outline-none focus:border-[#4285F4]"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold uppercase tracking-wider text-[#5F6368]">
+                            X (Twitter)
+                          </label>
+                          <input
+                            type="text"
+                            value={xUrl}
+                            onChange={(e) => setXUrl(e.target.value)}
+                            placeholder="@votre_pseudo ou https://x.com/..."
+                            className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-sm text-[#111827] outline-none focus:border-[#4285F4]"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold uppercase tracking-wider text-[#5F6368]">
+                            Instagram
+                          </label>
+                          <input
+                            type="text"
+                            value={instagramUrl}
+                            onChange={(e) => setInstagramUrl(e.target.value)}
+                            placeholder="@votre_pseudo ou https://instagram.com/..."
+                            className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-sm text-[#111827] outline-none focus:border-[#4285F4]"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold uppercase tracking-wider text-[#5F6368]">
+                            GitHub
+                          </label>
+                          <input
+                            type="text"
+                            value={githubUrl}
+                            onChange={(e) => setGithubUrl(e.target.value)}
+                            placeholder="@votre_pseudo ou https://github.com/..."
+                            className="w-full rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-sm text-[#111827] outline-none focus:border-[#4285F4]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="space-y-1.5">
                     <label className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>

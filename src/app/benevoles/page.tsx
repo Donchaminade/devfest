@@ -2,10 +2,11 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Search } from "lucide-react";
+import { Search, ShieldCheck, Users } from "lucide-react";
 import { PageHero } from "@/components/apf/PageHero";
 import { useSiteData } from "@/lib/store";
-import { celluleColors } from "@/lib/format";
+import { VolunteerProfileModal } from "@/components/VolunteerProfileModal";
+import { VolunteerCard, isCoreTeamMember } from "@/components/VolunteersTeamSection";
 import type { VolunteerItem } from "@/lib/types";
 
 const CELLULES = [
@@ -31,6 +32,7 @@ export default function BenevolesPage() {
   const [editionFilter, setEditionFilter] = useState<string>("Toutes");
   const [celluleFilter, setCelluleFilter] = useState("Toutes");
   const [query, setQuery] = useState("");
+  const [selectedVolunteer, setSelectedVolunteer] = useState<VolunteerItem | null>(null);
 
   const editions = useMemo(() => {
     const set = new Set<string>();
@@ -38,24 +40,35 @@ export default function BenevolesPage() {
     return ["Toutes", ...Array.from(set)];
   }, [volunteers]);
 
-  const filtered = useMemo(() => {
+  const matchesSearchAndCellule = (v: VolunteerItem) => {
     const q = query.trim().toLowerCase();
+    if (celluleFilter !== "Toutes" && !cellulesOf(v).includes(celluleFilter)) {
+      return false;
+    }
+    if (
+      q &&
+      !v.name.toLowerCase().includes(q) &&
+      !rolesOf(v).some((role) => role.toLowerCase().includes(q)) &&
+      !cellulesOf(v).some((cel) => cel.toLowerCase().includes(q))
+    ) {
+      return false;
+    }
+    return true;
+  };
+
+  // Core Team / Organisateurs always stay visible at the top across all editions
+  const coreTeam = useMemo(() => {
+    return volunteers.filter((v) => isCoreTeamMember(v) && matchesSearchAndCellule(v));
+  }, [volunteers, celluleFilter, query]);
+
+  // Per-edition volunteers filtered by edition, cellule & search
+  const editionVolunteers = useMemo(() => {
     return volunteers.filter((v) => {
+      if (isCoreTeamMember(v)) return false;
       if (editionFilter !== "Toutes" && !v.editions.includes(editionFilter)) {
         return false;
       }
-      if (celluleFilter !== "Toutes" && !cellulesOf(v).includes(celluleFilter)) {
-        return false;
-      }
-      if (
-        q &&
-        !v.name.toLowerCase().includes(q) &&
-        !rolesOf(v).some((role) => role.toLowerCase().includes(q)) &&
-        !cellulesOf(v).some((cel) => cel.toLowerCase().includes(q))
-      ) {
-        return false;
-      }
-      return true;
+      return matchesSearchAndCellule(v);
     });
   }, [volunteers, editionFilter, celluleFilter, query]);
 
@@ -69,7 +82,7 @@ export default function BenevolesPage() {
             Les visages de <span className="text-[#4285F4]">GDG Lomé</span>
           </>
         }
-        subtitle="Organisateurs, leads de cellules et bénévoles qui font vivre chaque meetup, atelier et édition du DevFest Lomé."
+        subtitle="Core Team organisatrice et bénévoles par édition qui font vivre chaque meetup, atelier et DevFest à Lomé."
         accent="green"
         actions={
           <Link
@@ -80,160 +93,147 @@ export default function BenevolesPage() {
           </Link>
         }
       />
-      <div className="apf-container py-10 space-y-8">
 
-      {/* Filter Bar */}
-      <div className="rounded-2xl p-4 md:p-5 card-surface space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4"
-              style={{ color: "var(--muted)" }}
-            />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Rechercher un nom, un rôle ou une cellule…"
-              className="w-full rounded-full border pl-10 pr-4 py-2 text-sm outline-none focus:border-[#4285F4]"
-              style={{
-                backgroundColor: "var(--bg)",
-                borderColor: "var(--border)",
-                color: "var(--ink)",
-              }}
-            />
+      <div className="apf-container py-10 space-y-10">
+        {/* Filter Bar */}
+        <div className="rounded-2xl p-4 md:p-5 bg-white border border-[#E5E7EB] space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#5F6368]"
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Rechercher un nom, un rôle ou une cellule…"
+                className="w-full rounded-full border border-[#E5E7EB] bg-[#F8FAFC] pl-10 pr-4 py-2 text-sm text-[#111827] outline-none focus:border-[#4285F4] focus:bg-white"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {editions.map((ed) => {
+                const active = editionFilter === ed;
+                return (
+                  <button
+                    key={ed}
+                    type="button"
+                    onClick={() => setEditionFilter(ed)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold border transition-colors ${
+                      active
+                        ? "bg-[#4285F4] text-white border-[#4285F4]"
+                        : "bg-white text-[#374151] border-[#E5E7EB] hover:border-[#4285F4]"
+                    }`}
+                  >
+                    {ed}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {editions.map((ed) => {
-              const active = editionFilter === ed;
+          <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-[#E5E7EB]">
+            {CELLULES.map((cel) => {
+              const active = celluleFilter === cel;
               return (
                 <button
-                  key={ed}
+                  key={cel}
                   type="button"
-                  onClick={() => setEditionFilter(ed)}
-                  className={`gdg-filter rounded-full px-3 py-1.5 text-xs font-semibold border ${active ? " is-active" : ""}`}
+                  onClick={() => setCelluleFilter(cel)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold border transition-colors ${
+                    active
+                      ? "bg-[#111827] text-white border-[#111827]"
+                      : "bg-[#F8FAFC] text-[#5F6368] border-[#E5E7EB] hover:text-[#111827]"
+                  }`}
                 >
-                  {ed}
+                  {cel}
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t" style={{ borderColor: "var(--border)" }}>
-          {CELLULES.map((cel) => {
-            const active = celluleFilter === cel;
-            return (
-              <button
-                key={cel}
-                type="button"
-                onClick={() => setCelluleFilter(cel)}
-                className={`gdg-filter rounded-full px-3 py-1 text-xs font-semibold border ${active ? " is-active-ink" : ""}`}
-              >
-                {cel}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Cards Grid (inspired by Togo Communities Hub organizers + editorial clarity) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filtered.map((vol) => {
-          const cellules = cellulesOf(vol);
-          const roles = rolesOf(vol);
-          const celColor = celluleColors(cellules[0] || vol.cellule);
-          return (
-            <Link
-              key={vol.id}
-              href={`/benevoles/${vol.slug}`}
-              className="group flex flex-col items-center text-center rounded-[24px] p-6 card-surface hover:border-[#4285F4] hover:-translate-y-0.5 transition-all"
-            >
-              <div className="relative">
-                <img
-                  src={vol.photo}
-                  alt={vol.name}
-                  className="h-24 w-24 rounded-full object-cover border-2"
-                  style={{ borderColor: "var(--border)" }}
-                />
-                {vol.isExample && (
-                  <span className="etiquette absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#FEF7E0] text-[#B06000] px-2 py-0.5 text-[10px] font-bold border border-[#F9AB00]/40">
-                    Profil exemple
-                  </span>
-                )}
-              </div>
-
-              <h2
-                className="mt-4 text-lg font-bold tracking-tight group-hover:text-[#4285F4] transition-colors"
-                style={{ color: "var(--title)" }}
-              >
-                {vol.name}
-              </h2>
-
-              <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--muted)" }}>
-                {roles.join(" · ")}
-              </p>
-
-              <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
-                {cellules.map((cel) => {
-                  const color = celluleColors(cel);
-                  return (
-                    <span
-                      key={cel}
-                      className="etiquette rounded-full px-2.5 py-0.5 font-semibold"
-                      style={{ backgroundColor: color.bg, color: color.text }}
-                    >
-                      {cel}
-                    </span>
-                  );
-                })}
-                <span
-                  className="etiquette rounded-full border px-2.5 py-0.5"
-                  style={{
-                    borderColor: "var(--border)",
-                    color: "var(--muted)",
-                  }}
-                >
-                  {vol.badge}
-                </span>
-              </div>
-
-              <div className="mt-3 flex flex-wrap items-center justify-center gap-1">
-                {(vol.eventIds || []).slice(0, 2).map((evId) => {
-                  const ev = events.find((e) => e.id === evId);
-                  if (!ev) return null;
-                  return (
-                    <span
-                      key={ev.id}
-                      className="rounded-full bg-[#E6F4EA] text-[#137333] px-2.5 py-0.5 text-[11px] font-semibold"
-                    >
-                      {ev.title}
-                    </span>
-                  );
-                })}
-                {vol.editions.map((ed) => (
-                  <span
-                    key={ed}
-                    className="rounded-md px-2 py-0.5 text-[11px] font-medium"
-                    style={{
-                      backgroundColor: "var(--surface-subtle)",
-                      color: "var(--muted)",
-                    }}
-                  >
-                    {ed}
-                  </span>
-                ))}
-              </div>
-
-              <span className="mt-auto pt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#4285F4]">
-                Voir sa contribution <ArrowRight className="h-3.5 w-3.5" />
+        {/* Section 1: Core Team / Organisateurs (always at top across all editions) */}
+        <section className="space-y-4" aria-label="Core Team et Organisateurs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#E8F0FE] text-[#4285F4]">
+                <ShieldCheck className="h-4 w-4" />
               </span>
-            </Link>
-          );
-        })}
+              <div>
+                <h2 className="text-lg sm:text-xl font-bold text-[#111827]">
+                  Core Team · Organisateurs
+                </h2>
+                <p className="text-xs text-[#5F6368]">
+                  Équipe permanente qui coordonne les éditions et événements GDG Lomé.
+                </p>
+              </div>
+            </div>
+            <span className="rounded-full bg-[#E8F0FE] px-3 py-1 text-xs font-bold text-[#1A56DB]">
+              {coreTeam.length} membre{coreTeam.length > 1 ? "s" : ""}
+            </span>
+          </div>
+
+          {coreTeam.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {coreTeam.map((v) => (
+                <VolunteerCard key={v.id} volunteer={v} onSelect={setSelectedVolunteer} />
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 text-center text-sm text-[#5F6368]">
+              Aucun membre de la Core Team ne correspond à ce filtre.
+            </div>
+          )}
+        </section>
+
+        {/* Section 2: Bénévoles par édition */}
+        <section className="space-y-4 pt-4 border-t border-[#E5E7EB]" aria-label="Bénévoles par édition">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#E6F4EA] text-[#34A853]">
+                <Users className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-lg sm:text-xl font-bold text-[#111827]">
+                  {editionFilter === "Toutes"
+                    ? "Bénévoles de la communauté"
+                    : `Bénévoles — ${editionFilter}`}
+                </h2>
+                <p className="text-xs text-[#5F6368]">
+                  Cliquez sur un bénévole pour voir ses détails, son total d&apos;événements, ses attestations et ses réseaux sociaux.
+                </p>
+              </div>
+            </div>
+            <span className="rounded-full bg-[#E6F4EA] px-3 py-1 text-xs font-bold text-[#137333]">
+              {editionVolunteers.length} bénévole{editionVolunteers.length > 1 ? "s" : ""}
+            </span>
+          </div>
+
+          {editionVolunteers.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {editionVolunteers.map((v) => (
+                <VolunteerCard key={v.id} volunteer={v} onSelect={setSelectedVolunteer} />
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center space-y-2">
+              <p className="text-sm font-semibold text-[#111827]">
+                Aucun bénévole trouvé pour cette sélection.
+              </p>
+              <p className="text-xs text-[#5F6368]">
+                Essayez une autre édition ou réinitialisez les filtres.
+              </p>
+            </div>
+          )}
+        </section>
       </div>
-      </div>
+
+      <VolunteerProfileModal
+        volunteer={selectedVolunteer}
+        allEvents={events}
+        onClose={() => setSelectedVolunteer(null)}
+      />
     </div>
   );
 }

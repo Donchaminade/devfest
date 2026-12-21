@@ -145,6 +145,10 @@ export interface CallApplicationPayload {
   roleOrTitle?: string;
   details: string;
   links?: string;
+  linkedinUrl?: string;
+  xUrl?: string;
+  instagramUrl?: string;
+  githubUrl?: string;
   extra?: Record<string, string>;
 }
 
@@ -222,12 +226,21 @@ export interface GoodieItem {
 
 export type VolunteerCellule = string;
 
+export interface VolunteerSocials {
+  linkedin?: string;
+  x?: string;
+  instagram?: string;
+  github?: string;
+}
+
 export interface VolunteerItem {
   id: string;
   slug: string;
   name: string;
   role: string;
   badge: string;
+  isCoreTeam?: boolean;
+  memberType?: "core_team" | "volunteer";
   isExample?: boolean;
   photo: string;
   cellule: VolunteerCellule;
@@ -238,11 +251,44 @@ export interface VolunteerItem {
   bio: string;
   contribution: string;
   missions: string[];
-  socials?: {
-    linkedin?: string;
-    github?: string;
-    x?: string;
-  };
+  socials?: VolunteerSocials;
+  linkedinUrl?: string;
+  xUrl?: string;
+  instagramUrl?: string;
+  githubUrl?: string;
+}
+
+export interface VolunteerEventEntry {
+  id: string;
+  slug?: string;
+  title: string;
+  date?: string;
+  year?: string;
+  venue?: string;
+  role?: string;
+  cellule?: string;
+  source?: "event" | "edition";
+}
+
+export interface VolunteerCertificateEntry {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  eventSlug?: string;
+  eventDate?: string;
+  recipientType: "volunteer" | "participant" | string;
+  roleLabel?: string;
+  verificationCode: string;
+  issuedAt?: string;
+  verifyUrl?: string;
+  pdfUrl?: string;
+}
+
+export interface VolunteerProfileData extends VolunteerItem {
+  totalEvents: number;
+  events: VolunteerEventEntry[];
+  certificates: VolunteerCertificateEntry[];
+  totalCertificates?: number;
 }
 
 export interface GalleryPhotoItem {
