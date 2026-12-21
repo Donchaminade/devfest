@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { ArrowRight, Menu, X } from "lucide-react";
 import { useSiteData } from "@/lib/store";
 import { resolveRegistrationState } from "@/lib/editions";
+import { NavbarSearch } from "@/components/NavbarSearch";
 
 const NAV_LINKS = [
   { href: "/", label: "Accueil" },
@@ -117,6 +118,8 @@ export function Navbar() {
           </nav>
 
           <div className="flex shrink-0 items-center gap-2">
+            <NavbarSearch onOpen={() => setMenuOpen(false)} />
+
             <Link
               href="/partenariat"
               className="gdg-btn-outline hidden whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-bold tracking-wide 2xl:inline-flex"
