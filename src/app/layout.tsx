@@ -56,7 +56,6 @@ export const metadata: Metadata = {
   openGraph: {
     title: siteTitle,
     description: siteDescription,
-    url: getSiteUrl(),
     type: "website",
     locale: "fr_FR",
     siteName: "GDG Lomé",
