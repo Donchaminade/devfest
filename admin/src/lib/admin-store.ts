@@ -103,6 +103,17 @@ export interface AdminVolunteer {
   roles?: string[];
   cellules?: string[];
   eventIds?: string[];
+  isCoreTeam?: boolean;
+  socials?: {
+    linkedin?: string;
+    x?: string;
+    instagram?: string;
+    github?: string;
+  };
+  linkedinUrl?: string;
+  xUrl?: string;
+  instagramUrl?: string;
+  githubUrl?: string;
   /** E-mail facultatif utilisé pour les rappels staff. */
   email?: string;
 }
@@ -170,6 +181,16 @@ export interface AdminCallApplication {
   roleOrTitle: string;
   details: string;
   links?: string;
+  linkedinUrl?: string;
+  xUrl?: string;
+  instagramUrl?: string;
+  githubUrl?: string;
+  socials?: {
+    linkedin?: string;
+    x?: string;
+    instagram?: string;
+    github?: string;
+  };
   extra?: Record<string, string>;
   status: "pending" | "accepted" | "rejected";
   createdAt: string;

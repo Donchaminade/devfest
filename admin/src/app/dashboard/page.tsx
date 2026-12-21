@@ -45,6 +45,7 @@ import {
   AdminCallConfig,
   AdminDataBundle,
   AdminEvent,
+  AdminVolunteer,
   AdminSpeaker,
   AdminSponsorItem,
   DEFAULT_SPONSOR_DECK_URL,
@@ -350,6 +351,11 @@ export default function AdminDashboardPage() {
     contribution: "",
     photo: "",
     email: "",
+    isCoreTeam: false,
+    linkedinUrl: "",
+    xUrl: "",
+    instagramUrl: "",
+    githubUrl: "",
     roles: [] as string[],
     cellules: [] as string[],
     eventIds: [] as string[],
@@ -750,6 +756,15 @@ export default function AdminDashboardPage() {
                     roles: Array.isArray(r.roles) ? r.roles.map(String) : undefined,
                     cellules: Array.isArray(r.cellules) ? r.cellules.map(String) : undefined,
                     eventIds: Array.isArray(r.eventIds) ? r.eventIds.map(String) : [],
+                    isCoreTeam: Boolean(r.isCoreTeam ?? r.is_core_team),
+                    linkedinUrl: str(r.linkedinUrl ?? r.linkedin_url ?? (r.socials as Record<string, unknown> | undefined)?.linkedin),
+                    xUrl: str(r.xUrl ?? r.x_url ?? (r.socials as Record<string, unknown> | undefined)?.x),
+                    instagramUrl: str(r.instagramUrl ?? r.instagram_url ?? (r.socials as Record<string, unknown> | undefined)?.instagram),
+                    githubUrl: str(r.githubUrl ?? r.github_url ?? (r.socials as Record<string, unknown> | undefined)?.github),
+                    socials:
+                      r.socials && typeof r.socials === "object"
+                        ? (r.socials as AdminVolunteer["socials"])
+                        : undefined,
                     email: str(r.email),
                   }))
                 : prev.volunteers,
@@ -1127,6 +1142,11 @@ export default function AdminDashboardPage() {
       contribution: "",
       photo: "",
       email: "",
+      isCoreTeam: false,
+      linkedinUrl: "",
+      xUrl: "",
+      instagramUrl: "",
+      githubUrl: "",
       roles: [],
       cellules: [],
       eventIds: [],
@@ -1136,7 +1156,7 @@ export default function AdminDashboardPage() {
   const handleSaveVolunteer = (e: React.FormEvent) => {
     e.preventDefault();
     if (!volForm.name.trim()) return;
-    const roles = volForm.roles.length ? volForm.roles : [volForm.role || "Bénévole"];
+    const roles = volForm.roles.length ? volForm.roles : [volForm.role || (volForm.isCoreTeam ? "Organisateur" : "Bénévole")];
     const cellules = volForm.cellules.length ? volForm.cellules : [volForm.cellule || "Organisation"];
     const slug = volForm.name
       .toLowerCase()
@@ -1144,12 +1164,17 @@ export default function AdminDashboardPage() {
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/(^-|-$)/g, "");
+    const linkedinUrl = volForm.linkedinUrl.trim();
+    const xUrl = volForm.xUrl.trim();
+    const instagramUrl = volForm.instagramUrl.trim();
+    const githubUrl = volForm.githubUrl.trim();
     const item = {
       id: editingVolId || "vol-" + Date.now(),
       slug,
       name: volForm.name.trim(),
       role: roles.join(" · "),
-      badge: roles[0] || "Bénévole",
+      badge: volForm.isCoreTeam ? "Organisateur" : (roles[0] || "Bénévole"),
+      isCoreTeam: volForm.isCoreTeam,
       cellule: cellules[0] || "Organisation",
       roles,
       cellules,
@@ -1164,6 +1189,16 @@ export default function AdminDashboardPage() {
         volForm.photo.trim() ||
         "https://devfest-beta.vercel.app/images/devfest-2026-16.jpg",
       email: volForm.email.trim().toLowerCase(),
+      linkedinUrl,
+      xUrl,
+      instagramUrl,
+      githubUrl,
+      socials: {
+        ...(linkedinUrl ? { linkedin: linkedinUrl } : {}),
+        ...(xUrl ? { x: xUrl } : {}),
+        ...(instagramUrl ? { instagram: instagramUrl } : {}),
+        ...(githubUrl ? { github: githubUrl } : {}),
+      },
     };
     const nextVols = editingVolId
       ? data.volunteers.map((v) => (v.id === editingVolId ? item : v))
@@ -1207,6 +1242,7 @@ export default function AdminDashboardPage() {
 
     let emailSent: boolean | null = null;
     let emailSkipped: string | null = null;
+    let syncedVolFromApi: AdminVolunteer | null = null;
     let apiOk = true;
     if (API_URL) {
       const token = localStorage.getItem("gdg-admin-token") || "";
@@ -1230,6 +1266,9 @@ export default function AdminDashboardPage() {
         if (apiOk && json?.data) {
           emailSent = Boolean(json.data.emailSent ?? json.data.email_sent);
           emailSkipped = json.data.emailSkipped ?? null;
+          if (json.data.volunteer && typeof json.data.volunteer === "object") {
+            syncedVolFromApi = json.data.volunteer as AdminVolunteer;
+          }
         }
       } catch {
         apiOk = false;
@@ -1267,7 +1306,60 @@ export default function AdminDashboardPage() {
     } else {
       msg = "Candidature refusée · Email de remerciement envoyé";
     }
-    persist({ ...data, applications: nextApps, logs: nextLogs }, msg);
+    let nextVolunteers = data.volunteers;
+    if (decision === "accepted" && app.callType === "benevoles") {
+      const extra = app.extra || {};
+      const linkedinUrl = syncedVolFromApi?.linkedinUrl || app.linkedinUrl || app.socials?.linkedin || extra.linkedinUrl || "";
+      const xUrl = syncedVolFromApi?.xUrl || app.xUrl || app.socials?.x || extra.xUrl || "";
+      const instagramUrl = syncedVolFromApi?.instagramUrl || app.instagramUrl || app.socials?.instagram || extra.instagramUrl || "";
+      const githubUrl = syncedVolFromApi?.githubUrl || app.githubUrl || app.socials?.github || extra.githubUrl || "";
+      const existingIdx = nextVolunteers.findIndex(
+        (v) =>
+          (syncedVolFromApi && v.id === syncedVolFromApi.id) ||
+          (v.email && app.email && v.email.toLowerCase() === app.email.toLowerCase())
+      );
+      const newVolEntry: AdminVolunteer = syncedVolFromApi
+        ? {
+            ...syncedVolFromApi,
+            email: app.email,
+            linkedinUrl,
+            xUrl,
+            instagramUrl,
+            githubUrl,
+          }
+        : {
+            id: "vol-" + Date.now(),
+            slug: app.fullName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+            name: app.fullName,
+            role: app.roleOrTitle || "Bénévole GDG Lomé",
+            badge: "Bénévole",
+            isCoreTeam: false,
+            cellule: extra.cellule || "Organisation",
+            roles: [app.roleOrTitle || "Bénévole GDG Lomé"],
+            cellules: [extra.cellule || "Organisation"],
+            eventIds: [],
+            editions: ["GDG Lomé " + new Date().getFullYear()],
+            bio: app.details || "Bénévole actif de la communauté GDG Lomé.",
+            contribution: "Membre actif de la communauté GDG Lomé.",
+            photo: "https://devfest-beta.vercel.app/images/devfest-2026-16.jpg",
+            email: app.email.toLowerCase(),
+            linkedinUrl,
+            xUrl,
+            instagramUrl,
+            githubUrl,
+            socials: {
+              ...(linkedinUrl ? { linkedin: linkedinUrl } : {}),
+              ...(xUrl ? { x: xUrl } : {}),
+              ...(instagramUrl ? { instagram: instagramUrl } : {}),
+              ...(githubUrl ? { github: githubUrl } : {}),
+            },
+          };
+      nextVolunteers =
+        existingIdx >= 0
+          ? nextVolunteers.map((v, i) => (i === existingIdx ? { ...v, ...newVolEntry } : v))
+          : [newVolEntry, ...nextVolunteers];
+    }
+    persist({ ...data, applications: nextApps, volunteers: nextVolunteers, logs: nextLogs }, msg);
     return true;
   };
 
@@ -3346,6 +3438,77 @@ export default function AdminDashboardPage() {
 
                 </div>
 
+                {/* Type de membre : Core Team / Organisateur vs Bénévole */}
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-4 py-3">
+                  <div>
+                    <p className="text-xs font-bold text-[#161519]">Type de membre</p>
+                    <p className="text-[11px] text-[#5F6368]">
+                      Les membres Core Team / Organisateurs restent affichés en tête de chaque édition.
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-full border border-[#DFE4ED] bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setVolForm({ ...volForm, isCoreTeam: false })}
+                      className={`rounded-full px-3.5 py-1 text-xs font-bold transition-colors ${
+                        !volForm.isCoreTeam ? "bg-[#34A853] text-white" : "text-[#5F6368] hover:text-[#161519]"
+                      }`}
+                    >
+                      Bénévole
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVolForm({ ...volForm, isCoreTeam: true })}
+                      className={`rounded-full px-3.5 py-1 text-xs font-bold transition-colors ${
+                        volForm.isCoreTeam ? "bg-[#4285F4] text-white" : "text-[#5F6368] hover:text-[#161519]"
+                      }`}
+                    >
+                      Core Team / Organisateur
+                    </button>
+                  </div>
+                </div>
+
+                {/* Réseaux sociaux (LinkedIn, X, Instagram, GitHub) */}
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-bold uppercase text-[#5F6368]">
+                    Réseaux sociaux (affichés sur la fiche publique)
+                  </label>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <input
+                      type="text"
+                      placeholder="LinkedIn (URL ou profil)"
+                      aria-label="LinkedIn"
+                      value={volForm.linkedinUrl}
+                      onChange={(e) => setVolForm({ ...volForm, linkedinUrl: e.target.value })}
+                      className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      placeholder="X / Twitter (@pseudo ou URL)"
+                      aria-label="X (Twitter)"
+                      value={volForm.xUrl}
+                      onChange={(e) => setVolForm({ ...volForm, xUrl: e.target.value })}
+                      className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Instagram (@pseudo ou URL)"
+                      aria-label="Instagram"
+                      value={volForm.instagramUrl}
+                      onChange={(e) => setVolForm({ ...volForm, instagramUrl: e.target.value })}
+                      className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      placeholder="GitHub (@pseudo ou URL)"
+                      aria-label="GitHub"
+                      value={volForm.githubUrl}
+                      onChange={(e) => setVolForm({ ...volForm, githubUrl: e.target.value })}
+                      className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
                 <div className="grid gap-3 sm:grid-cols-2">
                   <input
                     type="text"
@@ -3425,8 +3588,29 @@ export default function AdminDashboardPage() {
                                   className="h-9 w-9 rounded-full object-cover border border-[#DFE4ED]"
                                 />
                                 <div>
-                                  <p className="font-bold text-[#161519]">{v.name}</p>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="font-bold text-[#161519]">{v.name}</p>
+                                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${v.isCoreTeam ? "bg-[#E8F0FE] text-[#1A56DB]" : "bg-[#E6F4EA] text-[#137333]"}`}>
+                                      {v.isCoreTeam ? "Core Team" : "Bénévole"}
+                                    </span>
+                                  </div>
                                   <p className="text-[11px] text-[#5F6368]">{v.editions.join(", ")}</p>
+                                  {(v.linkedinUrl || v.socials?.linkedin || v.xUrl || v.socials?.x || v.instagramUrl || v.socials?.instagram || v.githubUrl || v.socials?.github) && (
+                                    <div className="mt-1 flex flex-wrap gap-1">
+                                      {(v.linkedinUrl || v.socials?.linkedin) && (
+                                        <a href={v.linkedinUrl || v.socials?.linkedin} target="_blank" rel="noopener noreferrer" className="rounded-full border border-[#DFE4ED] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1A56DB] hover:border-[#4285F4]">LinkedIn</a>
+                                      )}
+                                      {(v.xUrl || v.socials?.x) && (
+                                        <a href={v.xUrl || v.socials?.x} target="_blank" rel="noopener noreferrer" className="rounded-full border border-[#DFE4ED] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#161519] hover:border-[#161519]">X</a>
+                                      )}
+                                      {(v.instagramUrl || v.socials?.instagram) && (
+                                        <a href={v.instagramUrl || v.socials?.instagram} target="_blank" rel="noopener noreferrer" className="rounded-full border border-[#DFE4ED] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#EA4335] hover:border-[#EA4335]">Instagram</a>
+                                      )}
+                                      {(v.githubUrl || v.socials?.github) && (
+                                        <a href={v.githubUrl || v.socials?.github} target="_blank" rel="noopener noreferrer" className="rounded-full border border-[#DFE4ED] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#374151] hover:border-[#111827]">GitHub</a>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             </td>
@@ -3471,6 +3655,11 @@ export default function AdminDashboardPage() {
                                     contribution: v.contribution,
                                     photo: v.photo,
                                     email: v.email || "",
+                                    isCoreTeam: Boolean(v.isCoreTeam),
+                                    linkedinUrl: v.linkedinUrl || v.socials?.linkedin || "",
+                                    xUrl: v.xUrl || v.socials?.x || "",
+                                    instagramUrl: v.instagramUrl || v.socials?.instagram || "",
+                                    githubUrl: v.githubUrl || v.socials?.github || "",
                                     roles: v.roles || [v.role],
                                     cellules: v.cellules || [v.cellule],
                                     eventIds: v.eventIds || [],

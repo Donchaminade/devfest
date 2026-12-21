@@ -980,6 +980,7 @@ export const SEED_GOODIES: GoodieItem[] = [
 export const SEED_VOLUNTEERS: VolunteerItem[] = [
   {
     id: "vol-seti-afanou",
+    isCoreTeam: true,
     eventIds: ["evt-build-with-ai-2027","evt-devfest-2026-j1","evt-devfest-2026-j2"],
     slug: "seti-afanou",
     name: "Seti AFANOU",
@@ -1002,10 +1003,12 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
     socials: {
       linkedin: "https://tg.linkedin.com/company/gdg-lome",
       x: "https://x.com/GDGLome",
+      instagram: "https://www.instagram.com/gdglome",
     },
   },
   {
     id: "vol-chaminade-adjolou",
+    isCoreTeam: true,
     eventIds: ["evt-build-with-ai-2027","evt-flutter-firebase-feb-2027","evt-devfest-2026-j1"],
     slug: "dondah-chaminade-adjolou",
     name: "Dondah Chaminade ADJOLOU",
@@ -1027,11 +1030,14 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
     ],
     socials: {
       linkedin: "https://www.linkedin.com/in/chaminadeadjolou",
+      x: "https://x.com/Donchaminade",
+      instagram: "https://www.instagram.com/donchaminade",
       github: "https://github.com/Donchaminade",
     },
   },
   {
     id: "vol-bienvenu-agbavon",
+    isCoreTeam: true,
     eventIds: ["evt-flutter-firebase-feb-2027","evt-devfest-2026-j2"],
     slug: "bienvenu-kokou-agbavon",
     name: "Bienvenu Kokou AGBAVON",
@@ -1056,6 +1062,7 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
   },
   {
     id: "vol-julien-kolou",
+    isCoreTeam: true,
     eventIds: ["evt-cloud-study-jam-mar-2027","evt-devfest-2026-j1"],
     slug: "julien-kolou",
     name: "Julien KOLOU",
@@ -1080,6 +1087,7 @@ export const SEED_VOLUNTEERS: VolunteerItem[] = [
   },
   {
     id: "vol-irene-amedji",
+    isCoreTeam: true,
     eventIds: ["evt-wtm-iwd-2027","evt-devfest-2026-j2"],
     slug: "irene-amedji",
     name: "Irène AMEDJI",

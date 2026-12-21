@@ -23,7 +23,10 @@ import type {
   SpeakerItem,
   SponsorCategoryTier,
   SponsorItem,
+  VolunteerCertificateEntry,
+  VolunteerEventEntry,
   VolunteerItem,
+  VolunteerProfileData,
 } from "./types";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
@@ -219,6 +222,200 @@ function normalizeArchive(input: unknown): ArchiveEdition {
   };
 }
 
+
+export function normalizeSocialUrlClient(
+  platform: "linkedin" | "x" | "instagram" | "github",
+  raw?: string
+): string {
+  const val = (raw || "").trim();
+  if (!val) return "";
+  if (/^(javascript|data|vbscript):/i.test(val)) return "";
+  if (/^https?:\/\//i.test(val)) return val;
+  if (/^(www\.|linkedin\.com|x\.com|twitter\.com|instagram\.com|github\.com)\//i.test(val)) {
+    return "https://" + val.replace(/^\/+/, "");
+  }
+  const handle = val.replace(/^[@/\s]+/, "");
+  if (!handle) return "";
+  if (platform === "linkedin") {
+    return handle.startsWith("in/") || handle.startsWith("company/")
+      ? "https://www.linkedin.com/" + handle
+      : "https://www.linkedin.com/in/" + handle;
+  }
+  if (platform === "x") return "https://x.com/" + handle;
+  if (platform === "instagram") return "https://www.instagram.com/" + handle;
+  return "https://github.com/" + handle;
+}
+
+function asStringArray(v: unknown): string[] {
+  return Array.isArray(v) ? v.map((x) => String(x ?? "").trim()).filter(Boolean) : [];
+}
+
+function normalizeVolunteer(raw: unknown): VolunteerItem {
+  const r: LooseRecord = raw && typeof raw === "object" ? (raw as LooseRecord) : {};
+  const socialsObj: LooseRecord =
+    r.socials && typeof r.socials === "object" ? (r.socials as LooseRecord) : {};
+  const linkedin = normalizeSocialUrlClient(
+    "linkedin",
+    asString(r.linkedinUrl ?? r.linkedin_url ?? socialsObj.linkedin)
+  );
+  const x = normalizeSocialUrlClient(
+    "x",
+    asString(r.xUrl ?? r.x_url ?? socialsObj.x ?? socialsObj.twitter)
+  );
+  const instagram = normalizeSocialUrlClient(
+    "instagram",
+    asString(r.instagramUrl ?? r.instagram_url ?? socialsObj.instagram)
+  );
+  const github = normalizeSocialUrlClient(
+    "github",
+    asString(r.githubUrl ?? r.github_url ?? socialsObj.github)
+  );
+  const badge = asString(r.badge, "Bénévole");
+  const role = asString(r.role, "Bénévole");
+  const roles = asStringArray(r.roles);
+  const cellules = asStringArray(r.cellules);
+  const isCoreExplicit = r.isCoreTeam ?? r.is_core_team;
+  const isCoreTeam =
+    isCoreExplicit !== undefined && isCoreExplicit !== null
+      ? Boolean(isCoreExplicit)
+      : r.memberType === "core_team" ||
+        /^(responsable|co-lead|organisateur|lead)$/i.test(badge.trim());
+
+  return {
+    id: asString(r.id),
+    slug: asString(r.slug),
+    name: asString(r.name),
+    role,
+    roles: roles.length ? roles : role ? [role] : [],
+    badge,
+    isCoreTeam,
+    memberType: isCoreTeam ? "core_team" : "volunteer",
+    isExample: Boolean(r.isExample ?? r.is_example),
+    photo: asString(r.photo),
+    cellule: asString(r.cellule, "Organisation"),
+    cellules: cellules.length ? cellules : [asString(r.cellule, "Organisation")],
+    eventIds: asStringArray(r.eventIds ?? r.event_ids),
+    editions: asStringArray(r.editions),
+    bio: asString(r.bio),
+    contribution: asString(r.contribution),
+    missions: asStringArray(r.missions),
+    socials: {
+      ...(linkedin ? { linkedin } : {}),
+      ...(x ? { x } : {}),
+      ...(instagram ? { instagram } : {}),
+      ...(github ? { github } : {}),
+    },
+    linkedinUrl: linkedin || undefined,
+    xUrl: x || undefined,
+    instagramUrl: instagram || undefined,
+    githubUrl: github || undefined,
+  };
+}
+
+export function buildLocalVolunteerProfile(
+  vol: VolunteerItem,
+  allEvents: EventItem[] = []
+): VolunteerProfileData {
+  const norm = normalizeVolunteer(vol);
+  const eventsList: VolunteerEventEntry[] = [];
+  const seen = new Set<string>();
+
+  for (const eid of norm.eventIds || []) {
+    const match = allEvents.find((e) => e.id === eid);
+    if (match && !seen.has("ev:" + match.id)) {
+      seen.add("ev:" + match.id);
+      seen.add("t:" + match.title.toLowerCase());
+      eventsList.push({
+        id: match.id,
+        slug: match.slug,
+        title: match.title,
+        date: match.date,
+        year: (match.date || "").slice(0, 4),
+        venue: match.venue,
+        role: norm.role,
+        cellule: norm.cellule,
+        source: "event",
+      });
+    }
+  }
+
+  for (const ed of norm.editions || []) {
+    const clean = ed.trim();
+    if (!clean) continue;
+    const low = clean.toLowerCase();
+    if (seen.has("t:" + low)) continue;
+    const yearMatch = clean.match(/(20\d{2})/);
+    const year = yearMatch ? yearMatch[1] : "";
+    const dup = eventsList.some(
+      (ev) =>
+        ev.title.toLowerCase() === low ||
+        (year && ev.year === year && ev.title.toLowerCase().includes("devfest") && low.includes("devfest"))
+    );
+    if (dup) continue;
+    seen.add("t:" + low);
+    eventsList.push({
+      id: "ed-" + low.replace(/[^a-z0-9]+/g, "-"),
+      slug: year ? "/archives/" + year : "",
+      title: clean,
+      date: year ? year + "-01-01" : "",
+      year,
+      venue: "Lomé, Togo",
+      role: norm.role,
+      cellule: norm.cellule,
+      source: "edition",
+    });
+  }
+
+  eventsList.sort((a, b) => (b.date || b.year || "").localeCompare(a.date || a.year || ""));
+
+  return {
+    ...norm,
+    totalEvents: eventsList.length,
+    events: eventsList,
+    certificates: [],
+    totalCertificates: 0,
+  };
+}
+
+export async function fetchVolunteerProfile(
+  idOrSlug: string,
+  fallback?: { volunteer?: VolunteerItem; events?: EventItem[] }
+): Promise<VolunteerProfileData | null> {
+  if (API_BASE && idOrSlug) {
+    try {
+      const res = await fetch(
+        `${API_BASE}/volunteers/${encodeURIComponent(idOrSlug)}/profile`,
+        { cache: "no-store", headers: { Accept: "application/json" } }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        const raw = json?.data ?? json;
+        if (raw && typeof raw === "object") {
+          const base = normalizeVolunteer(raw);
+          const events: VolunteerEventEntry[] = Array.isArray(raw.events) ? raw.events : [];
+          const certificates: VolunteerCertificateEntry[] = Array.isArray(raw.certificates)
+            ? raw.certificates
+            : [];
+          return {
+            ...base,
+            totalEvents: typeof raw.totalEvents === "number" ? raw.totalEvents : events.length,
+            events,
+            certificates,
+            totalCertificates:
+              typeof raw.totalCertificates === "number" ? raw.totalCertificates : certificates.length,
+          };
+        }
+      }
+    } catch {
+      // fallback below
+    }
+  }
+  if (fallback?.volunteer) {
+    return buildLocalVolunteerProfile(fallback.volunteer, fallback.events || []);
+  }
+  return null;
+}
+
 function normalizeCallConfig(raw: Record<string, unknown>, fallback?: CallConfig): CallConfig {
   return {
     type: (raw.type as CallConfig["type"]) ?? fallback?.type ?? "partenariat",
@@ -327,7 +524,7 @@ export async function loadPublicSiteData(): Promise<{
     fetchPublic<unknown[]>("/events", SEED_EVENTS),
     fetchPublic<unknown[]>("/archives", SEED_ARCHIVES),
     fetchPublic<unknown[]>("/goodies", SEED_GOODIES),
-    fetchPublic<VolunteerItem[]>("/volunteers", SEED_VOLUNTEERS),
+    fetchPublic<unknown[]>("/volunteers", SEED_VOLUNTEERS),
     fetchPublic<unknown[]>("/speakers", SEED_SPEAKERS),
     fetchPublic<Record<string, unknown>[]>("/sponsors", SEED_SPONSORS as unknown as Record<string, unknown>[]),
     fetchPublic<Record<string, unknown>[]>("/calls", DEFAULT_CALL_CONFIGS as unknown as Record<string, unknown>[]),
@@ -381,7 +578,7 @@ export async function loadPublicSiteData(): Promise<{
     events,
     archives,
     goodies,
-    volunteers,
+    volunteers: Array.isArray(volunteers) && volunteers.length > 0 ? volunteers.map((v) => normalizeVolunteer(v)) : SEED_VOLUNTEERS,
     speakers,
     sponsors,
     calls,

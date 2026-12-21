@@ -43,6 +43,20 @@ const CALL_LABELS: Record<AdminCallType, string> = {
 
 const PAGE_SIZE = 6;
 
+function extractAppSocials(app: AdminCallApplication): { label: string; href: string }[] {
+  const extra = app.extra || {};
+  const linkedin = app.linkedinUrl || app.socials?.linkedin || extra.linkedinUrl || extra.linkedin || "";
+  const x = app.xUrl || app.socials?.x || extra.xUrl || extra.x || extra.twitter || "";
+  const instagram = app.instagramUrl || app.socials?.instagram || extra.instagramUrl || extra.instagram || "";
+  const github = app.githubUrl || app.socials?.github || extra.githubUrl || extra.github || "";
+  return [
+    ...(linkedin ? [{ label: "LinkedIn", href: linkedin }] : []),
+    ...(x ? [{ label: "X", href: x }] : []),
+    ...(instagram ? [{ label: "Instagram", href: instagram }] : []),
+    ...(github ? [{ label: "GitHub", href: github }] : []),
+  ];
+}
+
 export function CallsManager({
   calls,
   applications,
@@ -354,6 +368,21 @@ export function CallsManager({
                 <td className="px-4 py-3 max-w-xs">
                   <p className="font-medium text-[#161519] line-clamp-1">{app.roleOrTitle}</p>
                   <p className="text-[11px] text-[#5F6368]">{app.createdAt}</p>
+                  {extractAppSocials(app).length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {extractAppSocials(app).map((s) => (
+                        <a
+                          key={s.label}
+                          href={s.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-full border border-[#DFE4ED] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1A56DB] hover:border-[#4285F4]"
+                        >
+                          {s.label}
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </td>
                 <td className="px-4 py-3">{statusBadge(app.status)}</td>
                 <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
@@ -422,8 +451,28 @@ export function CallsManager({
             <div className="rounded-xl bg-[#F8FAFC] border border-[#DFE4ED] p-4 space-y-2 text-xs">
               <p><strong>Organisation :</strong> {selectedApp.organization || "—"}</p>
               <p><strong>Proposition / Rôle :</strong> {selectedApp.roleOrTitle}</p>
+              {extractAppSocials(selectedApp).length > 0 && (
+                <div className="pt-2 border-t border-[#DFE4ED] space-y-1.5">
+                  <p className="font-bold text-[#161519]">Réseaux sociaux du candidat :</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {extractAppSocials(selectedApp).map((s) => (
+                      <a
+                        key={s.label}
+                        href={s.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full border border-[#4285F4]/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1A56DB] hover:bg-[#E8F0FE]"
+                      >
+                        {s.label} ↗
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
               {selectedApp.extra &&
-                Object.entries(selectedApp.extra).map(([k, v]) => (
+                Object.entries(selectedApp.extra)
+                  .filter(([k]) => !["linkedinUrl", "xUrl", "instagramUrl", "githubUrl", "linkedin", "x", "instagram", "github"].includes(k))
+                  .map(([k, v]) => (
                   <p key={k}><strong>{k} :</strong> {v}</p>
                 ))}
               {selectedApp.links && (
