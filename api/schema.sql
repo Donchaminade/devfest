@@ -416,3 +416,24 @@ CREATE TABLE IF NOT EXISTS admin_trusted_devices (
   INDEX idx_trusted_admin (admin_id),
   INDEX idx_trusted_expires (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- 22. Suivi des attestations PDF délivrées (Participants & Bénévoles, manuel + auto J+3)
+CREATE TABLE IF NOT EXISTS certificate_deliveries (
+  id VARCHAR(80) PRIMARY KEY,
+  event_id VARCHAR(80) NOT NULL,
+  edition_id VARCHAR(80) NULL,
+  recipient_type ENUM('participant', 'volunteer') NOT NULL,
+  recipient_id VARCHAR(120) NOT NULL,
+  recipient_name VARCHAR(180) NOT NULL,
+  recipient_email VARCHAR(220) NOT NULL,
+  role_label VARCHAR(200) NOT NULL DEFAULT '',
+  verification_code VARCHAR(80) NOT NULL UNIQUE,
+  sent_at DATETIME NULL,
+  trigger_mode ENUM('manual', 'auto_j3') NOT NULL DEFAULT 'manual',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_cert_event_recipient (event_id, recipient_type, recipient_email),
+  INDEX idx_cert_event (event_id),
+  INDEX idx_cert_code (verification_code),
+  INDEX idx_cert_type (recipient_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

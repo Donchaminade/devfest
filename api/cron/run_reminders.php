@@ -5,6 +5,7 @@ require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../lib/notifier.php';
 require_once __DIR__ . '/../lib/xai.php';
 require_once __DIR__ . '/../lib/staff_reminders.php';
+require_once __DIR__ . '/../lib/certificates.php';
 
 function runEventReminders(PDO $pdo): array {
     ensureAutomationsReady($pdo);
@@ -243,6 +244,18 @@ function runEventReminders(PDO $pdo): array {
             }
         } catch (Throwable $e) {
             error_log('[gdg-lome-cron] runStaffRecurringReminders error: ' . $e->getMessage());
+        }
+    }
+
+
+    // Envoi automatique J+3 des attestations de bénévolat PDF (sans doublon).
+    if (function_exists('runAutoVolunteerCertificatesJ3')) {
+        try {
+            foreach (runAutoVolunteerCertificatesJ3($pdo) as $certRes) {
+                $fired[] = $certRes;
+            }
+        } catch (Throwable $e) {
+            error_log('[gdg-lome-cron] runAutoVolunteerCertificatesJ3 error: ' . $e->getMessage());
         }
     }
 

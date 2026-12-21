@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation";
 import {
   Archive,
+  Award,
   BarChart3,
   Layers,
   Bell,
@@ -65,6 +66,7 @@ import { PromoCodesManager } from "@/components/PromoCodesManager";
 import OrdersManager from "@/components/OrdersManager";
 import { AutomationsManager } from "@/components/AutomationsManager";
 import { CallsManager } from "@/components/CallsManager";
+import { CertificatesManager } from "@/components/CertificatesManager";
 import { NewsletterChat } from "@/components/NewsletterChat";
 import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
 import { AdminUsersManager } from "@/components/AdminUsersManager";
@@ -92,6 +94,7 @@ type SectionTab =
   | "sponsors"
   | "gallery"
   | "volunteers"
+  | "certificates"
   | "goodies"
   | "calls"
   | "newsletter"
@@ -122,6 +125,7 @@ const NAV_GROUPS: {
       { id: "sponsors", label: "Sponsors & Partenaires", icon: Handshake },
       { id: "gallery", label: "Galerie Médias", icon: ImageIcon },
       { id: "volunteers", label: "Bénévoles", icon: Users },
+      { id: "certificates", label: "Attestations PDF", icon: Award },
       { id: "goodies", label: "Boutique Goodies", icon: ShoppingBag },
       { id: "editions", label: "Éditions", icon: Layers },
       { id: "archives", label: "Archives DevFest", icon: Archive },
@@ -154,6 +158,7 @@ const TAB_LABELS: Record<SectionTab, string> = {
   sponsors: "Sponsors & Partenaires",
   gallery: "Galerie Photos & Vidéos",
   volunteers: "Bénévoles & Équipe",
+  certificates: "Attestations PDF (Participants & Bénévoles)",
   goodies: "Boutique Goodies",
   calls: "Calls & Candidatures",
   newsletter: "Newsletter (Hostinger natif + MailerLite)",
@@ -366,6 +371,7 @@ export default function AdminDashboardPage() {
     if (id === "sponsors") return hasPermission(u, "manage_sponsors");
     if (id === "gallery") return hasPermission(u, "manage_gallery");
     if (id === "volunteers") return hasPermission(u, "manage_volunteers");
+    if (id === "certificates") return hasPermission(u, "manage_volunteers") || hasPermission(u, "manage_events");
     if (id === "goodies") return hasPermission(u, "manage_goodies");
     if (id === "archives") return hasPermission(u, "manage_archives");
     if (id === "editions") return hasPermission(u, "manage_archives") || hasPermission(u, "manage_events");
@@ -3817,6 +3823,14 @@ export default function AdminDashboardPage() {
           )}
 
           {/* ÉDITIONS · CYCLE DE VIE */}
+          {tab === "certificates" && (
+            <CertificatesManager
+              apiUrl={API_URL}
+              readOnly={isReadOnlyUser}
+              onNotify={(msg) => setToast(msg)}
+            />
+          )}
+
           {tab === "editions" && (
             <EditionsManager
               apiUrl={API_URL}
