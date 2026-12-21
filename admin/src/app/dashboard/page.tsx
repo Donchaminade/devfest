@@ -40,6 +40,7 @@ import {
   KeyRound,
   Users,
   X,
+  MessageCircle,
 } from "lucide-react";
 import {
   API_URL,
@@ -63,6 +64,7 @@ import {
 import { DataTableShell } from "@/components/DataTableShell";
 import { SpeakersManager } from "@/components/SpeakersManager";
 import { SponsorsManager } from "@/components/SponsorsManager";
+import { ContactManager } from "@/components/ContactManager";
 import { LegalPagesManager } from "@/components/LegalPagesManager";
 import {
   MaintenanceManager,
@@ -104,6 +106,7 @@ type SectionTab =
   | "ctas"
   | "legal"
   | "maintenance"
+  | "contact"
   | "events"
   | "checkin"
   | "speakers"
@@ -123,7 +126,7 @@ type SectionTab =
 
 const NAV_GROUPS: {
   title: string;
-  items: { id: SectionTab; label: string; icon: React.ElementType; badge?: boolean }[];
+  items: { id: SectionTab; label: string; icon: React.ElementType; badge?: boolean; contactBadge?: boolean }[];
 }[] = [
   {
     title: "PILOTAGE",
@@ -133,6 +136,7 @@ const NAV_GROUPS: {
       { id: "ctas", label: "Boutons CTA & Liens", icon: MousePointerClick },
       { id: "legal", label: "Mentions légales & Confidentialité", icon: Scale },
       { id: "maintenance", label: "Mode maintenance", icon: Wrench },
+      { id: "contact", label: "Contact & Réseaux", icon: MessageCircle, contactBadge: true },
     ],
   },
   {
@@ -174,6 +178,7 @@ const TAB_LABELS: Record<SectionTab, string> = {
   ctas: "Boutons CTA & Inscriptions",
   legal: "Mentions légales & Confidentialité",
   maintenance: "Mode maintenance",
+  contact: "Contact & Réseaux",
   events: "Événements & Agenda",
   checkin: "Participants & Check-in",
   speakers: "Speakers par événement",
@@ -272,6 +277,8 @@ export default function AdminDashboardPage() {
   const [tab, setTabState] = useState<SectionTab>("overview");
   // Mode maintenance du site public : bandeau d'avertissement en haut de la console tant qu'il est actif.
   const [maintenanceState, setMaintenanceState] = useState<MaintenanceFields | null>(null);
+  // Messages de contact non lus (badge « Contact & Réseaux »).
+  const [contactUnread, setContactUnread] = useState(0);
   const [maintenanceDisabling, setMaintenanceDisabling] = useState(false);
   // Navigation synchronisée avec ?section=… : un accès direct par URL reste possible et passe par le même contrôle de permission.
   const setTab = useCallback((next: SectionTab) => {
@@ -421,6 +428,7 @@ export default function AdminDashboardPage() {
     if (id === "ctas") return hasPermission(u, "manage_settings");
     if (id === "legal") return hasPermission(u, "manage_settings") || u.role === "viewer";
     if (id === "maintenance") return hasPermission(u, "manage_settings");
+    if (id === "contact") return hasPermission(u, "manage_settings") || u.role === "viewer";
     if (id === "automations") return hasPermission(u, "manage_automations");
     if (u.role === "viewer") return true;
     if (id === "events") return hasPermission(u, "manage_events");
@@ -871,6 +879,30 @@ export default function AdminDashboardPage() {
 
   const canManageMaintenance =
     !isReadOnlyUser && (currentUser.role === "super_admin" || hasPermission(currentUser, "manage_settings"));
+
+  const canSeeContact = canAccessSection("contact", currentUser);
+  const refreshContactUnread = useCallback(async () => {
+    if (!API_URL || !canSeeContact) return;
+    try {
+      const res = await fetch(API_URL + "/admin/contact-messages", { headers: authHeaders(), cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json().catch(() => null);
+      const u = json?.data?.unreadCount;
+      if (typeof u === "number") setContactUnread(u);
+    } catch {
+      // silencieux : le badge est indicatif
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canSeeContact]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    void refreshContactUnread();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshContactUnread();
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, [currentUser, refreshContactUnread]);
 
   const refreshMaintenanceState = useCallback(async () => {
     const next = await fetchMaintenance(API_URL);
@@ -1606,6 +1638,11 @@ export default function AdminDashboardPage() {
                           <Icon className={"h-4 w-4 shrink-0 " + (active ? "text-white" : "text-slate-400")} />
                           <span className="truncate">{item.label}</span>
                         </span>
+                        {item.contactBadge && contactUnread > 0 && (
+                          <span className="rounded-full bg-[#EA4335] px-1.5 text-[10.5px] font-semibold leading-[18px] text-white" aria-label={contactUnread + " nouveau(x) message(s)"}>
+                            {contactUnread}
+                          </span>
+                        )}
                         {item.badge && pendingAppsCount > 0 && (
                           <span className="rounded-full bg-[#EA4335] px-1.5 text-[10.5px] font-semibold leading-[18px] text-white">
                             {pendingAppsCount}
@@ -1696,7 +1733,12 @@ export default function AdminDashboardPage() {
                               <Icon className={"h-4 w-4 shrink-0 " + (active ? "text-white" : "text-slate-400")} />
                               <span className="truncate">{item.label}</span>
                             </span>
-                            {item.badge && pendingAppsCount > 0 && (
+                            {item.contactBadge && contactUnread > 0 && (
+                          <span className="rounded-full bg-[#EA4335] px-1.5 text-[10.5px] font-semibold leading-[18px] text-white" aria-label={contactUnread + " nouveau(x) message(s)"}>
+                            {contactUnread}
+                          </span>
+                        )}
+                        {item.badge && pendingAppsCount > 0 && (
                               <span className="rounded-full bg-[#EA4335] px-1.5 text-[10.5px] font-semibold leading-[18px] text-white">
                                 {pendingAppsCount}
                               </span>
@@ -2672,6 +2714,18 @@ export default function AdminDashboardPage() {
               onNotify={notify}
               onUnauthorized={handleLogout}
               onStateChange={setMaintenanceState}
+            />
+          )}
+
+          {/* CONTACT & RÉSEAUX */}
+          {tab === "contact" && (
+            <ContactManager
+              apiUrl={API_URL}
+              authHeaders={authHeaders}
+              canEdit={!isReadOnlyUser && (currentUser.role === "super_admin" || hasPermission(currentUser, "manage_settings"))}
+              onNotify={notify}
+              onUnauthorized={handleLogout}
+              onUnreadChange={setContactUnread}
             />
           )}
 
