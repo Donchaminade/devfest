@@ -47,6 +47,30 @@ function resolvePublicAssetUrl(?string $url): ?string {
 }
 
 /**
+ * URL publique de la bannière email GDG Lomé par défaut (1200×400).
+ * Dérivée de APP_API_URL / API_PUBLIC_URL, sinon de l'URL publique de l'API,
+ * avec repli sur https://devfest-api.grosbit.com.
+ */
+function defaultEmailBannerUrl(): string {
+    $base = '';
+    foreach (['APP_API_URL', 'API_PUBLIC_URL'] as $key) {
+        $configured = trim(envVal($key, ''));
+        if ($configured !== '' && preg_match('#^https?://#i', $configured)) {
+            $base = $configured;
+            break;
+        }
+    }
+    if ($base === '') {
+        $base = apiPublicBaseUrl();
+    }
+    $base = rtrim(trim($base), '/');
+    if ($base === '') {
+        $base = 'https://devfest-api.grosbit.com';
+    }
+    return $base . '/assets/email-banner-default.png';
+}
+
+/**
  * Construit un email HTML responsive sobre aux couleurs GDG Lomé.
  */
 function buildGdgEmailHtml(array $opts): string {
@@ -59,11 +83,16 @@ function buildGdgEmailHtml(array $opts): string {
         : nl2br(htmlspecialchars($bodyText, ENT_QUOTES, 'UTF-8'));
 
     $posterUrl = resolvePublicAssetUrl(isset($opts['posterUrl']) ? (string)$opts['posterUrl'] : null);
+    // Aucune affiche d'événement : bannière GDG Lomé par défaut.
+    $isDefaultBanner = $posterUrl === null;
+    if ($isDefaultBanner) {
+        $posterUrl = defaultEmailBannerUrl();
+    }
     $posterBlock = '';
     if ($posterUrl !== null) {
         $safePoster = htmlspecialchars($posterUrl, ENT_QUOTES, 'UTF-8');
         $posterBlock = "<div style='margin:0 0 20px 0;'>"
-            . "<img src='{$safePoster}' alt='{$title}' style='width:100%;max-height:340px;object-fit:cover;border-radius:12px;display:block;border:1px solid #E5E7EB;' />"
+            . "<img src='{$safePoster}' alt='" . ($isDefaultBanner ? 'GDG Lomé' : $title) . "' style='width:100%;" . ($isDefaultBanner ? 'height:auto;' : 'max-height:340px;object-fit:cover;') . "border-radius:12px;display:block;border:1px solid #E5E7EB;' />"
             . "</div>";
     }
 
