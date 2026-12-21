@@ -13,6 +13,7 @@ const NAV_LINKS = [
   { href: "/galerie", label: "Galerie" },
   { href: "/boutique", label: "Boutique" },
   { href: "/benevoles", label: "Bénévoles" },
+  { href: "/objets-perdus", label: "Objets perdus" },
   { href: "/nous-rejoindre", label: "Nous rejoindre" },
   { href: "/a-propos", label: "À propos" },
 ];
