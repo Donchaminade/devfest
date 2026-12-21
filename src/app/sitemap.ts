@@ -31,21 +31,13 @@ function absoluteUrl(base: string, path: string): string {
   return base + path;
 }
 
-function parseDate(value: string | undefined): Date | undefined {
-  if (!value) return undefined;
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
-}
-
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = getSiteUrl();
-  const now = new Date();
   const [site, editions] = await Promise.all([loadPublicSiteData(), fetchEditions()]);
   const archives = mergeArchivedEditions(site.archives, editions.archivedEditions);
 
   const entries: MetadataRoute.Sitemap = STATIC_ROUTES.map((route) => ({
     url: absoluteUrl(base, route.path),
-    lastModified: now,
     changeFrequency: route.changeFrequency,
     priority: route.priority,
   }));
@@ -55,7 +47,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     if (!year) continue;
     entries.push({
       url: absoluteUrl(base, "/archives/" + year),
-      lastModified: now,
       changeFrequency: "monthly",
       priority: 0.7,
     });
@@ -66,7 +57,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     if (!slug) continue;
     entries.push({
       url: absoluteUrl(base, "/agenda/" + slug),
-      lastModified: parseDate(event.endDate || event.date) ?? now,
       changeFrequency: "weekly",
       priority: 0.6,
     });
@@ -77,7 +67,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     if (!slug) continue;
     entries.push({
       url: absoluteUrl(base, "/benevoles/" + slug),
-      lastModified: now,
       changeFrequency: "monthly",
       priority: 0.4,
     });
