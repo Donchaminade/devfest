@@ -742,31 +742,40 @@ export default function AdminDashboardPage() {
                 : prev.speakers,
             volunteers:
               remoteVolunteers && remoteVolunteers.length > 0
-                ? remoteVolunteers.map((r: Record<string, unknown>) => ({
-                    id: str(r.id),
-                    slug: str(r.slug),
-                    name: str(r.name),
-                    role: str(r.role),
-                    badge: str(r.badge, "Bénévole"),
-                    cellule: str(r.cellule, "Organisation"),
-                    editions: Array.isArray(r.editions) ? r.editions.map(String) : [],
-                    bio: str(r.bio),
-                    contribution: str(r.contribution),
-                    photo: str(r.photo),
-                    roles: Array.isArray(r.roles) ? r.roles.map(String) : undefined,
-                    cellules: Array.isArray(r.cellules) ? r.cellules.map(String) : undefined,
-                    eventIds: Array.isArray(r.eventIds) ? r.eventIds.map(String) : [],
-                    isCoreTeam: Boolean(r.isCoreTeam ?? r.is_core_team),
-                    linkedinUrl: str(r.linkedinUrl ?? r.linkedin_url ?? (r.socials as Record<string, unknown> | undefined)?.linkedin),
-                    xUrl: str(r.xUrl ?? r.x_url ?? (r.socials as Record<string, unknown> | undefined)?.x),
-                    instagramUrl: str(r.instagramUrl ?? r.instagram_url ?? (r.socials as Record<string, unknown> | undefined)?.instagram),
-                    githubUrl: str(r.githubUrl ?? r.github_url ?? (r.socials as Record<string, unknown> | undefined)?.github),
-                    socials:
-                      r.socials && typeof r.socials === "object"
-                        ? (r.socials as AdminVolunteer["socials"])
-                        : undefined,
-                    email: str(r.email),
-                  }))
+                ? remoteVolunteers.map((r: Record<string, unknown>) => {
+                    const badge = str(r.badge, "Bénévole");
+                    const isCoreExplicit = r.isCoreTeam ?? r.is_core_team;
+                    const isCoreTeam =
+                      isCoreExplicit !== undefined && isCoreExplicit !== null
+                        ? Boolean(isCoreExplicit)
+                        : r.memberType === "core_team" ||
+                          /^(responsable|co-lead|organisateur|lead)$/i.test(badge.trim());
+                    return {
+                      id: str(r.id),
+                      slug: str(r.slug),
+                      name: str(r.name),
+                      role: str(r.role),
+                      badge,
+                      cellule: str(r.cellule, "Organisation"),
+                      editions: Array.isArray(r.editions) ? r.editions.map(String) : [],
+                      bio: str(r.bio),
+                      contribution: str(r.contribution),
+                      photo: str(r.photo),
+                      roles: Array.isArray(r.roles) ? r.roles.map(String) : undefined,
+                      cellules: Array.isArray(r.cellules) ? r.cellules.map(String) : undefined,
+                      eventIds: Array.isArray(r.eventIds) ? r.eventIds.map(String) : [],
+                      isCoreTeam,
+                      linkedinUrl: str(r.linkedinUrl ?? r.linkedin_url ?? (r.socials as Record<string, unknown> | undefined)?.linkedin),
+                      xUrl: str(r.xUrl ?? r.x_url ?? (r.socials as Record<string, unknown> | undefined)?.x),
+                      instagramUrl: str(r.instagramUrl ?? r.instagram_url ?? (r.socials as Record<string, unknown> | undefined)?.instagram),
+                      githubUrl: str(r.githubUrl ?? r.github_url ?? (r.socials as Record<string, unknown> | undefined)?.github),
+                      socials:
+                        r.socials && typeof r.socials === "object"
+                          ? (r.socials as AdminVolunteer["socials"])
+                          : undefined,
+                      email: str(r.email),
+                    };
+                  })
                 : prev.volunteers,
             goodies:
               remoteGoodies && remoteGoodies.length > 0
@@ -1309,55 +1318,85 @@ export default function AdminDashboardPage() {
     let nextVolunteers = data.volunteers;
     if (decision === "accepted" && app.callType === "benevoles") {
       const extra = app.extra || {};
-      const linkedinUrl = syncedVolFromApi?.linkedinUrl || app.linkedinUrl || app.socials?.linkedin || extra.linkedinUrl || "";
-      const xUrl = syncedVolFromApi?.xUrl || app.xUrl || app.socials?.x || extra.xUrl || "";
-      const instagramUrl = syncedVolFromApi?.instagramUrl || app.instagramUrl || app.socials?.instagram || extra.instagramUrl || "";
-      const githubUrl = syncedVolFromApi?.githubUrl || app.githubUrl || app.socials?.github || extra.githubUrl || "";
+      const linkedinUrl = syncedVolFromApi?.linkedinUrl || app.linkedinUrl || app.socials?.linkedin || "";
+      const xUrl = syncedVolFromApi?.xUrl || app.xUrl || app.socials?.x || "";
+      const instagramUrl = syncedVolFromApi?.instagramUrl || app.instagramUrl || app.socials?.instagram || "";
+      const githubUrl = syncedVolFromApi?.githubUrl || app.githubUrl || app.socials?.github || "";
       const existingIdx = nextVolunteers.findIndex(
         (v) =>
           (syncedVolFromApi && v.id === syncedVolFromApi.id) ||
           (v.email && app.email && v.email.toLowerCase() === app.email.toLowerCase())
       );
-      const newVolEntry: AdminVolunteer = syncedVolFromApi
-        ? {
-            ...syncedVolFromApi,
-            email: app.email,
-            linkedinUrl,
-            xUrl,
-            instagramUrl,
-            githubUrl,
-          }
-        : {
-            id: "vol-" + Date.now(),
-            slug: app.fullName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-            name: app.fullName,
-            role: app.roleOrTitle || "Bénévole GDG Lomé",
-            badge: "Bénévole",
-            isCoreTeam: false,
-            cellule: extra.cellule || "Organisation",
-            roles: [app.roleOrTitle || "Bénévole GDG Lomé"],
-            cellules: [extra.cellule || "Organisation"],
-            eventIds: [],
-            editions: ["GDG Lomé " + new Date().getFullYear()],
-            bio: app.details || "Bénévole actif de la communauté GDG Lomé.",
-            contribution: "Membre actif de la communauté GDG Lomé.",
-            photo: "https://devfest-beta.vercel.app/images/devfest-2026-16.jpg",
-            email: app.email.toLowerCase(),
-            linkedinUrl,
-            xUrl,
-            instagramUrl,
-            githubUrl,
-            socials: {
-              ...(linkedinUrl ? { linkedin: linkedinUrl } : {}),
-              ...(xUrl ? { x: xUrl } : {}),
-              ...(instagramUrl ? { instagram: instagramUrl } : {}),
-              ...(githubUrl ? { github: githubUrl } : {}),
-            },
-          };
-      nextVolunteers =
-        existingIdx >= 0
-          ? nextVolunteers.map((v, i) => (i === existingIdx ? { ...v, ...newVolEntry } : v))
-          : [newVolEntry, ...nextVolunteers];
+      const existingVol = existingIdx >= 0 ? nextVolunteers[existingIdx] : null;
+      const editionYear = "GDG Lomé " + new Date().getFullYear();
+
+      if (syncedVolFromApi) {
+        const mergedVol: AdminVolunteer = {
+          ...syncedVolFromApi,
+          email: app.email,
+          linkedinUrl: syncedVolFromApi.linkedinUrl || linkedinUrl || existingVol?.linkedinUrl || "",
+          xUrl: syncedVolFromApi.xUrl || xUrl || existingVol?.xUrl || "",
+          instagramUrl: syncedVolFromApi.instagramUrl || instagramUrl || existingVol?.instagramUrl || "",
+          githubUrl: syncedVolFromApi.githubUrl || githubUrl || existingVol?.githubUrl || "",
+        };
+        nextVolunteers =
+          existingIdx >= 0
+            ? nextVolunteers.map((v, i) => (i === existingIdx ? { ...v, ...mergedVol } : v))
+            : [mergedVol, ...nextVolunteers];
+      } else if (existingVol) {
+        const mergedLinkedin = linkedinUrl || existingVol.linkedinUrl || existingVol.socials?.linkedin || "";
+        const mergedX = xUrl || existingVol.xUrl || existingVol.socials?.x || "";
+        const mergedInstagram = instagramUrl || existingVol.instagramUrl || existingVol.socials?.instagram || "";
+        const mergedGithub = githubUrl || existingVol.githubUrl || existingVol.socials?.github || "";
+        const mergedEditions = existingVol.editions.includes(editionYear)
+          ? existingVol.editions
+          : [...existingVol.editions, editionYear];
+        const updatedVol: AdminVolunteer = {
+          ...existingVol,
+          editions: mergedEditions,
+          linkedinUrl: mergedLinkedin,
+          xUrl: mergedX,
+          instagramUrl: mergedInstagram,
+          githubUrl: mergedGithub,
+          socials: {
+            ...(existingVol.socials || {}),
+            ...(mergedLinkedin ? { linkedin: mergedLinkedin } : {}),
+            ...(mergedX ? { x: mergedX } : {}),
+            ...(mergedInstagram ? { instagram: mergedInstagram } : {}),
+            ...(mergedGithub ? { github: mergedGithub } : {}),
+          },
+        };
+        nextVolunteers = nextVolunteers.map((v, i) => (i === existingIdx ? updatedVol : v));
+      } else {
+        const newVolEntry: AdminVolunteer = {
+          id: "vol-" + Date.now(),
+          slug: app.fullName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          name: app.fullName,
+          role: app.roleOrTitle || "Bénévole GDG Lomé",
+          badge: "Bénévole",
+          isCoreTeam: false,
+          cellule: extra.cellule || "Organisation",
+          roles: [app.roleOrTitle || "Bénévole GDG Lomé"],
+          cellules: [extra.cellule || "Organisation"],
+          eventIds: [],
+          editions: [editionYear],
+          bio: app.details || "Bénévole actif de la communauté GDG Lomé.",
+          contribution: "Membre actif de la communauté GDG Lomé.",
+          photo: "https://devfest-beta.vercel.app/images/devfest-2026-16.jpg",
+          email: app.email.toLowerCase(),
+          linkedinUrl,
+          xUrl,
+          instagramUrl,
+          githubUrl,
+          socials: {
+            ...(linkedinUrl ? { linkedin: linkedinUrl } : {}),
+            ...(xUrl ? { x: xUrl } : {}),
+            ...(instagramUrl ? { instagram: instagramUrl } : {}),
+            ...(githubUrl ? { github: githubUrl } : {}),
+          },
+        };
+        nextVolunteers = [newVolEntry, ...nextVolunteers];
+      }
     }
     persist({ ...data, applications: nextApps, volunteers: nextVolunteers, logs: nextLogs }, msg);
     return true;

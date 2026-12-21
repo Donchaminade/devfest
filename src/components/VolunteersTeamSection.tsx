@@ -26,6 +26,7 @@ export function VolunteerCard({
   onSelect: (v: VolunteerItem) => void;
 }) {
   const isCore = isCoreTeamMember(volunteer);
+  const roles = volunteer.roles?.length ? volunteer.roles : volunteer.role ? [volunteer.role] : [];
   const cellules = volunteer.cellules?.length ? volunteer.cellules : [volunteer.cellule];
   const socials = getVolunteerSocialLinks(volunteer);
 
@@ -63,11 +64,11 @@ export function VolunteerCard({
           <h3 className="text-sm font-bold text-[#111827] group-hover:text-[#4285F4] transition-colors line-clamp-1">
             {volunteer.name}
           </h3>
-          <p className="text-xs text-[#5F6368] line-clamp-1 mt-0.5">{volunteer.role}</p>
+          <p className="text-xs text-[#5F6368] mt-0.5">{roles.join(" · ")}</p>
         </div>
 
         <div className="flex flex-wrap gap-1">
-          {cellules.slice(0, 2).map((cel) => {
+          {cellules.map((cel) => {
             const col = celluleColors(cel);
             return (
               <span

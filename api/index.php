@@ -43,6 +43,7 @@ function ensureVolunteerTaxonomyColumns(PDO $pdo): void {
         ['call_applications', 'instagram_url', 'VARCHAR(500) NULL'],
         ['call_applications', 'github_url', 'VARCHAR(500) NULL'],
     ];
+    $addedCoreTeam = false;
     foreach ($alters as $item) {
         [$table, $column, $definition] = $item;
         try {
@@ -50,10 +51,25 @@ function ensureVolunteerTaxonomyColumns(PDO $pdo): void {
             $stmt->execute([$table, $column]);
             if ((int)$stmt->fetchColumn() === 0) {
                 $pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN ' . $column . ' ' . $definition);
+                if ($table === 'volunteers' && $column === 'is_core_team') {
+                    $addedCoreTeam = true;
+                }
             }
         } catch (Throwable $e) {
             // Colonne deja presente ou ALTER restreint par l hebergeur.
         }
+    }
+    try {
+        $shouldBackfillCoreTeam = $addedCoreTeam;
+        if (!$shouldBackfillCoreTeam) {
+            $coreCount = (int)$pdo->query('SELECT COUNT(*) FROM volunteers WHERE is_core_team = 1')->fetchColumn();
+            $shouldBackfillCoreTeam = ($coreCount === 0);
+        }
+        if ($shouldBackfillCoreTeam) {
+            $pdo->exec("UPDATE volunteers SET is_core_team = 1 WHERE LOWER(TRIM(COALESCE(badge, ''))) IN ('responsable', 'co-lead', 'organisateur', 'lead')");
+        }
+    } catch (Throwable $e) {
+        // Ignore si la table ou colonne n existe pas encore.
     }
 }
 
@@ -141,7 +157,10 @@ function mapVolunteerRow(array $row): array {
         'instagram' => $instagram,
         'github' => $github,
     ], static fn($v) => $v !== '');
-    $isCoreTeam = !empty($row['is_core_team']);
+    $hasCoreCol = array_key_exists('is_core_team', $row) && $row['is_core_team'] !== null;
+    $isCoreTeam = $hasCoreCol
+        ? !empty($row['is_core_team'])
+        : (bool)preg_match('/^(responsable|co-lead|organisateur|lead)$/i', trim((string)($row['badge'] ?? '')));
     return [
         'id' => $row['id'],
         'slug' => $row['slug'],
@@ -175,7 +194,6 @@ function buildVolunteerProfilePayload(PDO $pdo, array $row): array {
     $mapped = mapVolunteerRow($row);
     $volId = (string)$row['id'];
     $volEmail = strtolower(trim((string)($row['email'] ?? '')));
-    $volNameNorm = strtolower(trim((string)($row['name'] ?? '')));
 
     // Collect all matching volunteer rows for this person (deduplicated by email when available)
     $relatedRows = [$row];
@@ -208,17 +226,21 @@ function buildVolunteerProfilePayload(PDO $pdo, array $row): array {
     try {
         $conds = [];
         $params = [];
-        if ($relatedIds) {
-            $placeholders = implode(',', array_fill(0, count($relatedIds), '?'));
+        $certRecipientIds = [];
+        foreach ($relatedIds as $rid) {
+            if ($rid === '') continue;
+            $certRecipientIds[$rid] = true;
+            $certRecipientIds['vol-' . $rid] = true;
+        }
+        $certRecipientIdList = array_keys($certRecipientIds);
+        if ($certRecipientIdList) {
+            $placeholders = implode(',', array_fill(0, count($certRecipientIdList), '?'));
             $conds[] = "c.recipient_id IN ($placeholders)";
-            $params = array_merge($params, $relatedIds);
+            $params = array_merge($params, $certRecipientIdList);
         }
         if ($volEmail !== '') {
             $conds[] = 'LOWER(c.recipient_email) = ?';
             $params[] = $volEmail;
-        } elseif ($volNameNorm !== '') {
-            $conds[] = "LOWER(TRIM(c.recipient_name)) = ? AND c.recipient_type = 'volunteer'";
-            $params[] = $volNameNorm;
         }
         if ($conds) {
             $sql = 'SELECT c.*, e.title AS event_title, e.slug AS event_slug, e.event_date, e.end_date, e.venue
@@ -242,14 +264,17 @@ function buildVolunteerProfilePayload(PDO $pdo, array $row): array {
         if ($code === '' || isset($seenCertCodes[$code])) continue;
         $seenCertCodes[$code] = true;
         $eid = (string)($c['event_id'] ?? '');
-        if ($eid !== '') $linkedEventIds[$eid] = true;
+        $recipientType = (string)($c['recipient_type'] ?? 'volunteer');
+        if ($eid !== '' && strtolower(trim($recipientType)) === 'volunteer') {
+            $linkedEventIds[$eid] = true;
+        }
         $certificates[] = [
             'id' => (string)$c['id'],
             'eventId' => $eid,
             'eventTitle' => (string)($c['event_title'] ?? 'Événement GDG Lomé'),
             'eventSlug' => (string)($c['event_slug'] ?? ''),
             'eventDate' => (string)($c['event_date'] ?? ''),
-            'recipientType' => (string)($c['recipient_type'] ?? 'volunteer'),
+            'recipientType' => $recipientType,
             'roleLabel' => (string)($c['role_label'] ?? ''),
             'verificationCode' => $code,
             'issuedAt' => (string)($c['sent_at'] ?? $c['created_at'] ?? ''),
@@ -372,7 +397,7 @@ function syncApprovedVolunteerApplication(PDO $pdo, array $app): ?array {
     }
 
     if ($existing) {
-        $mergedSocials = extractSocialLinks($socials, $existing);
+        $mergedSocials = extractSocialLinks(['socials' => $socialsFiltered], $existing);
         $mergedFiltered = array_filter($mergedSocials, static fn($v) => $v !== '');
         $editions = decodeJsonList($existing['editions_json'] ?? null);
         if (!in_array($editionYear, $editions, true)) $editions[] = $editionYear;
@@ -3467,6 +3492,9 @@ try {
         ensureVolunteerTaxonomyColumns($pdo);
         $socials = extractSocialLinks($b);
         $extraPayload = is_array($b['extra'] ?? null) ? $b['extra'] : [];
+        foreach (['linkedinUrl', 'linkedin_url', 'linkedin', 'xUrl', 'x_url', 'x', 'twitterUrl', 'twitter_url', 'twitter', 'instagramUrl', 'instagram_url', 'instagram', 'githubUrl', 'github_url', 'github'] as $sk) {
+            unset($extraPayload[$sk]);
+        }
         if ($socials['linkedin'] !== '') $extraPayload['linkedinUrl'] = $socials['linkedin'];
         if ($socials['x'] !== '') $extraPayload['xUrl'] = $socials['x'];
         if ($socials['instagram'] !== '') $extraPayload['instagramUrl'] = $socials['instagram'];
@@ -3498,11 +3526,14 @@ try {
         foreach ($rows as &$r) {
             $extra = !empty($r['extra_json']) ? json_decode((string)$r['extra_json'], true) : [];
             if (!is_array($extra)) $extra = [];
-            $r['extra'] = $extra;
             $linkedin = normalizeSocialUrl('linkedin', (string)($r['linkedin_url'] ?? $extra['linkedinUrl'] ?? $extra['linkedin'] ?? ''));
             $x = normalizeSocialUrl('x', (string)($r['x_url'] ?? $extra['xUrl'] ?? $extra['x'] ?? $extra['twitter'] ?? ''));
             $instagram = normalizeSocialUrl('instagram', (string)($r['instagram_url'] ?? $extra['instagramUrl'] ?? $extra['instagram'] ?? ''));
             $github = normalizeSocialUrl('github', (string)($r['github_url'] ?? $extra['githubUrl'] ?? $extra['github'] ?? ''));
+            foreach (['linkedinUrl', 'linkedin_url', 'linkedin', 'xUrl', 'x_url', 'x', 'twitterUrl', 'twitter_url', 'twitter', 'instagramUrl', 'instagram_url', 'instagram', 'githubUrl', 'github_url', 'github'] as $sk) {
+                unset($extra[$sk]);
+            }
+            $r['extra'] = $extra;
             $r['linkedinUrl'] = $linkedin;
             $r['xUrl'] = $x;
             $r['instagramUrl'] = $instagram;
@@ -6176,6 +6207,10 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
         if (!$row) {
             jsonError('Attestation introuvable ou code invalide.', 404);
         }
+        $sponsors = certFetchEventSponsors($pdo, [
+            'id' => (string)($row['event_id'] ?? ''),
+            'slug' => (string)($row['event_slug'] ?? ''),
+        ]);
         $verifyUrl = apiPublicBaseUrl() . '/certificates/verify/' . rawurlencode($code);
         $pdfBytes = generateGdgCertificatePdf([
             'type' => (string)($row['recipient_type'] ?? 'volunteer'),
@@ -6188,6 +6223,7 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
             'verificationCode' => $code,
             'verifyUrl' => $verifyUrl,
             'issuedAt' => (string)($row['sent_at'] ?? $row['created_at'] ?? date('Y-m-d')),
+            'sponsors' => $sponsors,
         ]);
         header('Content-Type: application/pdf');
         header('Content-Disposition: inline; filename="attestation-gdg-lome-' . preg_replace('/[^A-Za-z0-9_-]/', '', $code) . '.pdf"');

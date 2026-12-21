@@ -43,12 +43,17 @@ const CALL_LABELS: Record<AdminCallType, string> = {
 
 const PAGE_SIZE = 6;
 
+function safeHttpHref(raw?: string): string {
+  const val = (raw || "").trim();
+  if (!val) return "";
+  return /^https?:\/\//i.test(val) ? val : "";
+}
+
 function extractAppSocials(app: AdminCallApplication): { label: string; href: string }[] {
-  const extra = app.extra || {};
-  const linkedin = app.linkedinUrl || app.socials?.linkedin || extra.linkedinUrl || extra.linkedin || "";
-  const x = app.xUrl || app.socials?.x || extra.xUrl || extra.x || extra.twitter || "";
-  const instagram = app.instagramUrl || app.socials?.instagram || extra.instagramUrl || extra.instagram || "";
-  const github = app.githubUrl || app.socials?.github || extra.githubUrl || extra.github || "";
+  const linkedin = safeHttpHref(app.linkedinUrl || app.socials?.linkedin);
+  const x = safeHttpHref(app.xUrl || app.socials?.x);
+  const instagram = safeHttpHref(app.instagramUrl || app.socials?.instagram);
+  const github = safeHttpHref(app.githubUrl || app.socials?.github);
   return [
     ...(linkedin ? [{ label: "LinkedIn", href: linkedin }] : []),
     ...(x ? [{ label: "X", href: x }] : []),
@@ -471,7 +476,26 @@ export function CallsManager({
               )}
               {selectedApp.extra &&
                 Object.entries(selectedApp.extra)
-                  .filter(([k]) => !["linkedinUrl", "xUrl", "instagramUrl", "githubUrl", "linkedin", "x", "instagram", "github"].includes(k))
+                  .filter(
+                    ([k]) =>
+                      ![
+                        "linkedinUrl",
+                        "linkedin_url",
+                        "linkedin",
+                        "xUrl",
+                        "x_url",
+                        "x",
+                        "twitterUrl",
+                        "twitter_url",
+                        "twitter",
+                        "instagramUrl",
+                        "instagram_url",
+                        "instagram",
+                        "githubUrl",
+                        "github_url",
+                        "github",
+                      ].includes(k)
+                  )
                   .map(([k, v]) => (
                   <p key={k}><strong>{k} :</strong> {v}</p>
                 ))}
