@@ -457,9 +457,13 @@ export function CallsManager({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    onDecideApplication(selectedApp, "accepted");
-                    setSelectedApp({ ...selectedApp, status: "accepted" });
+                  onClick={async () => {
+                    const ok = await onDecideApplication(selectedApp, "accepted");
+                    if (ok !== false) {
+                      setSelectedApp((prev) =>
+                        prev && prev.id === selectedApp.id ? { ...prev, status: "accepted" } : prev
+                      );
+                    }
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#34A853] px-4 py-2 text-xs font-bold text-white hover:bg-[#2a8f46]"
                 >

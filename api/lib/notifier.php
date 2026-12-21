@@ -1437,13 +1437,19 @@ function callApplicationCategory(string $callType): string {
  *
  * @return array{subject: string, html: string, text: string, category: string}
  */
-function buildCallApplicationRejectionEmail(array $app, string $note = ''): array {
+function buildCallApplicationRejectionEmail(array $app, string $note = '', array $templates = []): array {
     $callType = (string)($app['call_type'] ?? $app['callType'] ?? '');
     $category = callApplicationCategory($callType);
     $callLabel = callApplicationTypeLabel($callType);
     $fullName = trim((string)($app['full_name'] ?? $app['fullName'] ?? ''));
     $note = trim($note);
     $siteUrl = publicSiteBaseUrl() ?: 'https://devfest-beta.vercel.app';
+    $vars = [
+        '{{full_name}}' => $fullName,
+        '{{call_title}}' => $callLabel,
+    ];
+    $customSubject = trim((string)($templates['rejectedSubject'] ?? ''));
+    $customBody = trim((string)($templates['rejectedBody'] ?? ''));
 
     $greeting = $fullName !== '' ? "Bonjour {$fullName}," : 'Bonjour,';
 
@@ -1478,28 +1484,46 @@ function buildCallApplicationRejectionEmail(array $app, string $note = ''): arra
             break;
     }
 
-    $closing = "Avec toute notre gratitude,\nL'équipe GDG Lomé";
-
-    $textParts = [$greeting, $intro, $decision];
-    if ($note !== '') {
-        $textParts[] = "Un mot de l'équipe GDG Lomé :\n{$note}";
+    if ($customSubject !== '') {
+        $subject = strtr($customSubject, $vars);
     }
-    $textParts[] = $invite;
-    $textParts[] = "Suivez nos prochains événements : {$siteUrl}";
-    $textParts[] = $closing;
-    $text = implode("\n\n", $textParts);
 
-    $p = static fn(string $s): string => "<p style='margin:0 0 14px 0;'>" . nl2br(htmlspecialchars($s, ENT_QUOTES, 'UTF-8')) . "</p>";
-    $bodyHtml = $p($greeting) . $p($intro) . $p($decision);
+    $noteHtml = '';
     if ($note !== '') {
         $safeNote = nl2br(htmlspecialchars($note, ENT_QUOTES, 'UTF-8'));
-        $bodyHtml .= "<div style='margin:4px 0 18px 0;padding:14px 16px;background:#F8FAFC;border:1px solid #E5E7EB;border-left:4px solid #4285F4;border-radius:10px;'>"
+        $noteHtml = "<div style='margin:4px 0 18px 0;padding:14px 16px;background:#F8FAFC;border:1px solid #E5E7EB;border-left:4px solid #4285F4;border-radius:10px;'>"
             . "<p style='margin:0 0 6px 0;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#1A56DB;'>Un mot de l'équipe GDG Lomé</p>"
             . "<p style='margin:0;font-size:14px;line-height:1.6;color:#1F2937;'>{$safeNote}</p>"
             . "</div>";
     }
-    $bodyHtml .= $p($invite);
-    $bodyHtml .= "<p style='margin:6px 0 0 0;'>" . nl2br(htmlspecialchars($closing, ENT_QUOTES, 'UTF-8')) . "</p>";
+
+    $p = static fn(string $s): string => "<p style='margin:0 0 14px 0;'>" . nl2br(htmlspecialchars($s, ENT_QUOTES, 'UTF-8')) . "</p>";
+
+    if ($customBody !== '') {
+        $renderedBody = strtr($customBody, $vars);
+        $textParts = [$renderedBody];
+        if ($note !== '') {
+            $textParts[] = "Un mot de l'équipe GDG Lomé :\n{$note}";
+        }
+        $textParts[] = "Suivez nos prochains événements : {$siteUrl}";
+        $text = implode("\n\n", $textParts);
+
+        $bodyHtml = $p($renderedBody) . $noteHtml;
+    } else {
+        $closing = "Avec toute notre gratitude,\nL'équipe GDG Lomé";
+
+        $textParts = [$greeting, $intro, $decision];
+        if ($note !== '') {
+            $textParts[] = "Un mot de l'équipe GDG Lomé :\n{$note}";
+        }
+        $textParts[] = $invite;
+        $textParts[] = "Suivez nos prochains événements : {$siteUrl}";
+        $textParts[] = $closing;
+        $text = implode("\n\n", $textParts);
+
+        $bodyHtml = $p($greeting) . $p($intro) . $p($decision) . $noteHtml . $p($invite)
+            . "<p style='margin:6px 0 0 0;'>" . nl2br(htmlspecialchars($closing, ENT_QUOTES, 'UTF-8')) . "</p>";
+    }
 
     $html = buildGdgEmailHtml([
         'title' => $title,
@@ -1522,14 +1546,14 @@ function buildCallApplicationRejectionEmail(array $app, string $note = ''): arra
  * Envoie l'e-mail de refus chaleureux à un candidat. Ne lève jamais d'exception :
  * un échec SMTP est journalisé et renvoie false.
  */
-function sendCallApplicationRejectionEmail(array $app, string $note = ''): bool {
+function sendCallApplicationRejectionEmail(array $app, string $note = '', array $templates = []): bool {
     $email = trim((string)($app['email'] ?? ''));
     if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         error_log('[GDG Lomé] E-mail de refus candidature ignoré : adresse invalide (' . (string)($app['id'] ?? '') . ')');
         return false;
     }
     try {
-        $built = buildCallApplicationRejectionEmail($app, $note);
+        $built = buildCallApplicationRejectionEmail($app, $note, $templates);
         return sendHtmlEmail($email, $built['subject'], $built['html'], null, [], $built['text']);
     } catch (Throwable $e) {
         error_log('[GDG Lomé] Échec envoi e-mail de refus candidature ' . (string)($app['id'] ?? '') . ' : ' . $e->getMessage());

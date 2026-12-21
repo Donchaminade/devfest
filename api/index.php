@@ -2611,9 +2611,10 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
                 // Déjà refusée : ne jamais renvoyer l'e-mail de refus en double.
                 $emailSkippedReason = 'already_rejected';
             } else {
-                // E-mail de remerciement / refus chaleureux, adapté au type d'appel.
+                // E-mail de remerciement / refus chaleureux, adapté au type d'appel ou au modèle configuré.
                 $emailAttempted = true;
-                $sent = sendCallApplicationRejectionEmail($app, $reviewNote);
+                $tpl = is_array($b['templates'] ?? null) ? $b['templates'] : [];
+                $sent = sendCallApplicationRejectionEmail($app, $reviewNote, $tpl);
             }
         }
 

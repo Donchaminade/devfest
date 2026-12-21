@@ -1127,6 +1127,10 @@ export default function AdminDashboardPage() {
     app: AdminCallApplication,
     decision: "accepted" | "rejected"
   ): Promise<boolean> => {
+    if (isReadOnlyUser) {
+      notify("Action bloquée : le rôle Lecteur est en consultation seule.");
+      return false;
+    }
     let rejectionReason = "";
     if (decision === "rejected") {
       const confirmation = await confirmRejectionEmail({
@@ -1138,9 +1142,6 @@ export default function AdminDashboardPage() {
       rejectionReason = confirmation.note;
     }
     const decidedAt = new Date().toISOString().slice(0, 16).replace("T", " ");
-    const nextApps = data.applications.map((a) =>
-      a.id === app.id ? { ...a, status: decision, decidedAt } : a
-    );
 
     let emailSent: boolean | null = null;
     let emailSkipped: string | null = null;
@@ -1178,18 +1179,15 @@ export default function AdminDashboardPage() {
       return false;
     }
 
-    const nextLogs = [
-      {
-        id: Date.now(),
-        rule_name: decision === "accepted" ? "Email auto · Candidature Retenue" : "Email auto · Refus candidature (remerciement)",
-        event_slug: app.callType,
-        recipient: app.email,
-        channel: "email",
-        status: (emailSent === false && emailSkipped !== "already_rejected" ? "failed" : "sent") as "sent" | "failed",
-        sent_at: decidedAt,
-      },
-      ...data.logs,
-    ];
+    const newLog = {
+      id: Date.now(),
+      rule_name: decision === "accepted" ? "Email auto · Candidature Retenue" : "Email auto · Refus candidature (remerciement)",
+      event_slug: app.callType,
+      recipient: app.email,
+      channel: "email",
+      status: (emailSent === false && emailSkipped !== "already_rejected" ? "failed" : "sent") as "sent" | "failed",
+      sent_at: decidedAt,
+    };
 
     let msg: string;
     if (decision === "accepted") {
@@ -1204,7 +1202,18 @@ export default function AdminDashboardPage() {
     } else {
       msg = "Candidature refusée · Email de remerciement envoyé";
     }
-    persist({ ...data, applications: nextApps, logs: nextLogs }, msg);
+    setData((prev) => {
+      const next: AdminDataBundle = {
+        ...prev,
+        applications: prev.applications.map((a) =>
+          a.id === app.id ? { ...a, status: decision, decidedAt } : a
+        ),
+        logs: [newLog, ...prev.logs],
+      };
+      saveLocalAdminData(next);
+      return next;
+    });
+    notify(msg);
     return true;
   };
 
