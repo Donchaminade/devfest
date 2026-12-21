@@ -31,6 +31,7 @@ import {
   ScrollText,
   Shield,
   Scale,
+  Wrench,
   ShoppingBag,
   Star,
   Tag,
@@ -63,6 +64,12 @@ import { DataTableShell } from "@/components/DataTableShell";
 import { SpeakersManager } from "@/components/SpeakersManager";
 import { SponsorsManager } from "@/components/SponsorsManager";
 import { LegalPagesManager } from "@/components/LegalPagesManager";
+import {
+  MaintenanceManager,
+  MaintenanceWarningBanner,
+  fetchMaintenance,
+  type MaintenanceFields,
+} from "@/components/MaintenanceManager";
 import { LostFoundManager } from "@/components/LostFoundManager";
 import { AnalyticsDashboard } from "@/components/AnalyticsDashboard";
 import { EditionsManager } from "@/components/EditionsManager";
@@ -96,6 +103,7 @@ type SectionTab =
   | "analytics"
   | "ctas"
   | "legal"
+  | "maintenance"
   | "events"
   | "checkin"
   | "speakers"
@@ -124,6 +132,7 @@ const NAV_GROUPS: {
       { id: "analytics", label: "Statistiques", icon: BarChart3 },
       { id: "ctas", label: "Boutons CTA & Liens", icon: MousePointerClick },
       { id: "legal", label: "Mentions légales & Confidentialité", icon: Scale },
+      { id: "maintenance", label: "Mode maintenance", icon: Wrench },
     ],
   },
   {
@@ -164,6 +173,7 @@ const TAB_LABELS: Record<SectionTab, string> = {
   analytics: "Statistiques",
   ctas: "Boutons CTA & Inscriptions",
   legal: "Mentions légales & Confidentialité",
+  maintenance: "Mode maintenance",
   events: "Événements & Agenda",
   checkin: "Participants & Check-in",
   speakers: "Speakers par événement",
@@ -260,6 +270,9 @@ function normalizeAdminEvent(
 export default function AdminDashboardPage() {
   const router = useRouter();
   const [tab, setTabState] = useState<SectionTab>("overview");
+  // Mode maintenance du site public : bandeau d'avertissement en haut de la console tant qu'il est actif.
+  const [maintenanceState, setMaintenanceState] = useState<MaintenanceFields | null>(null);
+  const [maintenanceDisabling, setMaintenanceDisabling] = useState(false);
   // Navigation synchronisée avec ?section=… : un accès direct par URL reste possible et passe par le même contrôle de permission.
   const setTab = useCallback((next: SectionTab) => {
     setTabState(next);
@@ -407,6 +420,7 @@ export default function AdminDashboardPage() {
     if (id === "audit-logs") return hasPermission(u, "view_audit_logs");
     if (id === "ctas") return hasPermission(u, "manage_settings");
     if (id === "legal") return hasPermission(u, "manage_settings") || u.role === "viewer";
+    if (id === "maintenance") return hasPermission(u, "manage_settings");
     if (id === "automations") return hasPermission(u, "manage_automations");
     if (u.role === "viewer") return true;
     if (id === "events") return hasPermission(u, "manage_events");
@@ -854,6 +868,56 @@ export default function AdminDashboardPage() {
       cancelled = true;
     };
   }, [router]);
+
+  const canManageMaintenance =
+    !isReadOnlyUser && (currentUser.role === "super_admin" || hasPermission(currentUser, "manage_settings"));
+
+  const refreshMaintenanceState = useCallback(async () => {
+    const next = await fetchMaintenance(API_URL);
+    if (next) setMaintenanceState(next);
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    void refreshMaintenanceState();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshMaintenanceState();
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, [currentUser, refreshMaintenanceState, tab]);
+
+  const disableMaintenanceFromBanner = async () => {
+    if (!canManageMaintenance) return;
+    const ok = await confirmAction({
+      title: "Remettre le site en ligne ?",
+      text: "Le mode maintenance sera désactivé et le site public redeviendra visible par tous les visiteurs.",
+      confirmText: "Remettre en ligne",
+    });
+    if (!ok) return;
+    setMaintenanceDisabling(true);
+    try {
+      const res = await fetch(API_URL + "/settings", {
+        method: "PUT",
+        headers: authHeaders(),
+        body: JSON.stringify({ maintenanceMode: false, maintenanceOnly: true }),
+      });
+      if (res.status === 401) {
+        handleLogout();
+        return;
+      }
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        notify("La désactivation du mode maintenance a échoué.");
+        return;
+      }
+      await refreshMaintenanceState();
+      notify("Site remis en ligne.");
+    } catch {
+      notify("La désactivation du mode maintenance a échoué.");
+    } finally {
+      setMaintenanceDisabling(false);
+    }
+  };
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -1766,6 +1830,19 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
+        {maintenanceState?.maintenanceMode && (
+          <div className="mx-4 sm:mx-6 mt-4 max-w-[1400px] xl:mx-auto xl:w-full">
+            <MaintenanceWarningBanner
+              active={maintenanceState.maintenanceMode}
+              eta={maintenanceState.maintenanceEta}
+              canManage={canManageMaintenance}
+              disabling={maintenanceDisabling}
+              onOpen={() => setTab("maintenance")}
+              onDisable={() => void disableMaintenanceFromBanner()}
+            />
+          </div>
+        )}
+
         <main className="flex-1 p-4 sm:p-6 space-y-6 max-w-[1400px] w-full mx-auto">
           {isReadOnlyUser && (
             <div className="mb-4 flex items-center gap-2 rounded-xl border border-[#F9AB00]/40 bg-[#FEF7E0] px-4 py-2.5 text-xs font-semibold text-[#B06000]">
@@ -2583,6 +2660,18 @@ export default function AdminDashboardPage() {
               canEdit={!isReadOnlyUser && (currentUser.role === "super_admin" || hasPermission(currentUser, "manage_settings"))}
               onNotify={notify}
               onUnauthorized={handleLogout}
+            />
+          )}
+
+          {/* MODE MAINTENANCE */}
+          {tab === "maintenance" && (
+            <MaintenanceManager
+              apiUrl={API_URL}
+              authHeaders={authHeaders}
+              canEdit={canManageMaintenance}
+              onNotify={notify}
+              onUnauthorized={handleLogout}
+              onStateChange={setMaintenanceState}
             />
           )}
 

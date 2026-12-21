@@ -1141,3 +1141,20 @@ html:not(.dark) #hero .hero-title-photo {
 @media (max-width: 639px) {
   .gdg-search-close.is-querying { display: none; }
 }
+
+/* Mode maintenance : masque le site avant hydratation quand la dernière visite l'a vu actif (voir layout.tsx). */
+html.gdg-maintenance-pending,
+html.gdg-maintenance-pending body {
+  background: #ffffff;
+  background-image: none;
+}
+html.gdg-maintenance-pending body {
+  visibility: hidden;
+}
+/* Page de maintenance : fond blanc uni, sans la grille du site. */
+.gdg-maintenance-screen {
+  position: relative;
+  z-index: 1;
+  background-color: #ffffff;
+  background-image: none;
+}

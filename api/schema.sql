@@ -522,3 +522,9 @@ CREATE TABLE IF NOT EXISTS post_event_email_logs (
 -- ALTER TABLE site_settings ADD COLUMN privacy_policy_title VARCHAR(200) NULL;
 -- ALTER TABLE site_settings ADD COLUMN privacy_policy_content MEDIUMTEXT NULL;
 -- ALTER TABLE site_settings ADD COLUMN legal_updated_at DATETIME NULL;
+
+-- Mode maintenance activable depuis l'admin (page publique « On peaufine, reviens vite ») — migration douce idempotente dans lib/maintenance.php
+-- ALTER TABLE site_settings ADD COLUMN maintenance_mode TINYINT(1) NOT NULL DEFAULT 0;
+-- ALTER TABLE site_settings ADD COLUMN maintenance_title VARCHAR(200) DEFAULT NULL;
+-- ALTER TABLE site_settings ADD COLUMN maintenance_message TEXT DEFAULT NULL;
+-- ALTER TABLE site_settings ADD COLUMN maintenance_eta VARCHAR(120) DEFAULT NULL;
