@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { confirmDelete } from "@/lib/swal";
 import {
   CheckCircle2,
   Download,
@@ -111,7 +112,19 @@ export function SponsoringManager({ value, onSave }: SponsoringManagerProps) {
     setPerksDraft((prev) => ({ ...prev, [id]: "" }));
   };
 
-  const removeTier = (id: string) => {
+  const removeTier = async (id: string) => {
+    const tier = tiers.find((t) => t.id === id);
+    const confirmed = await confirmDelete({
+      title: "Supprimer ce pack ?",
+      subject: "le pack de sponsoring",
+      itemName: tier?.name,
+      text:
+        "Supprimer le pack de sponsoring" +
+        (tier?.name ? " « " + tier.name + " »" : "") +
+        " de la grille ? La suppression sera appliquée après enregistrement de la grille.",
+      confirmText: "Supprimer le pack",
+    });
+    if (!confirmed) return;
     setTiers((prev) => prev.filter((t) => t.id !== id));
     setPerksDraft((prev) => {
       const next = { ...prev };

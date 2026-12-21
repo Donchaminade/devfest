@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import type { AdminEvent } from "@/lib/admin-store";
+import { confirmDelete } from "@/lib/swal";
 
 export type LostFoundType = "lost" | "found";
 export type LostFoundStatus = "open" | "resolved";
@@ -372,6 +373,12 @@ export function LostFoundManager({
       onNotify("Vous n'avez pas la permission de supprimer cet élément.");
       return;
     }
+    const confirmed = await confirmDelete({
+      title: "Supprimer la fiche ?",
+      subject: "la fiche objet trouvé / perdu",
+      itemName: item.itemTitle,
+    });
+    if (!confirmed) return;
     if (apiUrl) {
       try {
         const res = await fetch(

@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "@/lib/swal";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Archive,
@@ -383,7 +384,13 @@ export function EditionsManager({ apiUrl, authHeaders, onUploadImage, onNotify, 
 
   const archive = async (ed: AdminEdition) => {
     if (isReadOnly) return;
-    if (!window.confirm("Archiver l'édition " + ed.year + " ? Elle restera consultable en permanence dans les archives publiques.")) return;
+    const confirmed = await confirmAction({
+      title: "Archiver l'édition " + ed.year + " ?",
+      text: "Elle restera consultable en permanence dans les archives publiques.",
+      confirmText: "Archiver",
+      icon: "question",
+    });
+    if (!confirmed) return;
     setBusy("archive-" + ed.id);
     try {
       await call("/admin/editions/" + ed.id + "/archive", "POST");
