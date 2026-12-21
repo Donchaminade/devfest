@@ -124,6 +124,14 @@ export function defaultImpactPayload(): ImpactPayload {
   return { editions, summary: computeImpactSummary(editions), source: "fallback" };
 }
 
+const pick = (r: Raw, camel: string, snake: string): unknown => (r[camel] !== undefined ? r[camel] : r[snake]);
+
+function readPublished(v: unknown): boolean {
+  if (v === undefined || v === null) return true;
+  if (typeof v === "string") return !["0", "false", ""].includes(v.trim().toLowerCase());
+  return Boolean(v) && v !== 0;
+}
+
 function normalizeEdition(r: Raw): Omit<ImpactEdition, "attendeesGrowthPct" | "eventsGrowthPct" | "membersGrowthPct"> | null {
   const year = num(r.year, 0);
   if (!year) return null;
@@ -131,17 +139,26 @@ function normalizeEdition(r: Raw): Omit<ImpactEdition, "attendeesGrowthPct" | "e
     id: num(r.id, 0),
     year,
     label: typeof r.label === "string" && r.label.trim() ? r.label.trim() : "Saison " + year,
-    membersCount: Math.max(0, num(r.membersCount)),
-    eventsCount: Math.max(0, num(r.eventsCount)),
-    attendeesCount: Math.max(0, num(r.attendeesCount)),
-    speakersCount: Math.max(0, num(r.speakersCount)),
-    volunteersCount: Math.max(0, num(r.volunteersCount)),
+    membersCount: Math.max(0, num(pick(r, "membersCount", "members_count"))),
+    eventsCount: Math.max(0, num(pick(r, "eventsCount", "events_count"))),
+    attendeesCount: Math.max(0, num(pick(r, "attendeesCount", "attendees_count"))),
+    speakersCount: Math.max(0, num(pick(r, "speakersCount", "speakers_count"))),
+    volunteersCount: Math.max(0, num(pick(r, "volunteersCount", "volunteers_count"))),
     highlight: typeof r.highlight === "string" ? r.highlight.trim() : "",
-    isPublished: r.isPublished === undefined ? true : Boolean(r.isPublished),
+    isPublished: readPublished(pick(r, "isPublished", "is_published")),
   };
 }
 
-/** Charge le tableau d'impact public (éditions publiées) depuis l'API GDG Lomé. */
+function emptyImpactPayload(): ImpactPayload {
+  return { editions: [], summary: computeImpactSummary([]), source: "fallback" };
+}
+
+/**
+ * Charge le tableau d'impact public (éditions publiées) depuis l'API GDG Lomé.
+ * - API pas encore mise à jour (404) : valeurs GDG Lomé par défaut, identiques à celles insérées par l'API.
+ * - Autre erreur (API injoignable, réponse invalide) : aucune donnée, pour ne jamais réafficher
+ *   d'anciens chiffres ou des éditions dépubliées ; la page affiche alors son état vide.
+ */
 export async function fetchImpact(): Promise<ImpactPayload> {
   try {
     const res = await fetch(getServerApiBase() + "/impact", {
@@ -149,10 +166,11 @@ export async function fetchImpact(): Promise<ImpactPayload> {
       cache: "no-store",
       signal: AbortSignal.timeout(4000),
     });
-    if (!res.ok) return defaultImpactPayload();
+    if (res.status === 404) return defaultImpactPayload();
+    if (!res.ok) return emptyImpactPayload();
     const json = (await res.json()) as { ok?: boolean; data?: { editions?: unknown } } | null;
     const rawList = json?.data?.editions;
-    if (!json?.ok || !Array.isArray(rawList)) return defaultImpactPayload();
+    if (!json?.ok || !Array.isArray(rawList)) return emptyImpactPayload();
     const editions = withImpactDeltas(
       rawList
         .map((r) => (r && typeof r === "object" ? normalizeEdition(r as Raw) : null))
@@ -160,7 +178,7 @@ export async function fetchImpact(): Promise<ImpactPayload> {
     );
     return { editions, summary: computeImpactSummary(editions), source: "api" };
   } catch {
-    return defaultImpactPayload();
+    return emptyImpactPayload();
   }
 }
 

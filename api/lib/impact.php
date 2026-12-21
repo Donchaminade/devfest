@@ -12,6 +12,7 @@ function ensureImpactSchema(PDO $pdo): void {
     static $done = false;
     if ($done) return;
     $done = true;
+    $existedBefore = impactTableExists($pdo);
     try {
         $pdo->exec(
             "CREATE TABLE IF NOT EXISTS impact_metrics (
@@ -34,7 +35,22 @@ function ensureImpactSchema(PDO $pdo): void {
         // Table deja presente ou creation restreinte par l hebergeur.
         return;
     }
-    seedImpactDefaultsIfEmpty($pdo);
+    // Valeurs par défaut uniquement à la création initiale de la table : si un administrateur supprime
+    // ensuite toutes les éditions, elles ne sont pas recréées.
+    if ($existedBefore === false) {
+        seedImpactDefaultsIfEmpty($pdo);
+    }
+}
+
+/** true si la table existe, false sinon, null si impossible à déterminer (on ne réinsère alors rien). */
+function impactTableExists(PDO $pdo): ?bool {
+    try {
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?');
+        $stmt->execute(['impact_metrics']);
+        return (int)$stmt->fetchColumn() > 0;
+    } catch (Throwable $e) {
+        return null;
+    }
 }
 
 /**
@@ -171,12 +187,15 @@ function impactAdminPayload(PDO $pdo): array {
     ];
 }
 
-/** Droit d'écriture : Admin Principal, « Gérer les paramètres » ou gestion des éditions / archives. */
+/**
+ * Droit d'écriture : Admin Principal, « Gérer les paramètres », gestion des archives
+ * ou des événements (permissions utilisées par la section Éditions de la console).
+ */
 function requireImpactEditor(PDO $pdo): array {
     $user = requireAdminUser($pdo);
     if ($user['role'] === 'super_admin') return $user;
     $perms = is_array($user['permissions'] ?? null) ? $user['permissions'] : [];
-    foreach (['manage_settings', 'manage_editions', 'manage_archives'] as $p) {
+    foreach (['manage_settings', 'manage_archives', 'manage_events'] as $p) {
         if (!empty($perms[$p])) return $user;
     }
     jsonError('Accès refusé : permission « Gérer les paramètres » ou gestion des éditions requise.', 403);
@@ -315,6 +334,9 @@ function impactUpdateEndpoint(PDO $pdo, int $id): never {
 
 function impactDeleteEndpoint(PDO $pdo, int $id): never {
     $admin = requireImpactEditor($pdo);
+    if ($admin['role'] !== 'super_admin' && empty($admin['permissions']['can_delete'])) {
+        jsonError('Accès refusé : permission « Supprimer » requise pour supprimer une édition.', 403);
+    }
     ensureImpactSchema($pdo);
     $existing = impactFindById($pdo, $id);
     if ($existing === null) jsonError('Édition introuvable.', 404);

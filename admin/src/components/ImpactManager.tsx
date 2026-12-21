@@ -50,6 +50,7 @@ export interface ImpactManagerProps {
   apiUrl: string;
   authHeaders: () => Record<string, string>;
   canEdit: boolean;
+  canDelete?: boolean;
   onNotify: (msg: string) => void;
   onUnauthorized?: () => void;
 }
@@ -99,18 +100,21 @@ function toPct(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+const pick = (r: Record<string, unknown>, camel: string, snake: string): unknown => (r[camel] !== undefined ? r[camel] : r[snake]);
+
 function normalizeEdition(r: Record<string, unknown>): ImpactEdition {
+  const pub = pick(r, "isPublished", "is_published");
   return {
     id: toNum(r.id),
     year: toNum(r.year),
     label: typeof r.label === "string" ? r.label : "",
-    membersCount: toNum(r.membersCount),
-    eventsCount: toNum(r.eventsCount),
-    attendeesCount: toNum(r.attendeesCount),
-    speakersCount: toNum(r.speakersCount),
-    volunteersCount: toNum(r.volunteersCount),
+    membersCount: toNum(pick(r, "membersCount", "members_count")),
+    eventsCount: toNum(pick(r, "eventsCount", "events_count")),
+    attendeesCount: toNum(pick(r, "attendeesCount", "attendees_count")),
+    speakersCount: toNum(pick(r, "speakersCount", "speakers_count")),
+    volunteersCount: toNum(pick(r, "volunteersCount", "volunteers_count")),
     highlight: typeof r.highlight === "string" ? r.highlight : "",
-    isPublished: r.isPublished === true || r.isPublished === 1,
+    isPublished: pub === true || pub === 1 || pub === "1",
     updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : "",
   };
 }
@@ -157,7 +161,8 @@ function formFromEdition(e: ImpactEdition): FormState {
 const inputCls =
   "w-full rounded-xl border border-[#DFE4ED] bg-white px-3.5 py-2.5 text-sm text-[#161519] placeholder:text-slate-400 focus:border-[#4285F4] focus:outline-none focus:ring-2 focus:ring-[#4285F4]/20 disabled:bg-slate-50 disabled:text-slate-500";
 
-export function ImpactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnauthorized }: ImpactManagerProps) {
+export function ImpactManager({ apiUrl, authHeaders, canEdit, canDelete = false, onNotify, onUnauthorized }: ImpactManagerProps) {
+  const allowDelete = canEdit && canDelete;
   const [editions, setEditions] = useState<ImpactEdition[]>([]);
   const [summary, setSummary] = useState<ImpactSummary>(normalizeSummary(undefined));
   const [loading, setLoading] = useState(true);
@@ -321,7 +326,7 @@ export function ImpactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnauth
   };
 
   const remove = async (e: ImpactEdition) => {
-    if (!canEdit) return;
+    if (!allowDelete) return;
     const ok = await confirmDelete({
       title: "Supprimer l'édition " + e.year + " ?",
       text: "Les chiffres d'impact " + e.year + " seront retirés de la page publique /impact.",
@@ -554,9 +559,11 @@ export function ImpactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnauth
                         {e.isPublished ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
                         {e.isPublished ? "Dépublier" : "Publier"}
                       </button>
+                      {allowDelete && (
                       <button type="button" disabled={busyId === e.id} onClick={() => void remove(e)} className="inline-flex items-center gap-1 rounded-lg border border-[#EA4335]/30 px-2.5 py-1.5 text-xs font-semibold text-[#C5221F] cursor-pointer">
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Supprimer
                       </button>
+                      )}
                     </div>
                   )}
                 </li>
@@ -602,9 +609,11 @@ export function ImpactManager({ apiUrl, authHeaders, canEdit, onNotify, onUnauth
                             <button type="button" disabled={busyId === e.id} onClick={() => void togglePublished(e)} title={e.isPublished ? "Passer en brouillon" : "Publier"} aria-label={(e.isPublished ? "Passer en brouillon l'édition " : "Publier l'édition ") + e.year} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 cursor-pointer">
                               {e.isPublished ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                             </button>
+                            {allowDelete && (
                             <button type="button" disabled={busyId === e.id} onClick={() => void remove(e)} title="Supprimer" aria-label={"Supprimer l'édition " + e.year} className="rounded-lg p-2 text-[#C5221F] hover:bg-[#FCE8E6] cursor-pointer">
                               <Trash2 className="h-4 w-4" aria-hidden="true" />
                             </button>
+                            )}
                           </div>
                         </td>
                       )}

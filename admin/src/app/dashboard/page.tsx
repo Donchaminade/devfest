@@ -434,7 +434,7 @@ export default function AdminDashboardPage() {
     if (id === "legal") return hasPermission(u, "manage_settings") || u.role === "viewer";
     if (id === "maintenance") return hasPermission(u, "manage_settings");
     if (id === "contact") return hasPermission(u, "manage_settings") || u.role === "viewer";
-    if (id === "impact") return hasPermission(u, "manage_settings") || hasPermission(u, "manage_archives") || u.role === "viewer";
+    if (id === "impact") return hasPermission(u, "manage_settings") || hasPermission(u, "manage_archives") || hasPermission(u, "manage_events") || u.role === "viewer";
     if (id === "automations") return hasPermission(u, "manage_automations");
     if (u.role === "viewer") return true;
     if (id === "events") return hasPermission(u, "manage_events");
@@ -2744,8 +2744,10 @@ export default function AdminDashboardPage() {
                 !isReadOnlyUser &&
                 (currentUser.role === "super_admin" ||
                   hasPermission(currentUser, "manage_settings") ||
-                  hasPermission(currentUser, "manage_archives"))
+                  hasPermission(currentUser, "manage_archives") ||
+                  hasPermission(currentUser, "manage_events"))
               }
+              canDelete={currentUser.role === "super_admin" || hasPermission(currentUser, "can_delete")}
               onNotify={notify}
               onUnauthorized={handleLogout}
             />
