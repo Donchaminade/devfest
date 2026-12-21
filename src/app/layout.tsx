@@ -8,6 +8,7 @@ import { GdgChatWidget } from "@/components/GdgChatWidget";
 import { UpcomingEventPopup } from "@/components/UpcomingEventPopup";
 import { getSiteUrl } from "@/lib/site-url";
 import { PageViewTracker } from "@/components/PageViewTracker";
+import { MaintenanceGate } from "@/components/MaintenanceGate";
 
 const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
@@ -82,6 +83,14 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <head>
+        {/* Mode maintenance : si la dernière visite l'a vu actif, masque le site avant le premier rendu
+            (aucun effet quand le mode est désactivé : la clé n'existe pas). */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{if(localStorage.getItem('gdg-maintenance-active')==='1'&&new URLSearchParams(location.search).get('preview')!=='1'&&location.pathname.indexOf('/mentions-legales')!==0&&location.pathname.indexOf('/confidentialite')!==0){document.documentElement.classList.add('gdg-maintenance-pending')}}catch(e){}",
+          }}
+        />
         {/* Mode clair uniquement : retire .dark et l'ancienne préférence avant le premier rendu. */}
         <script
           dangerouslySetInnerHTML={{
@@ -91,6 +100,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen flex flex-col antialiased">
+        <MaintenanceGate>
         <SiteDataProvider>
           <PageViewTracker />
           <Navbar />
@@ -99,6 +109,7 @@ export default function RootLayout({
           <GdgChatWidget />
           <UpcomingEventPopup />
         </SiteDataProvider>
+        </MaintenanceGate>
       </body>
     </html>
   );

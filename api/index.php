@@ -15,6 +15,7 @@ require_once __DIR__ . '/lib/certificates.php';
 require_once __DIR__ . '/lib/tickets.php';
 require_once __DIR__ . '/lib/post_event_emails.php';
 require_once __DIR__ . '/lib/legal.php';
+require_once __DIR__ . '/lib/maintenance.php';
 require_once __DIR__ . '/cron/run_reminders.php';
 
 function decodeJsonList($value): array {
@@ -1840,6 +1841,8 @@ try {
     // 3. Site Settings (Global Registration CTA toggle + URL + Label)
     if ($path === '/settings') {
         if ($method === 'GET') {
+            // Mode maintenance : jamais mis en cache pour qu'une bascule depuis l'admin soit visible immédiatement.
+            header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
             ensureSponsoringColumns($pdo);
             ensureBoutiqueColumn($pdo);
             $row = $pdo->query('SELECT * FROM site_settings WHERE id = 1')->fetch();
@@ -1849,7 +1852,7 @@ try {
                     'registrationLabel' => "S'inscrire maintenant",
                     'registrationActive' => true,
                     'registrationClosedLabel' => 'Inscriptions bientôt ouvertes',
-                ], sponsoringFromRow(null), ['boutiqueEnabled' => true], legalPagesFromDb($pdo)));
+                ], sponsoringFromRow(null), ['boutiqueEnabled' => true], legalPagesFromDb($pdo), maintenanceFromDb($pdo)));
             }
             jsonSuccess([
                 'registrationUrl' => $row['registration_url'],
@@ -1860,7 +1863,7 @@ try {
                 'volunteerRoles' => decodeJsonList($row['volunteer_roles_json'] ?? null),
                 'volunteerCellules' => decodeJsonList($row['volunteer_cellules_json'] ?? null),
                 'boutiqueEnabled' => !array_key_exists('boutique_enabled', $row) || $row['boutique_enabled'] === null ? true : (bool)(int)$row['boutique_enabled'],
-            ] + sponsoringFromRow($row) + legalPagesFromDb($pdo));
+            ] + sponsoringFromRow($row) + legalPagesFromDb($pdo) + maintenanceFromDb($pdo));
         }
         if ($method === 'PUT') {
             $b = readJsonBody();
@@ -1886,6 +1889,16 @@ try {
             // Pages légales seules (Mentions légales & Confidentialité) : ne pas écraser les réglages d'inscription.
             $legalOnly = $canManageSettings && legalHasAnyKey($b) && !array_key_exists('registrationUrl', $b) && !array_key_exists('registrationActive', $b)
                 && !array_key_exists('registrationLabel', $b) && !array_key_exists('registrationClosedLabel', $b);
+            // Mode maintenance seul : ne modifie que les champs de maintenance (jamais les réglages d'inscription,
+            // de boutique, de sponsoring ou les pages légales). Réservé à manage_settings ($boutiqueOnly est déjà sorti plus haut).
+            $maintenanceKeys = ['maintenanceMode', 'maintenanceTitle', 'maintenanceMessage', 'maintenanceEta', 'maintenanceOnly'];
+            $otherKeys = array_diff(array_keys($b), $maintenanceKeys);
+            $maintenanceOnly = $canManageSettings && maintenanceHasAnyKey($b)
+                && (!empty($b['maintenanceOnly']) || count($otherKeys) === 0);
+            if ($maintenanceOnly) {
+                saveMaintenanceSettings($pdo, $b);
+                jsonSuccess(['updated' => true] + maintenanceFromDb($pdo));
+            }
             if ($legalOnly) {
                 saveLegalPages($pdo, $b);
                 // Journal d'activité : enregistré automatiquement par auditBeginRequest (PUT /settings).
@@ -1929,6 +1942,9 @@ try {
                 ensureBoutiqueColumn($pdo);
                 $bq = $pdo->prepare('UPDATE site_settings SET boutique_enabled = ? WHERE id = 1');
                 $bq->execute([!empty($b['boutiqueEnabled']) ? 1 : 0]);
+            }
+            if ($canManageSettings && maintenanceHasAnyKey($b)) {
+                saveMaintenanceSettings($pdo, $b);
             }
             // Les pages légales ne sont écrites que par une sauvegarde dédiée (branche $legalOnly ci-dessus),
             // afin qu'un enregistrement des réglages généraux (CTA, boutique…) ne réécrase jamais un texte légal plus récent.
