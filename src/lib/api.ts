@@ -550,6 +550,71 @@ export async function fetchLostFoundItems(): Promise<LostFoundItem[]> {
   }
 }
 
+export interface PublicLostFoundPayload {
+  type: "lost" | "found";
+  eventSlug?: string;
+  eventTitle: string;
+  itemTitle: string;
+  description?: string;
+  locationHint?: string;
+  images?: string[];
+  reporterName: string;
+  reporterEmail: string;
+  reporterPhone?: string;
+}
+
+export async function uploadPublicLostFoundImage(
+  file: File
+): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  if (!API_BASE) {
+    return { ok: false, error: "Service d'envoi d'image indisponible." };
+  }
+  try {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch(`${API_BASE}/lost-found/upload`, {
+      method: "POST",
+      headers: { Accept: "application/json" },
+      body: fd,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.data?.url) {
+      return { ok: false, error: json?.error || "Impossible d'envoyer cette image." };
+    }
+    return { ok: true, url: String(json.data.url) };
+  } catch {
+    return { ok: false, error: "Erreur réseau lors de l'envoi de l'image." };
+  }
+}
+
+export async function submitPublicLostFound(
+  payload: PublicLostFoundPayload
+): Promise<{ ok: true; id: number; message: string } | { ok: false; error: string }> {
+  if (!API_BASE) {
+    return { ok: false, error: "Service de déclaration indisponible." };
+  }
+  try {
+    const res = await fetch(`${API_BASE}/lost-found`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: json?.error || "Impossible d'enregistrer votre déclaration." };
+    }
+    return {
+      ok: true,
+      id: Number(json?.data?.id ?? 0),
+      message:
+        json?.data?.message ||
+        "Votre déclaration a bien été envoyée pour vérification par l'équipe GDG Lomé.",
+    };
+  } catch {
+    return { ok: false, error: "Erreur réseau lors de l'envoi de la déclaration." };
+  }
+}
+
 export async function validatePromoCode(
   code: string,
   subtotalFcfa: number

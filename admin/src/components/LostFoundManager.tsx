@@ -5,23 +5,32 @@ import {
   AlertCircle,
   Bell,
   CheckCircle2,
+  Clock,
   Edit3,
   Image as ImageIcon,
+  Lock,
   Mail,
   MapPin,
   PackageSearch,
+  Phone,
   Plus,
   RefreshCw,
   Search,
+  Send,
   Trash2,
   Upload,
+  User,
+  Users,
   X,
+  XCircle,
 } from "lucide-react";
 import type { AdminEvent } from "@/lib/admin-store";
-import { confirmDelete } from "@/lib/swal";
+import { confirmDelete, promptText } from "@/lib/swal";
 
 export type LostFoundType = "lost" | "found";
 export type LostFoundStatus = "open" | "resolved";
+export type LostFoundModerationStatus = "pending" | "published" | "rejected";
+export type LostFoundSource = "admin" | "public";
 
 export interface AdminLostFoundItem {
   id: number;
@@ -34,10 +43,30 @@ export interface AdminLostFoundItem {
   locationHint?: string | null;
   images: string[];
   status: LostFoundStatus;
+  moderationStatus: LostFoundModerationStatus;
+  source: LostFoundSource;
+  reporterName?: string | null;
+  reporterEmail?: string | null;
+  reporterPhone?: string | null;
+  rejectionReason?: string | null;
+  reviewedAt?: string | null;
   contactNote?: string | null;
   notifiedCount: number;
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface LostFoundRecipient {
+  email: string;
+  name: string;
+  sources: string[];
+}
+
+export interface RecipientsDirectory {
+  recipients: LostFoundRecipient[];
+  sourceCounts: Record<string, number>;
+  sourceLabels: Record<string, string>;
+  totalUnique: number;
 }
 
 interface LostFoundManagerProps {
@@ -50,6 +79,16 @@ interface LostFoundManagerProps {
 }
 
 const LOCAL_STORAGE_KEY = "gdg-admin-lost-found-cache";
+
+const DEFAULT_SOURCE_LABELS: Record<string, string> = {
+  newsletter: "Abonnés newsletter",
+  event_registrations: "Inscrits aux événements",
+  volunteers: "Bénévoles",
+  call_applications: "Candidatures appels",
+  goodies_orders: "Commandes goodies",
+  inquiries: "Messages & contacts",
+  admins: "Équipe admin",
+};
 
 function resolveImagePreview(url: string, apiUrl: string): string {
   const clean = (url || "").trim();
@@ -70,6 +109,294 @@ function getAuthHeaders(withJson = true): Record<string, string> {
   return headers;
 }
 
+function normalizeItem(raw: Partial<AdminLostFoundItem>): AdminLostFoundItem {
+  const mod = raw.moderationStatus;
+  return {
+    id: Number(raw.id ?? 0),
+    type: raw.type === "found" ? "found" : "lost",
+    eventSlug: raw.eventSlug ?? null,
+    eventTitle: raw.eventTitle || "Événement GDG Lomé",
+    personName: raw.personName ?? null,
+    itemTitle: raw.itemTitle || "Objet",
+    description: raw.description ?? null,
+    locationHint: raw.locationHint ?? null,
+    images: Array.isArray(raw.images) ? raw.images : [],
+    status: raw.status === "resolved" ? "resolved" : "open",
+    moderationStatus:
+      mod === "pending" || mod === "rejected" || mod === "published" ? mod : "published",
+    source: raw.source === "public" ? "public" : "admin",
+    reporterName: raw.reporterName ?? null,
+    reporterEmail: raw.reporterEmail ?? null,
+    reporterPhone: raw.reporterPhone ?? null,
+    rejectionReason: raw.rejectionReason ?? null,
+    reviewedAt: raw.reviewedAt ?? null,
+    contactNote: raw.contactNote ?? null,
+    notifiedCount: Number(raw.notifiedCount ?? 0),
+    createdAt: raw.createdAt || "",
+    updatedAt: raw.updatedAt || "",
+  };
+}
+
+function RecipientPicker({
+  directory,
+  loading,
+  enabled,
+  onEnabledChange,
+  selectedEmails,
+  onSelectedEmailsChange,
+  onRefresh,
+  compact = false,
+}: {
+  directory: RecipientsDirectory;
+  loading: boolean;
+  enabled: boolean;
+  onEnabledChange: (next: boolean) => void;
+  selectedEmails: Set<string>;
+  onSelectedEmailsChange: (next: Set<string>) => void;
+  onRefresh: () => void;
+  compact?: boolean;
+}) {
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState(!compact);
+
+  const sourceKeys = useMemo(() => {
+    const keys = Object.keys(directory.sourceLabels || DEFAULT_SOURCE_LABELS);
+    return keys.length ? keys : Object.keys(DEFAULT_SOURCE_LABELS);
+  }, [directory.sourceLabels]);
+
+  const filteredRecipients = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return directory.recipients;
+    return directory.recipients.filter(
+      (r) =>
+        r.email.toLowerCase().includes(q) ||
+        r.name.toLowerCase().includes(q) ||
+        r.sources.some((s) =>
+          (directory.sourceLabels[s] || DEFAULT_SOURCE_LABELS[s] || s)
+            .toLowerCase()
+            .includes(q)
+        )
+    );
+  }, [directory.recipients, directory.sourceLabels, query]);
+
+  const selectAll = () => {
+    onSelectedEmailsChange(new Set(directory.recipients.map((r) => r.email)));
+  };
+
+  const clearAll = () => {
+    onSelectedEmailsChange(new Set());
+  };
+
+  const isSourceFullySelected = (sourceKey: string) => {
+    const group = directory.recipients.filter((r) => r.sources.includes(sourceKey));
+    if (group.length === 0) return false;
+    return group.every((r) => selectedEmails.has(r.email));
+  };
+
+  const toggleSource = (sourceKey: string) => {
+    const group = directory.recipients.filter((r) => r.sources.includes(sourceKey));
+    if (group.length === 0) return;
+    const allSelected = group.every((r) => selectedEmails.has(r.email));
+    const next = new Set(selectedEmails);
+    if (allSelected) {
+      group.forEach((r) => next.delete(r.email));
+    } else {
+      group.forEach((r) => next.add(r.email));
+    }
+    onSelectedEmailsChange(next);
+  };
+
+  const toggleEmail = (email: string) => {
+    const next = new Set(selectedEmails);
+    if (next.has(email)) {
+      next.delete(email);
+    } else {
+      next.add(email);
+    }
+    onSelectedEmailsChange(next);
+  };
+
+  return (
+    <div className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 sm:p-4 space-y-3">
+      {/* Header toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => onEnabledChange(e.target.checked)}
+            className="h-4 w-4 rounded border-[#D1D5DB] text-[#4285F4] focus:ring-[#4285F4]"
+          />
+          <span className="text-xs font-bold text-[#111827] inline-flex items-center gap-1.5">
+            <Bell className="h-3.5 w-3.5 text-[#4285F4]" />
+            Notifier par e-mail lors de la publication
+          </span>
+        </label>
+
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8]">
+            <Users className="h-3 w-3" />
+            {enabled ? selectedEmails.size : 0} / {directory.totalUnique} e-mail
+            {directory.totalUnique > 1 ? "s" : ""} sélectionné
+            {selectedEmails.size > 1 ? "s" : ""}
+          </span>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            title="Actualiser la liste des e-mails"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] hover:border-[#4285F4] hover:text-[#4285F4]"
+          >
+            <RefreshCw className={"h-3.5 w-3.5 " + (loading ? "animate-spin" : "")} />
+          </button>
+        </div>
+      </div>
+
+      {enabled && (
+        <div className="space-y-3 pt-1">
+          {/* Quick Actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={selectAll}
+              className="rounded-lg bg-[#4285F4] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#3367D6]"
+            >
+              Tout sélectionner (tous les e-mails · {directory.totalUnique})
+            </button>
+            <button
+              type="button"
+              onClick={clearAll}
+              className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-[11px] font-bold text-[#374151] hover:border-[#D1D5DB]"
+            >
+              Tout désélectionner
+            </button>
+            {compact && (
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="ml-auto text-[11px] font-bold text-[#4285F4] hover:underline"
+              >
+                {expanded ? "Masquer la liste détaillée" : "Choisir individuellement"}
+              </button>
+            )}
+          </div>
+
+          {/* Group checkboxes by source */}
+          <div>
+            <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+              Sélection par source (toute la base)
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {sourceKeys.map((key) => {
+                const count = directory.sourceCounts[key] ?? 0;
+                const label = directory.sourceLabels[key] || DEFAULT_SOURCE_LABELS[key] || key;
+                const checked = isSourceFullySelected(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={count === 0}
+                    onClick={() => toggleSource(key)}
+                    className={
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors " +
+                      (count === 0
+                        ? "border-[#E5E7EB] bg-[#F3F4F6] text-[#9CA3AF] cursor-not-allowed"
+                        : checked
+                        ? "border-[#4285F4] bg-[#EFF6FF] text-[#1D4ED8]"
+                        : "border-[#E5E7EB] bg-white text-[#374151] hover:border-[#4285F4]")
+                    }
+                  >
+                    <span
+                      className={
+                        "inline-flex h-3.5 w-3.5 items-center justify-center rounded border text-[9px] " +
+                        (checked
+                          ? "border-[#4285F4] bg-[#4285F4] text-white"
+                          : "border-[#CBD5E1] bg-white")
+                      }
+                    >
+                      {checked ? "✓" : ""}
+                    </span>
+                    <span>{label}</span>
+                    <span className="rounded-full bg-black/5 px-1.5 py-0.2 text-[10px] font-bold">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Search & individual list */}
+          {expanded && (
+            <div className="space-y-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Filtrer par e-mail, nom ou source..."
+                  className="w-full rounded-xl border border-[#E5E7EB] bg-white py-2 pl-8 pr-3 text-xs text-[#111827] placeholder:text-[#94A3B8] focus:border-[#4285F4] focus:outline-none"
+                />
+              </div>
+
+              <div className="max-h-48 overflow-y-auto rounded-xl border border-[#E5E7EB] bg-white divide-y divide-[#F3F4F6]">
+                {loading && directory.recipients.length === 0 ? (
+                  <p className="p-4 text-center text-xs text-[#64748B]">
+                    Chargement des adresses e-mail…
+                  </p>
+                ) : filteredRecipients.length === 0 ? (
+                  <p className="p-4 text-center text-xs text-[#64748B]">
+                    Aucune adresse e-mail trouvée.
+                  </p>
+                ) : (
+                  filteredRecipients.map((r) => {
+                    const isChecked = selectedEmails.has(r.email);
+                    return (
+                      <label
+                        key={r.email}
+                        className="flex items-center gap-2.5 px-3 py-2 text-xs hover:bg-[#F8FAFC] cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleEmail(r.email)}
+                          className="h-3.5 w-3.5 shrink-0 rounded border-[#D1D5DB] text-[#4285F4] focus:ring-[#4285F4]"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold text-[#111827]">{r.email}</p>
+                          {r.name && (
+                            <p className="truncate text-[11px] text-[#64748B]">{r.name}</p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap justify-end gap-1 shrink-0">
+                          {r.sources.slice(0, 2).map((s) => (
+                            <span
+                              key={s}
+                              className="rounded-full bg-[#F3F4F6] px-2 py-0.5 text-[10px] font-medium text-[#4B5563]"
+                            >
+                              {directory.sourceLabels[s] || DEFAULT_SOURCE_LABELS[s] || s}
+                            </span>
+                          ))}
+                          {r.sources.length > 2 && (
+                            <span className="rounded-full bg-[#F3F4F6] px-1.5 py-0.5 text-[10px] font-medium text-[#4B5563]">
+                              +{r.sources.length - 2}
+                            </span>
+                          )}
+                        </div>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function LostFoundManager({
   apiUrl,
   events,
@@ -83,7 +410,16 @@ export function LostFoundManager({
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
 
-  // Form state
+  // Recipients directory (all DB emails)
+  const [directory, setDirectory] = useState<RecipientsDirectory>({
+    recipients: [],
+    sourceCounts: {},
+    sourceLabels: DEFAULT_SOURCE_LABELS,
+    totalUnique: 0,
+  });
+  const [loadingRecipients, setLoadingRecipients] = useState(false);
+
+  // Direct create/edit form state
   const [editingId, setEditingId] = useState<number | null>(null);
   const [type, setType] = useState<LostFoundType>("lost");
   const [selectedEventSlug, setSelectedEventSlug] = useState<string>(
@@ -97,11 +433,20 @@ export function LostFoundManager({
   const [contactNote, setContactNote] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [manualImageUrl, setManualImageUrl] = useState("");
-  const [notifySubscribers, setNotifySubscribers] = useState(true);
+  const [formNotifyEnabled, setFormNotifyEnabled] = useState(true);
+  const [formSelectedEmails, setFormSelectedEmails] = useState<Set<string>>(new Set());
+
+  // Publish pending item modal state
+  const [publishingItem, setPublishingItem] = useState<AdminLostFoundItem | null>(null);
+  const [publishNotifyEnabled, setPublishNotifyEnabled] = useState(true);
+  const [publishSelectedEmails, setPublishSelectedEmails] = useState<Set<string>>(new Set());
+  const [publishingBusy, setPublishingBusy] = useState(false);
 
   // List filters
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | LostFoundStatus>("all");
+  const [viewFilter, setViewFilter] = useState<
+    "all" | "pending" | "published" | "rejected" | "resolved"
+  >("all");
 
   const saveLocalCache = (next: AdminLostFoundItem[]) => {
     try {
@@ -110,6 +455,45 @@ export function LostFoundManager({
       // ignore
     }
   };
+
+  const loadRecipients = useCallback(async () => {
+    if (!apiUrl) return;
+    setLoadingRecipients(true);
+    try {
+      const res = await fetch(
+        `${apiUrl.replace(/\/+$/, "")}/admin/lost-found/recipients`,
+        {
+          headers: getAuthHeaders(false),
+          cache: "no-store",
+        }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        const data = json?.data;
+        if (data && Array.isArray(data.recipients)) {
+          const dir: RecipientsDirectory = {
+            recipients: data.recipients,
+            sourceCounts: data.sourceCounts || {},
+            sourceLabels: data.sourceLabels || DEFAULT_SOURCE_LABELS,
+            totalUnique: Number(data.totalUnique ?? data.recipients.length),
+          };
+          setDirectory(dir);
+          // By default pre-select all newsletter subscribers when first loaded
+          setFormSelectedEmails((prev) => {
+            if (prev.size > 0) return prev;
+            const news = dir.recipients
+              .filter((r) => r.sources.includes("newsletter"))
+              .map((r) => r.email);
+            return new Set(news.length ? news : dir.recipients.map((r) => r.email));
+          });
+        }
+      }
+    } catch {
+      // non-blocking
+    } finally {
+      setLoadingRecipients(false);
+    }
+  }, [apiUrl]);
 
   const loadItems = useCallback(async () => {
     setLoading(true);
@@ -121,21 +505,25 @@ export function LostFoundManager({
         });
         if (res.ok) {
           const json = await res.json();
-          const list = Array.isArray(json?.data) ? (json.data as AdminLostFoundItem[]) : [];
+          const list = Array.isArray(json?.data)
+            ? (json.data as Partial<AdminLostFoundItem>[]).map(normalizeItem)
+            : [];
           setItems(list);
           saveLocalCache(list);
           setLoading(false);
           return;
         }
       } catch {
-        // fallback below
+        // fallback to cache
       }
     }
     try {
       const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setItems(parsed);
+        if (Array.isArray(parsed)) {
+          setItems(parsed.map(normalizeItem));
+        }
       }
     } catch {
       // ignore
@@ -144,16 +532,11 @@ export function LostFoundManager({
   }, [apiUrl]);
 
   useEffect(() => {
-    void loadItems();
-  }, [loadItems]);
+    loadItems();
+    loadRecipients();
+  }, [loadItems, loadRecipients]);
 
-  const resolvedEventTitle = useMemo(() => {
-    if (selectedEventSlug === "__custom__") return customEventTitle.trim();
-    const match = events.find((e) => e.slug === selectedEventSlug || e.id === selectedEventSlug);
-    return match ? match.title : customEventTitle.trim();
-  }, [selectedEventSlug, customEventTitle, events]);
-
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
     setEditingId(null);
     setType("lost");
     setSelectedEventSlug(events[0]?.slug || "__custom__");
@@ -165,66 +548,86 @@ export function LostFoundManager({
     setContactNote("");
     setImages([]);
     setManualImageUrl("");
-    setNotifySubscribers(true);
-  };
+    setFormNotifyEnabled(true);
+    const defaultEmails = directory.recipients
+      .filter((r) => r.sources.includes("newsletter"))
+      .map((r) => r.email);
+    setFormSelectedEmails(
+      new Set(defaultEmails.length ? defaultEmails : directory.recipients.map((r) => r.email))
+    );
+  }, [events, directory.recipients]);
 
   const startEdit = (item: AdminLostFoundItem) => {
     setEditingId(item.id);
     setType(item.type);
-    const matchingEv = events.find(
-      (e) =>
-        (item.eventSlug && (e.slug === item.eventSlug || e.id === item.eventSlug)) ||
-        e.title === item.eventTitle
+    const matched = events.find(
+      (ev) =>
+        (item.eventSlug && ev.slug === item.eventSlug) ||
+        ev.title.toLowerCase() === item.eventTitle.toLowerCase()
     );
-    if (matchingEv) {
-      setSelectedEventSlug(matchingEv.slug);
+    if (matched) {
+      setSelectedEventSlug(matched.slug);
       setCustomEventTitle("");
     } else {
       setSelectedEventSlug("__custom__");
-      setCustomEventTitle(item.eventTitle || "");
+      setCustomEventTitle(item.eventTitle);
     }
     setPersonName(item.personName || "");
     setItemTitle(item.itemTitle || "");
     setDescription(item.description || "");
     setLocationHint(item.locationHint || "");
     setContactNote(item.contactNote || "");
-    setImages(Array.isArray(item.images) ? item.images : []);
-    setManualImageUrl("");
-    setNotifySubscribers(false);
+    setImages(item.images || []);
+    setFormNotifyEnabled(false);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   };
 
-  const handleMultiFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!files.length) return;
     setUploading(true);
-    const uploaded: string[] = [];
     try {
-      for (const file of Array.from(files)) {
+      for (const file of files) {
         const url = await onUploadImage(file);
-        if (url) uploaded.push(url);
-      }
-      if (uploaded.length > 0) {
-        setImages((prev) => [...prev, ...uploaded]);
-        onNotify(`${uploaded.length} photo(s) ajoutée(s).`);
+        if (url) {
+          setImages((prev) => [...prev, url]);
+        }
       }
     } catch {
       onNotify("Erreur lors du téléversement d'une photo.");
     } finally {
       setUploading(false);
-      e.target.value = "";
     }
   };
 
-  const handleAddManualUrl = () => {
+  const addManualImage = () => {
     const clean = manualImageUrl.trim();
     if (!clean) return;
     setImages((prev) => [...prev, clean]);
     setManualImageUrl("");
   };
 
-  const handleRemoveImage = (idx: number) => {
-    setImages((prev) => prev.filter((_, i) => i !== idx));
-  };
+  const resolvedEventTitle = useMemo(() => {
+    if (selectedEventSlug === "__custom__") return customEventTitle.trim();
+    const matched = events.find((ev) => ev.slug === selectedEventSlug);
+    return matched?.title || customEventTitle.trim();
+  }, [selectedEventSlug, customEventTitle, events]);
+
+  // Live email preview — resets cleanly when form is empty / right after publish!
+  const previewMessage = useMemo(() => {
+    const cleanItem = itemTitle.trim();
+    const cleanEvent = resolvedEventTitle.trim();
+    if (!cleanItem) return null;
+    const evLabel = cleanEvent || "l'événement GDG Lomé";
+    if (type === "lost") {
+      const who = personName.trim() || "un participant";
+      return `Lors de l'événement ${evLabel}, ${who} a perdu ${cleanItem}. Prière de nous envoyer un message si vous l'avez aperçu chez quelqu'un ou si vous-même l'avez pris par erreur.`;
+    }
+    return `Lors de l'événement ${evLabel}, un objet égaré a été retrouvé : ${cleanItem}. Si cet objet vous appartient ou si vous reconnaissez son propriétaire, prière de nous contacter rapidement.`;
+  }, [type, resolvedEventTitle, personName, itemTitle]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -237,6 +640,7 @@ export function LostFoundManager({
       return;
     }
 
+    const recipientEmails = formNotifyEnabled ? Array.from(formSelectedEmails) : [];
     const payload = {
       type,
       eventSlug: selectedEventSlug === "__custom__" ? "" : selectedEventSlug,
@@ -247,7 +651,8 @@ export function LostFoundManager({
       locationHint: locationHint.trim(),
       contactNote: contactNote.trim(),
       images,
-      notifySubscribers,
+      notifySubscribers: formNotifyEnabled,
+      recipientEmails,
     };
 
     setSubmitting(true);
@@ -268,7 +673,9 @@ export function LostFoundManager({
           setSubmitting(false);
           return;
         }
-        const saved: AdminLostFoundItem | undefined = json?.data?.item;
+        const saved: AdminLostFoundItem | undefined = json?.data?.item
+          ? normalizeItem(json.data.item)
+          : undefined;
         const notifyStats = json?.data?.notify;
         if (saved) {
           setItems((prev) => {
@@ -281,9 +688,9 @@ export function LostFoundManager({
         } else {
           await loadItems();
         }
-        if (notifySubscribers && notifyStats) {
+        if (formNotifyEnabled && notifyStats && recipientEmails.length > 0) {
           onNotify(
-            `Fiche ${isEdit ? "mise à jour" : "publiée"} · ${notifyStats.sent ?? 0}/${notifyStats.total ?? 0} abonné(s) newsletter notifié(s) par email.`
+            `Fiche ${isEdit ? "mise à jour" : "publiée"} · ${notifyStats.sent ?? 0}/${notifyStats.total ?? 0} destinataire(s) notifié(s) par e-mail.`
           );
         } else {
           onNotify(isEdit ? "Fiche objet mise à jour." : "Fiche objet publiée.");
@@ -307,6 +714,8 @@ export function LostFoundManager({
           id: Date.now(),
           ...payload,
           status: "open",
+          moderationStatus: "published",
+          source: "admin",
           notifiedCount: 0,
           createdAt: now,
         };
@@ -320,6 +729,118 @@ export function LostFoundManager({
       onNotify("Erreur réseau lors de l'enregistrement.");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openPublishModal = (item: AdminLostFoundItem) => {
+    setPublishingItem(item);
+    setPublishNotifyEnabled(true);
+    const defaultEmails = directory.recipients
+      .filter((r) => r.sources.includes("newsletter"))
+      .map((r) => r.email);
+    setPublishSelectedEmails(
+      new Set(defaultEmails.length ? defaultEmails : directory.recipients.map((r) => r.email))
+    );
+  };
+
+  const handleConfirmPublish = async () => {
+    if (!publishingItem || isReadOnly) return;
+    setPublishingBusy(true);
+    const recipientEmails = publishNotifyEnabled ? Array.from(publishSelectedEmails) : [];
+    try {
+      const res = await fetch(
+        `${apiUrl.replace(/\/+$/, "")}/admin/lost-found/${publishingItem.id}/publish`,
+        {
+          method: "POST",
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({
+            recipientEmails,
+            notifySubscribers: publishNotifyEnabled,
+          }),
+        }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onNotify(json?.error || "Impossible de publier cette déclaration.");
+        setPublishingBusy(false);
+        return;
+      }
+      const updated = json?.data?.item ? normalizeItem(json.data.item) : null;
+      const reporterNotified = Boolean(json?.data?.reporterNotified);
+      const notifyStats = json?.data?.notify;
+      if (updated) {
+        setItems((prev) => {
+          const next = prev.map((it) => (it.id === updated.id ? updated : it));
+          saveLocalCache(next);
+          return next;
+        });
+      } else {
+        await loadItems();
+      }
+      const parts = ["Déclaration validée et publiée"];
+      if (reporterNotified) parts.push("déclarant notifié par e-mail");
+      if (publishNotifyEnabled && notifyStats && recipientEmails.length > 0) {
+        parts.push(`${notifyStats.sent ?? 0}/${notifyStats.total ?? 0} alerte(s) envoyée(s)`);
+      }
+      onNotify(parts.join(" · ") + ".");
+      setPublishingItem(null);
+    } catch {
+      onNotify("Erreur réseau lors de la publication.");
+    } finally {
+      setPublishingBusy(false);
+    }
+  };
+
+  const handleReject = async (item: AdminLostFoundItem) => {
+    if (isReadOnly) {
+      onNotify("Action bloquée : le rôle Lecteur est en consultation seule.");
+      return;
+    }
+    const reason = await promptText({
+      title: "Refuser cette déclaration ?",
+      text: `Indiquez clairement la raison du refus pour « ${item.itemTitle} ». Ce commentaire sera envoyé par e-mail à ${item.reporterEmail || "la personne déclarante"}.`,
+      inputLabel: "Motif du refus (obligatoire)",
+      placeholder:
+        "Ex: Informations insuffisantes pour identifier l'objet, merci de préciser la couleur ou le lieu exact.",
+      confirmText: "Refuser et notifier",
+      cancelText: "Annuler",
+      requiredMessage: "Veuillez saisir un motif de refus avant de confirmer.",
+      danger: true,
+    });
+    if (!reason) return;
+
+    try {
+      const res = await fetch(
+        `${apiUrl.replace(/\/+$/, "")}/admin/lost-found/${item.id}/reject`,
+        {
+          method: "POST",
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({ rejectionReason: reason }),
+        }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onNotify(json?.error || "Impossible de refuser cette déclaration.");
+        return;
+      }
+      const updated = json?.data?.item ? normalizeItem(json.data.item) : null;
+      const reporterNotified = Boolean(json?.data?.reporterNotified);
+      if (updated) {
+        setItems((prev) => {
+          const next = prev.map((it) => (it.id === updated.id ? updated : it));
+          saveLocalCache(next);
+          return next;
+        });
+      } else {
+        await loadItems();
+      }
+      onNotify(
+        reporterNotified
+          ? "Déclaration refusée · le déclarant a été notifié par e-mail avec votre motif."
+          : "Déclaration refusée."
+      );
+    } catch {
+      onNotify("Erreur réseau lors du refus.");
     }
   };
 
@@ -341,7 +862,9 @@ export function LostFoundManager({
         );
         if (res.ok) {
           const json = await res.json().catch(() => ({}));
-          const updated: AdminLostFoundItem | undefined = json?.data?.item;
+          const updated: AdminLostFoundItem | undefined = json?.data?.item
+            ? normalizeItem(json.data.item)
+            : undefined;
           setItems((prev) => {
             const next = prev.map((it) =>
               it.id === item.id ? updated || { ...it, status: nextStatus } : it
@@ -365,7 +888,9 @@ export function LostFoundManager({
     );
     setItems(next);
     saveLocalCache(next);
-    onNotify(nextStatus === "resolved" ? "Objet marqué comme restitué." : "Objet remis en recherche.");
+    onNotify(
+      nextStatus === "resolved" ? "Objet marqué comme restitué." : "Objet remis en recherche."
+    );
   };
 
   const handleDelete = async (item: AdminLostFoundItem) => {
@@ -405,15 +930,30 @@ export function LostFoundManager({
     onNotify("Fiche objet supprimée.");
   };
 
+  const stats = useMemo(() => {
+    return {
+      pending: items.filter((i) => i.moderationStatus === "pending").length,
+      published: items.filter((i) => i.moderationStatus === "published").length,
+      rejected: items.filter((i) => i.moderationStatus === "rejected").length,
+      resolved: items.filter((i) => i.status === "resolved").length,
+      total: items.length,
+    };
+  }, [items]);
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((it) => {
-      if (statusFilter !== "all" && it.status !== statusFilter) return false;
+      if (viewFilter === "pending" && it.moderationStatus !== "pending") return false;
+      if (viewFilter === "published" && it.moderationStatus !== "published") return false;
+      if (viewFilter === "rejected" && it.moderationStatus !== "rejected") return false;
+      if (viewFilter === "resolved" && it.status !== "resolved") return false;
       if (q) {
         const hay = [
           it.itemTitle,
           it.eventTitle,
           it.personName || "",
+          it.reporterName || "",
+          it.reporterEmail || "",
           it.description || "",
           it.locationHint || "",
         ]
@@ -423,523 +963,703 @@ export function LostFoundManager({
       }
       return true;
     });
-  }, [items, search, statusFilter]);
-
-  const openCount = items.filter((i) => i.status === "open").length;
-  const resolvedCount = items.filter((i) => i.status === "resolved").length;
+  }, [items, viewFilter, search]);
 
   return (
     <div className="space-y-6">
-      {/* Header summary strip */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-[#DFE4ED] bg-white p-4">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#5F6368]">
-            En recherche
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-[#111827] flex items-center gap-2">
+            <PackageSearch className="h-5 w-5 text-[#4285F4]" />
+            Objets perdus &amp; trouvés
+          </h2>
+          <p className="mt-0.5 text-sm text-[#64748B]">
+            Modérez les déclarations publiques, notifiez les déclarants et publiez vos annonces aux e-mails de votre choix.
           </p>
-          <p className="mt-1 text-2xl font-extrabold text-[#EA4335]">{openCount}</p>
-          <p className="mt-0.5 text-xs text-[#5F6368]">Affichés en priorité sur /objets-perdus</p>
         </div>
-        <div className="rounded-2xl border border-[#DFE4ED] bg-white p-4">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#5F6368]">
-            Restitués
-          </p>
-          <p className="mt-1 text-2xl font-extrabold text-[#34A853]">{resolvedCount}</p>
-          <p className="mt-0.5 text-xs text-[#5F6368]">Objets rendus à leurs propriétaires</p>
-        </div>
-        <div className="rounded-2xl border border-[#DFE4ED] bg-white p-4">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#5F6368]">
-            Total publié
-          </p>
-          <p className="mt-1 text-2xl font-extrabold text-[#111827]">{items.length}</p>
-          <p className="mt-0.5 text-xs text-[#5F6368]">Synchronisé en direct avec le site public</p>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            loadItems();
+            loadRecipients();
+          }}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-bold text-[#374151] hover:border-[#4285F4] hover:text-[#4285F4]"
+        >
+          <RefreshCw className={"h-3.5 w-3.5 " + (loading ? "animate-spin" : "")} />
+          Actualiser
+        </button>
       </div>
 
-      {/* Create / Edit Form */}
-      <form
-        onSubmit={handleSubmit}
-        className="rounded-2xl border border-[#DFE4ED] bg-white p-5 sm:p-6 space-y-5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-[#111827] flex items-center gap-2">
-              <PackageSearch className="h-5 w-5 text-[#EA4335]" />
-              {editingId !== null
-                ? "Modifier la fiche objet"
-                : "Publier un objet perdu ou trouvé"}
-            </h2>
-            <p className="text-xs text-[#5F6368] mt-0.5">
-              Publié immédiatement sur la page publique /objets-perdus avec alerte email newsletter optionnelle.
-            </p>
+      {/* Pending Alert Banner when there are items waiting */}
+      {stats.pending > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3.5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FEF3C7] text-[#D97706]">
+              <Clock className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-[#92400E]">
+                {stats.pending} déclaration{stats.pending > 1 ? "s" : ""} en attente de modération
+              </p>
+              <p className="text-xs text-[#B45309]">
+                Ces annonces restent invisibles sur le site public tant que vous ne les validez pas.
+              </p>
+            </div>
           </div>
-          {editingId !== null && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="inline-flex items-center gap-1 rounded-xl border border-[#DFE4ED] px-3 py-1.5 text-xs font-semibold text-[#5F6368] hover:text-[#111827]"
-            >
-              <X className="h-3.5 w-3.5" />
-              Annuler la modification
-            </button>
-          )}
-        </div>
-
-        {/* Type toggle */}
-        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setType("lost")}
-            className={
-              "inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold border transition-colors " +
-              (type === "lost"
-                ? "bg-[#EA4335] text-white border-[#EA4335]"
-                : "bg-[#F8FAFC] text-[#374151] border-[#DFE4ED] hover:border-[#EA4335]/50")
-            }
+            onClick={() => setViewFilter("pending")}
+            className="rounded-xl bg-[#D97706] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#B45309]"
           >
-            <AlertCircle className="h-4 w-4" />
-            Objet perdu
-          </button>
-          <button
-            type="button"
-            onClick={() => setType("found")}
-            className={
-              "inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold border transition-colors " +
-              (type === "found"
-                ? "bg-[#34A853] text-white border-[#34A853]"
-                : "bg-[#F8FAFC] text-[#374151] border-[#DFE4ED] hover:border-[#34A853]/50")
-            }
-          >
-            <PackageSearch className="h-4 w-4" />
-            Objet trouvé / égaré
+            Voir les demandes en attente
           </button>
         </div>
+      )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
-          {/* Event select */}
-          <div className="sm:col-span-6">
-            <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
-              Événement (X) *
-            </label>
-            <select
-              value={selectedEventSlug}
-              onChange={(e) => setSelectedEventSlug(e.target.value)}
-              className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#111827]"
-            >
-              {events.map((ev) => (
-                <option key={ev.id} value={ev.slug}>
-                  {ev.title}
-                </option>
-              ))}
-              <option value="__custom__">+ Autre événement (saisie libre)</option>
-            </select>
-            {selectedEventSlug === "__custom__" && (
-              <input
-                type="text"
-                required
-                placeholder="Ex: DevFest Lomé 2026"
-                value={customEventTitle}
-                onChange={(e) => setCustomEventTitle(e.target.value)}
-                className="mt-2 w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2 text-sm text-[#111827]"
-              />
+      {/* Create / Edit Form */}
+      {!isReadOnly && (
+        <form
+          onSubmit={handleSubmit}
+          className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6 shadow-sm space-y-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3F4F6] pb-3.5">
+            <h3 className="text-base font-bold text-[#111827] flex items-center gap-2">
+              {editingId ? (
+                <>
+                  <Edit3 className="h-4 w-4 text-[#4285F4]" />
+                  Modifier la fiche objet #{editingId}
+                </>
+              ) : (
+                <>
+                  <Plus className="h-4 w-4 text-[#4285F4]" />
+                  Publier un objet perdu ou trouvé
+                </>
+              )}
+            </h3>
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="text-xs font-bold text-[#64748B] hover:text-[#111827]"
+              >
+                Annuler la modification
+              </button>
             )}
           </div>
 
-          {/* Person name */}
-          <div className="sm:col-span-6">
-            <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
-              {type === "lost"
-                ? "Personne concernée (Y)"
-                : "Personne / Déclarant (optionnel)"}
-            </label>
-            <input
-              type="text"
-              placeholder={
-                type === "lost"
-                  ? "Ex: Kofi Mensah (laisser vide pour « un participant »)"
-                  : "Ex: Équipe accueil GDG Lomé"
-              }
-              value={personName}
-              onChange={(e) => setPersonName(e.target.value)}
-              className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#111827]"
-            />
-          </div>
-
-          {/* Item title */}
-          <div className="sm:col-span-6">
-            <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
-              Nom de l&apos;objet (Z) *
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="Ex: Chargeur MacBook Pro USB-C 96W, Clés, Badge..."
-              value={itemTitle}
-              onChange={(e) => setItemTitle(e.target.value)}
-              className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#111827]"
-            />
-          </div>
-
-          {/* Location hint */}
-          <div className="sm:col-span-6">
-            <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
-              Lieu / Précision
-            </label>
-            <input
-              type="text"
-              placeholder="Ex: Salle plénière rangée 4, Stand accueil..."
-              value={locationHint}
-              onChange={(e) => setLocationHint(e.target.value)}
-              className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#111827]"
-            />
-          </div>
-
-          {/* Description */}
-          <div className="sm:col-span-8">
-            <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
-              Description détaillée
-            </label>
-            <textarea
-              rows={3}
-              placeholder="Couleur, signe distinctif, autocollant, marque..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#111827]"
-            />
-          </div>
-
-          {/* Contact note */}
-          <div className="sm:col-span-4">
-            <label className="block text-[11px] font-bold uppercase text-[#5F6368] mb-1">
-              Note de contact / suivi
-            </label>
-            <textarea
-              rows={3}
-              placeholder="Ex: Disponible au secrétariat GDG Lomé sur présentation d'une preuve"
-              value={contactNote}
-              onChange={(e) => setContactNote(e.target.value)}
-              className="w-full rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#111827]"
-            />
-          </div>
-        </div>
-
-        {/* Multi-image uploader */}
-        <div className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
-                <ImageIcon className="h-4 w-4 text-[#4285F4]" />
-                Photos de l&apos;objet ({images.length})
-              </p>
-              <p className="text-[11px] text-[#5F6368]">
-                Ajoutez 1 ou plusieurs photos (JPG, PNG, WebP). Elles apparaîtront sur la page publique et dans l&apos;email newsletter.
-              </p>
-            </div>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#4285F4] px-3.5 py-2 text-xs font-bold text-white hover:opacity-95">
-              <Upload className="h-3.5 w-3.5" />
-              {uploading ? "Téléversement..." : "Téléverser des photos"}
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                multiple
-                disabled={uploading || isReadOnly}
-                onChange={handleMultiFileUpload}
-                className="hidden"
-              />
-            </label>
-          </div>
-
-          <div className="flex gap-2">
-            <input
-              type="url"
-              placeholder="Ou coller une URL d'image (https://...)"
-              value={manualImageUrl}
-              onChange={(e) => setManualImageUrl(e.target.value)}
-              className="flex-1 rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs text-[#111827]"
-            />
+          {/* Type selector */}
+          <div className="grid grid-cols-2 gap-2.5 sm:max-w-md">
             <button
               type="button"
-              onClick={handleAddManualUrl}
-              className="inline-flex items-center gap-1 rounded-xl border border-[#DFE4ED] bg-white px-3 py-2 text-xs font-bold text-[#111827] hover:border-[#4285F4]"
+              onClick={() => setType("lost")}
+              className={
+                "flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors " +
+                (type === "lost"
+                  ? "border-[#EA4335] bg-[#FEF2F2] text-[#DC2626]"
+                  : "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563]")
+              }
             >
-              <Plus className="h-3.5 w-3.5" />
-              Ajouter URL
+              <AlertCircle className="h-4 w-4" />
+              Objet perdu
+            </button>
+            <button
+              type="button"
+              onClick={() => setType("found")}
+              className={
+                "flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors " +
+                (type === "found"
+                  ? "border-[#34A853] bg-[#ECFDF5] text-[#059669]"
+                  : "border-[#E5E7EB] bg-[#F8FAFC] text-[#4B5563]")
+              }
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              Objet trouvé / égaré
             </button>
           </div>
 
-          {images.length > 0 && (
-            <div className="flex flex-wrap gap-3 pt-1">
-              {images.map((img, idx) => (
+          {/* Main fields */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label className="block text-xs font-bold text-[#374151] mb-1.5">
+                Événement *
+              </label>
+              <select
+                value={selectedEventSlug}
+                onChange={(e) => setSelectedEventSlug(e.target.value)}
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#111827] focus:border-[#4285F4] focus:outline-none"
+              >
+                {events.map((ev) => (
+                  <option key={ev.slug} value={ev.slug}>
+                    {ev.title}
+                  </option>
+                ))}
+                <option value="__custom__">Autre événement…</option>
+              </select>
+              {selectedEventSlug === "__custom__" && (
+                <input
+                  type="text"
+                  value={customEventTitle}
+                  onChange={(e) => setCustomEventTitle(e.target.value)}
+                  placeholder="Ex: DevFest Lomé 2026"
+                  className="mt-2 w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-sm text-[#111827] focus:border-[#4285F4] focus:outline-none"
+                />
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#374151] mb-1.5">
+                Nom de l&apos;objet *
+              </label>
+              <input
+                type="text"
+                value={itemTitle}
+                onChange={(e) => setItemTitle(e.target.value)}
+                placeholder="Ex: Écouteurs AirPods Pro blancs"
+                required
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#111827] focus:border-[#4285F4] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#374151] mb-1.5">
+                Personne concernée (affiché publiquement, optionnel)
+              </label>
+              <input
+                type="text"
+                value={personName}
+                onChange={(e) => setPersonName(e.target.value)}
+                placeholder="Ex: Prénom ou participant"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#111827] focus:border-[#4285F4] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#374151] mb-1.5">
+                Lieu / Indice (optionnel)
+              </label>
+              <input
+                type="text"
+                value={locationHint}
+                onChange={(e) => setLocationHint(e.target.value)}
+                placeholder="Ex: Salle plénière ou stand accueil"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#111827] focus:border-[#4285F4] focus:outline-none"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-[#374151] mb-1.5">
+                Note de contact publique (optionnel)
+              </label>
+              <input
+                type="text"
+                value={contactNote}
+                onChange={(e) => setContactNote(e.target.value)}
+                placeholder="Ex: Disponible au bureau d'accueil GDG Lomé"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#111827] focus:border-[#4285F4] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#374151] mb-1.5">
+              Description détaillée (optionnel)
+            </label>
+            <textarea
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Couleur, marque, détails utiles pour reconnaître l'objet..."
+              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#111827] focus:border-[#4285F4] focus:outline-none"
+            />
+          </div>
+
+          {/* Images */}
+          <div className="space-y-2.5">
+            <label className="block text-xs font-bold text-[#374151]">
+              Photos de l&apos;objet (optionnel)
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              {images.map((url, idx) => (
                 <div
-                  key={`img-${idx}-${img.slice(-12)}`}
-                  className="relative h-20 w-24 overflow-hidden rounded-xl border border-[#DFE4ED] bg-white"
+                  key={url + idx}
+                  className="relative h-20 w-24 overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]"
                 >
                   <img
-                    src={resolveImagePreview(img, apiUrl)}
+                    src={resolveImagePreview(url, apiUrl)}
                     alt={`Photo ${idx + 1}`}
                     className="h-full w-full object-cover"
                   />
                   <button
                     type="button"
-                    onClick={() => handleRemoveImage(idx)}
+                    onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))}
+                    className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black"
                     aria-label="Retirer cette photo"
-                    className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#111827]/80 text-white hover:bg-[#EA4335]"
                   >
-                    <X className="h-3 w-3" />
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
               ))}
+
+              <label className="flex h-20 w-28 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] text-xs font-semibold text-[#4B5563] hover:border-[#4285F4] hover:text-[#4285F4]">
+                <Upload className="h-4 w-4" />
+                <span>{uploading ? "Envoi…" : "Importer"}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  disabled={uploading}
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+              </label>
             </div>
-          )}
-        </div>
 
-        {/* Newsletter alert checkbox + live message preview */}
-        <div className="rounded-xl border border-[#4285F4]/25 bg-[#E8F0FE]/40 p-4 space-y-2.5">
-          <label className="flex items-start gap-2.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={notifySubscribers}
-              onChange={(e) => setNotifySubscribers(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-[#DFE4ED] text-[#4285F4] focus:ring-[#4285F4]"
-            />
-            <div>
-              <span className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
-                <Bell className="h-3.5 w-3.5 text-[#4285F4]" />
-                Notifier automatiquement les abonnés newsletter par email
-              </span>
-              <p className="text-[11px] text-[#4B5563] mt-0.5">
-                Envoie immédiatement un email aux couleurs GDG Lomé (avec les photos et boutons WhatsApp / fiche publique) à tous les abonnés actifs.
-              </p>
-            </div>
-          </label>
-
-          {notifySubscribers && (
-            <div className="rounded-lg border border-[#DFE4ED] bg-white px-3.5 py-2.5 text-xs text-[#374151] leading-relaxed">
-              <span className="font-bold text-[#4285F4] uppercase text-[10px] tracking-wider block mb-1">
-                Aperçu du message envoyé
-              </span>
-              {type === "lost" ? (
-                <>
-                  Lors de l&apos;événement{" "}
-                  <strong>{resolvedEventTitle || "Événement X"}</strong>,{" "}
-                  <strong>{personName.trim() || "un participant"}</strong> a perdu{" "}
-                  <strong>{itemTitle.trim() || "cet objet"}</strong>. Prière de nous envoyer un
-                  message si vous l&apos;avez aperçu chez quelqu&apos;un ou si vous-même l&apos;avez
-                  pris par erreur.
-                </>
-              ) : (
-                <>
-                  Lors de l&apos;événement{" "}
-                  <strong>{resolvedEventTitle || "Événement X"}</strong>, un objet égaré a été
-                  retrouvé : <strong>{itemTitle.trim() || "cet objet"}</strong>. Si cet objet vous
-                  appartient ou si vous reconnaissez son propriétaire, prière de nous contacter
-                  rapidement.
-                </>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          <button
-            type="submit"
-            disabled={submitting || isReadOnly}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#111827] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#1F2937] disabled:opacity-50"
-          >
-            {submitting ? (
-              "Enregistrement..."
-            ) : editingId !== null ? (
-              <>
-                <CheckCircle2 className="h-4 w-4" />
-                Enregistrer les modifications
-              </>
-            ) : (
-              <>
-                <Mail className="h-4 w-4" />
-                {notifySubscribers
-                  ? "Publier & alerter les abonnés"
-                  : "Publier sur le site"}
-              </>
-            )}
-          </button>
-        </div>
-      </form>
-
-      {/* Published items list */}
-      <div className="rounded-2xl border border-[#DFE4ED] bg-white p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                { id: "all", label: `Tous (${items.length})` },
-                { id: "open", label: `En recherche (${openCount})` },
-                { id: "resolved", label: `Restitués (${resolvedCount})` },
-              ] as const
-            ).map((f) => (
+            <div className="flex flex-col gap-2 sm:flex-row sm:max-w-lg">
+              <input
+                type="url"
+                value={manualImageUrl}
+                onChange={(e) => setManualImageUrl(e.target.value)}
+                placeholder="Ou coller une URL d'image (https://...)"
+                className="flex-1 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2 text-xs text-[#111827] focus:border-[#4285F4] focus:outline-none"
+              />
               <button
-                key={f.id}
                 type="button"
-                onClick={() => setStatusFilter(f.id)}
-                className={
-                  "rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors " +
-                  (statusFilter === f.id
-                    ? "bg-[#4285F4] text-white"
-                    : "bg-[#F8FAFC] text-[#5F6368] border border-[#DFE4ED] hover:text-[#111827]")
-                }
+                onClick={addManualImage}
+                className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-bold text-[#374151] hover:border-[#4285F4] hover:text-[#4285F4]"
               >
-                {f.label}
+                Ajouter l&apos;URL
               </button>
-            ))}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Rechercher..."
-                className="rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] py-1.5 pl-8 pr-3 text-xs text-[#111827]"
-              />
-            </div>
+          {/* Live Message Preview — resets cleanly when empty or after publish */}
+          <div
+            data-testid="lf-message-preview"
+            className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-4"
+          >
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+              Aperçu du message envoyé
+            </p>
+            {previewMessage ? (
+              <p className="mt-1.5 text-sm leading-relaxed text-[#111827]">
+                {previewMessage}
+              </p>
+            ) : (
+              <p className="mt-1.5 text-xs italic text-[#94A3B8]">
+                Remplissez l&apos;événement et le nom de l&apos;objet pour voir l&apos;aperçu du message.
+              </p>
+            )}
+          </div>
+
+          {/* All-DB Recipient Picker */}
+          <RecipientPicker
+            directory={directory}
+            loading={loadingRecipients}
+            enabled={formNotifyEnabled}
+            onEnabledChange={setFormNotifyEnabled}
+            selectedEmails={formSelectedEmails}
+            onSelectedEmailsChange={setFormSelectedEmails}
+            onRefresh={loadRecipients}
+            compact
+          />
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs font-bold text-[#374151]"
+              >
+                Annuler
+              </button>
+            )}
             <button
-              type="button"
-              onClick={() => void loadItems()}
-              className="inline-flex items-center gap-1 rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#5F6368] hover:text-[#111827]"
+              type="submit"
+              disabled={submitting || uploading}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#4285F4] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#3367D6] disabled:opacity-60"
             >
-              <RefreshCw className={"h-3.5 w-3.5" + (loading ? " animate-spin" : "")} />
-              Actualiser
+              <Send className="h-3.5 w-3.5" />
+              {submitting
+                ? "Enregistrement…"
+                : editingId
+                ? "Enregistrer les modifications"
+                : "Publier la fiche objet"}
             </button>
           </div>
-        </div>
+        </form>
+      )}
 
-        {loading ? (
-          <div className="py-10 text-center text-xs text-[#5F6368]">Chargement des fiches...</div>
-        ) : filteredItems.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[#DFE4ED] py-10 text-center">
-            <PackageSearch className="mx-auto h-8 w-8 text-[#94A3B8]" />
-            <p className="mt-2 text-sm font-semibold text-[#111827]">Aucune fiche publiée</p>
-            <p className="text-xs text-[#5F6368] mt-1">
-              Publiez un premier objet perdu ou trouvé via le formulaire ci-dessus.
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y divide-[#EEF2F7]">
-            {filteredItems.map((item) => {
-              const thumb = item.images?.[0]
-                ? resolveImagePreview(item.images[0], apiUrl)
-                : "";
-              const isLost = item.type === "lost";
-              const isOpen = item.status === "open";
+      {/* Filter Tabs + Search */}
+      <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "all", label: "Tous", count: stats.total },
+                { id: "pending", label: "En attente", count: stats.pending, highlight: stats.pending > 0 },
+                { id: "published", label: "Publiés", count: stats.published },
+                { id: "rejected", label: "Refusés", count: stats.rejected },
+                { id: "resolved", label: "Restitués", count: stats.resolved },
+              ] as const
+            ).map((tab) => {
+              const active = viewFilter === tab.id;
               return (
-                <div
-                  key={item.id}
-                  className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between"
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setViewFilter(tab.id)}
+                  className={
+                    "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition-colors " +
+                    (active
+                      ? tab.id === "pending"
+                        ? "bg-[#D97706] text-white"
+                        : tab.id === "rejected"
+                        ? "bg-[#EA4335] text-white"
+                        : "bg-[#111827] text-white"
+                      : "highlight" in tab && tab.highlight
+                      ? "border border-[#FCD34D] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7]"
+                      : "border border-[#E5E7EB] bg-[#F8FAFC] text-[#374151] hover:border-[#4285F4]")
+                  }
                 >
-                  <div className="flex items-start gap-3.5 min-w-0">
-                    <div className="relative h-16 w-20 shrink-0 overflow-hidden rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] flex items-center justify-center">
-                      {thumb ? (
-                        <img
-                          src={thumb}
-                          alt={item.itemTitle}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <ImageIcon className="h-5 w-5 text-[#94A3B8]" />
-                      )}
-                      {item.images.length > 1 && (
-                        <span className="absolute bottom-1 right-1 rounded-md bg-[#111827]/80 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                          +{item.images.length - 1}
-                        </span>
-                      )}
-                    </div>
+                  <span>{tab.label}</span>
+                  <span
+                    className={
+                      "rounded-full px-1.5 py-0.2 text-[10px] font-bold " +
+                      (active ? "bg-white/20 text-white" : "bg-black/5 text-current")
+                    }
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={
-                            "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold text-white " +
-                            (isLost ? "bg-[#EA4335]" : "bg-[#34A853]")
-                          }
-                        >
-                          {isLost ? "Perdu" : "Trouvé"}
-                        </span>
-                        <span
-                          className={
-                            "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold border " +
-                            (isOpen
-                              ? "bg-[#FEF7E0] text-[#B06000] border-[#F9AB00]/40"
-                              : "bg-[#E6F4EA] text-[#137333] border-[#34A853]/30")
-                          }
-                        >
-                          {isOpen ? "En recherche" : "Restitué"}
-                        </span>
-                        <span className="text-[11px] font-semibold text-[#4285F4] truncate">
-                          {item.eventTitle}
-                        </span>
-                      </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Rechercher une fiche ou un déclarant..."
+              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] py-2 pl-8 pr-3 text-xs text-[#111827] focus:border-[#4285F4] focus:outline-none"
+            />
+          </div>
+        </div>
+      </div>
 
-                      <h3 className="mt-1 text-sm font-bold text-[#111827] truncate">
-                        {item.itemTitle}
-                      </h3>
-
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#5F6368]">
-                        {item.personName && <span>Personne : {item.personName}</span>}
-                        {item.locationHint && (
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="h-3 w-3 text-[#EA4335]" />
-                            {item.locationHint}
-                          </span>
-                        )}
-                        <span className="inline-flex items-center gap-1 text-[#4285F4] font-semibold">
-                          <Mail className="h-3 w-3" />
-                          {item.notifiedCount} abonné{item.notifiedCount > 1 ? "s" : ""} notifié
-                          {item.notifiedCount > 1 ? "s" : ""}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={isReadOnly}
-                      onClick={() => void handleToggleStatus(item)}
+      {/* Items List */}
+      {loading ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {[1, 2].map((n) => (
+            <div key={n} className="h-44 animate-pulse rounded-2xl border border-[#E5E7EB] bg-white" />
+          ))}
+        </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-10 text-center">
+          <PackageSearch className="mx-auto h-8 w-8 text-[#94A3B8]" />
+          <p className="mt-2 text-sm font-bold text-[#111827]">Aucune fiche dans cette vue</p>
+          <p className="mt-1 text-xs text-[#64748B]">
+            Changez de filtre ou créez une nouvelle fiche objet ci-dessus.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {filteredItems.map((item) => {
+            const isPending = item.moderationStatus === "pending";
+            const isRejected = item.moderationStatus === "rejected";
+            const isLost = item.type === "lost";
+            return (
+              <div
+                key={item.id}
+                className={
+                  "flex flex-col rounded-2xl border bg-white p-4 sm:p-5 shadow-sm transition-colors " +
+                  (isPending
+                    ? "border-[#FCD34D] ring-1 ring-[#FDE68A]"
+                    : isRejected
+                    ? "border-[#FECACA]"
+                    : "border-[#E5E7EB]")
+                }
+              >
+                {/* Top Badges */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
                       className={
-                        "rounded-xl px-3 py-1.5 text-xs font-bold border transition-colors " +
-                        (isOpen
-                          ? "border-[#34A853]/40 bg-[#E6F4EA] text-[#137333] hover:bg-[#34A853] hover:text-white"
-                          : "border-[#F9AB00]/40 bg-[#FEF7E0] text-[#B06000] hover:bg-[#F9AB00] hover:text-white")
+                        "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold " +
+                        (isLost
+                          ? "bg-[#FEF2F2] text-[#DC2626]"
+                          : "bg-[#ECFDF5] text-[#059669]")
                       }
                     >
-                      {isOpen ? "Marquer restitué" : "Remettre en recherche"}
-                    </button>
+                      {isLost ? "Objet perdu" : "Objet trouvé"}
+                    </span>
+
+                    {isPending && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-bold text-[#B45309]">
+                        <Clock className="h-3 w-3" />
+                        En attente de modération
+                      </span>
+                    )}
+                    {item.moderationStatus === "published" && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1D4ED8]">
+                        Publié
+                      </span>
+                    )}
+                    {isRejected && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF2F2] px-2.5 py-0.5 text-[11px] font-bold text-[#B91C1C]">
+                        <XCircle className="h-3 w-3" />
+                        Refusé
+                      </span>
+                    )}
+
+                    {item.source === "public" && (
+                      <span className="rounded-full bg-[#F3F4F6] px-2 py-0.5 text-[10px] font-semibold text-[#4B5563]">
+                        Déclaration publique
+                      </span>
+                    )}
+
+                    {item.moderationStatus === "published" && (
+                      <span
+                        className={
+                          "rounded-full px-2 py-0.5 text-[10px] font-bold " +
+                          (item.status === "resolved"
+                            ? "bg-[#F3F4F6] text-[#4B5563]"
+                            : "bg-[#ECFDF5] text-[#059669]")
+                        }
+                      >
+                        {item.status === "resolved" ? "Restitué" : "En recherche"}
+                      </span>
+                    )}
+                  </div>
+
+                  {item.notifiedCount > 0 && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#64748B]">
+                      <Mail className="h-3 w-3" />
+                      {item.notifiedCount} notifié{item.notifiedCount > 1 ? "s" : ""}
+                    </span>
+                  )}
+                </div>
+
+                {/* Title & Content */}
+                <div className="mt-3 flex gap-3.5">
+                  {item.images[0] ? (
+                    <img
+                      src={resolveImagePreview(item.images[0], apiUrl)}
+                      alt={item.itemTitle}
+                      className="h-20 w-24 shrink-0 rounded-xl border border-[#E5E7EB] object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-20 w-24 shrink-0 items-center justify-center rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] text-[#94A3B8]">
+                      <ImageIcon className="h-6 w-6" />
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#4285F4] truncate">
+                      {item.eventTitle}
+                    </p>
+                    <h4 className="mt-0.5 text-base font-bold text-[#111827] leading-snug">
+                      {item.itemTitle}
+                    </h4>
+                    {item.locationHint && (
+                      <p className="mt-1 flex items-center gap-1 text-xs text-[#64748B]">
+                        <MapPin className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{item.locationHint}</span>
+                      </p>
+                    )}
+                    {item.description && (
+                      <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[#4B5563]">
+                        {item.description}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Private Reporter Details (visible only in admin) */}
+                {(item.reporterName || item.reporterEmail || item.reporterPhone) && (
+                  <div className="mt-3.5 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-xs space-y-1">
+                    <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#4B5563]">
+                      <Lock className="h-3 w-3 text-[#4285F4]" />
+                      Coordonnées privées du déclarant
+                    </p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[#111827]">
+                      {item.reporterName && (
+                        <span className="inline-flex items-center gap-1 font-semibold">
+                          <User className="h-3 w-3 text-[#64748B]" />
+                          {item.reporterName}
+                        </span>
+                      )}
+                      {item.reporterEmail && (
+                        <a
+                          href={`mailto:${item.reporterEmail}`}
+                          className="inline-flex items-center gap-1 font-medium text-[#4285F4] hover:underline"
+                        >
+                          <Mail className="h-3 w-3" />
+                          {item.reporterEmail}
+                        </a>
+                      )}
+                      {item.reporterPhone && (
+                        <a
+                          href={`tel:${item.reporterPhone}`}
+                          className="inline-flex items-center gap-1 font-medium text-[#374151] hover:underline"
+                        >
+                          <Phone className="h-3 w-3 text-[#64748B]" />
+                          {item.reporterPhone}
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Rejection reason if rejected */}
+                {isRejected && item.rejectionReason && (
+                  <div className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B]">
+                    <span className="font-bold">Motif du refus : </span>
+                    {item.rejectionReason}
+                  </div>
+                )}
+
+                {/* Actions */}
+                {!isReadOnly && (
+                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#F3F4F6] pt-3">
+                    {(isPending || isRejected) && (
+                      <button
+                        type="button"
+                        onClick={() => openPublishModal(item)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#34A853] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#2D9147]"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Valider &amp; Publier
+                      </button>
+                    )}
+
+                    {isPending && (
+                      <button
+                        type="button"
+                        onClick={() => handleReject(item)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#EA4335] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#D33426]"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        Refuser
+                      </button>
+                    )}
+
+                    {item.moderationStatus === "published" && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStatus(item)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-bold text-[#374151] hover:border-[#4285F4] hover:text-[#4285F4]"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {item.status === "open" ? "Marquer restitué" : "Remettre en recherche"}
+                      </button>
+                    )}
+
                     <button
                       type="button"
-                      disabled={isReadOnly}
                       onClick={() => startEdit(item)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-[#DFE4ED] bg-white px-3 py-1.5 text-xs font-semibold text-[#111827] hover:border-[#4285F4]"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-bold text-[#374151] hover:border-[#4285F4] hover:text-[#4285F4]"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                       Modifier
                     </button>
-                    {canDelete && !isReadOnly && (
+
+                    {canDelete && (
                       <button
                         type="button"
-                        onClick={() => void handleDelete(item)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-[#FCE8E6] bg-[#FCE8E6]/50 px-2.5 py-1.5 text-xs font-semibold text-[#C5221F] hover:bg-[#EA4335] hover:text-white"
-                        aria-label="Supprimer"
+                        onClick={() => handleDelete(item)}
+                        className="ml-auto inline-flex items-center gap-1 rounded-xl border border-[#FECACA] bg-white px-3 py-2 text-xs font-bold text-[#DC2626] hover:bg-[#FEF2F2]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
+                        Supprimer
                       </button>
                     )}
                   </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Publish & Notify Modal for Pending/Rejected Items */}
+      {publishingItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-5 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Valider et publier la déclaration"
+          onClick={() => !publishingBusy && setPublishingItem(null)}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[#E5E7EB] bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-[#E5E7EB] px-5 py-4 sm:px-6">
+              <div>
+                <h3 className="text-base font-bold text-[#111827]">
+                  Valider et publier cette déclaration
+                </h3>
+                <p className="mt-0.5 text-xs text-[#64748B]">
+                  « {publishingItem.itemTitle} » — {publishingItem.eventTitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={publishingBusy}
+                onClick={() => setPublishingItem(null)}
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-[#E5E7EB] text-[#4B5563] hover:border-[#4285F4]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto px-5 py-4 sm:px-6 space-y-4">
+              {publishingItem.reporterEmail && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] px-3.5 py-2.5 text-xs text-[#166534]">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#34A853]" />
+                  <span>
+                    Un e-mail de confirmation avec le lien direct de l&apos;annonce sera automatiquement envoyé au déclarant (
+                    <strong>{publishingItem.reporterEmail}</strong>).
+                  </span>
                 </div>
-              );
-            })}
+              )}
+
+              <RecipientPicker
+                directory={directory}
+                loading={loadingRecipients}
+                enabled={publishNotifyEnabled}
+                onEnabledChange={setPublishNotifyEnabled}
+                selectedEmails={publishSelectedEmails}
+                onSelectedEmailsChange={setPublishSelectedEmails}
+                onRefresh={loadRecipients}
+              />
+            </div>
+
+            <div className="flex flex-col-reverse gap-2.5 border-t border-[#E5E7EB] px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+              <button
+                type="button"
+                disabled={publishingBusy}
+                onClick={() => setPublishingItem(null)}
+                className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 text-xs font-bold text-[#374151]"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={publishingBusy}
+                onClick={handleConfirmPublish}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#34A853] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#2D9147] disabled:opacity-60"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                {publishingBusy ? "Publication en cours…" : "Confirmer et publier"}
+              </button>
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

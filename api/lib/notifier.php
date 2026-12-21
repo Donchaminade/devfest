@@ -966,14 +966,57 @@ function renderTemplate(string $tpl, array $vars): string {
     return $tpl;
 }
 
+function adminSiteBaseUrl(): string {
+    return rtrim(envVal('ADMIN_SITE_URL', 'https://devfest-admin-nine.vercel.app'), '/');
+}
+
+function buildLostFoundPublicItemUrl(int $itemId): string {
+    $base = publicSiteBaseUrl() . '/objets-perdus';
+    return $itemId > 0 ? ($base . '?item=' . $itemId) : $base;
+}
+
 /**
- * Automatisation : Alerte Objets perdus & trouvés envoyée à tous les abonnés newsletter actifs.
+ * Automatisation : Alerte Objets perdus & trouvés envoyée aux destinataires sélectionnés
+ * (ou par défaut à tous les abonnés newsletter actifs si $customRecipientEmails est null).
  */
-function sendLostFoundAlertToSubscribers(PDO $pdo, array $item): array {
+function sendLostFoundAlertToSubscribers(PDO $pdo, array $item, ?array $customRecipientEmails = null): array {
+    $recipients = []; // array of ['email' => string, 'subscriber' => ?array]
+    $subscriberByEmail = [];
     try {
         $stmt = $pdo->query("SELECT * FROM newsletter_subscribers WHERE active = 1");
-        $subscribers = $stmt->fetchAll();
+        foreach ($stmt->fetchAll() as $sub) {
+            $em = strtolower(trim((string)($sub['email'] ?? '')));
+            if ($em !== '' && filter_var($em, FILTER_VALIDATE_EMAIL)) {
+                $subscriberByEmail[$em] = $sub;
+            }
+        }
     } catch (Throwable $e) {
+        // table may not exist yet
+    }
+
+    if ($customRecipientEmails !== null) {
+        $seen = [];
+        foreach ($customRecipientEmails as $rawEmail) {
+            $em = strtolower(trim((string)$rawEmail));
+            if ($em === '' || !filter_var($em, FILTER_VALIDATE_EMAIL) || isset($seen[$em])) {
+                continue;
+            }
+            $seen[$em] = true;
+            $recipients[] = [
+                'email' => $em,
+                'subscriber' => $subscriberByEmail[$em] ?? null,
+            ];
+        }
+    } else {
+        foreach ($subscriberByEmail as $em => $sub) {
+            $recipients[] = [
+                'email' => $em,
+                'subscriber' => $sub,
+            ];
+        }
+    }
+
+    if (empty($recipients)) {
         return ['total' => 0, 'sent' => 0, 'failed' => 0];
     }
 
@@ -1008,28 +1051,20 @@ function sendLostFoundAlertToSubscribers(PDO $pdo, array $item): array {
         $badge = 'Objet perdu · Alerte Communauté';
         $badgeColor = '#EA4335';
         $headline = "Objet perdu lors de {$eventTitle}";
-        $body = "Bonjour,
-
-"
+        $body = "Bonjour,\n\n"
             . "Lors de l'événement {$eventTitle}, {$who} a perdu {$itemTitle}. "
             . "Prière de nous envoyer un message si vous l'avez aperçu chez quelqu'un ou si vous-même l'avez pris par erreur."
-            . ($description !== '' ? "
-
-Détails : {$description}" : '');
+            . ($description !== '' ? "\n\nDétails : {$description}" : '');
         $waText = "Bonjour GDG Lomé, j'ai une information concernant l'objet perdu « {$itemTitle} » ({$eventTitle}).";
     } else {
         $subject = "[Objet trouvé / égaré] {$itemTitle} — {$eventTitle} · GDG Lomé";
         $badge = 'Objet trouvé / égaré · GDG Lomé';
         $badgeColor = '#34A853';
         $headline = "Objet égaré retrouvé lors de {$eventTitle}";
-        $body = "Bonjour,
-
-"
+        $body = "Bonjour,\n\n"
             . "Lors de l'événement {$eventTitle}, un objet égaré a été retrouvé : {$itemTitle}. "
             . "Si cet objet vous appartient ou si vous reconnaissez son propriétaire, prière de nous contacter rapidement."
-            . ($description !== '' ? "
-
-Détails : {$description}" : '');
+            . ($description !== '' ? "\n\nDétails : {$description}" : '');
         $waText = "Bonjour GDG Lomé, je vous contacte au sujet de l'objet retrouvé « {$itemTitle} » ({$eventTitle}).";
     }
 
@@ -1064,12 +1099,12 @@ Détails : {$description}" : '');
         $meta['Note de contact'] = $contactNote;
     }
 
-    $pageUrl = publicSiteBaseUrl() . '/objets-perdus';
+    $pageUrl = buildLostFoundPublicItemUrl($itemId);
     $lfCtaLabel = 'Voir la fiche sur GDG Lomé';
     $lfRule = findAutomationRule($pdo, 'lost_found_alert');
     if ($lfRule !== null) {
-        if (empty($lfRule['enabled'])) {
-            return ['total' => count($subscribers), 'sent' => 0, 'failed' => 0, 'skipped' => 'rule_disabled'];
+        if ($customRecipientEmails === null && empty($lfRule['enabled'])) {
+            return ['total' => count($recipients), 'sent' => 0, 'failed' => 0, 'skipped' => 'rule_disabled'];
         }
         $lfVars = [
             'item_name' => $itemTitle,
@@ -1093,13 +1128,14 @@ Détails : {$description}" : '');
 
     $sent = 0;
     $failed = 0;
-    foreach ($subscribers as $sub) {
-        $email = trim((string)($sub['email'] ?? ''));
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            continue;
+    foreach ($recipients as $rec) {
+        $email = $rec['email'];
+        $sub = $rec['subscriber'];
+        $unsubUrl = '';
+        if (is_array($sub)) {
+            $token = ensureSubscriberUnsubscribeToken($pdo, $sub);
+            $unsubUrl = buildUnsubscribeUrl($token);
         }
-        $token = ensureSubscriberUnsubscribeToken($pdo, $sub);
-        $unsubUrl = buildUnsubscribeUrl($token);
         $ok = sendNotificationEmail($email, $subject, $body, $posterUrl, [
             'title' => $headline,
             'badge' => $badge,
@@ -1131,22 +1167,223 @@ Détails : {$description}" : '');
     }
 
     try {
+        $recipientLabel = $customRecipientEmails !== null
+            ? ('selected_recipients (' . count($recipients) . ')')
+            : ('newsletter_subscribers (' . count($recipients) . ')');
         $log = $pdo->prepare(
             'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
              VALUES (0, ?, ?, ?, ?, ?, NOW())'
         );
         $log->execute([
             $eventSlug !== '' ? $eventSlug : 'objets-perdus',
-            'newsletter_subscribers (' . count($subscribers) . ')',
+            $recipientLabel,
             'email',
             ($failed > 0 && $sent === 0) ? 'failed' : 'sent',
-            safeSubstr("Alerte objet " . ($type === 'lost' ? 'perdu' : 'trouvé') . " '{$itemTitle}' ({$eventTitle}) : {$sent}/" . count($subscribers) . " envoyé(s)", 0, 240),
+            safeSubstr("Alerte objet " . ($type === 'lost' ? 'perdu' : 'trouvé') . " '{$itemTitle}' ({$eventTitle}) : {$sent}/" . count($recipients) . " envoyé(s)", 0, 240),
         ]);
     } catch (Throwable $e) {
         // non-blocking
     }
 
-    return ['total' => count($subscribers), 'sent' => $sent, 'failed' => $failed];
+    return ['total' => count($recipients), 'sent' => $sent, 'failed' => $failed];
+}
+
+/**
+ * Notification aux administrateurs lorsqu'une déclaration publique d'objet perdu/trouvé est soumise.
+ */
+function sendLostFoundAdminNotificationEmail(PDO $pdo, array $item): array {
+    $emails = [];
+    try {
+        $stmt = $pdo->query("SELECT email FROM admins WHERE active = 1");
+        foreach ($stmt->fetchAll() as $row) {
+            $em = strtolower(trim((string)($row['email'] ?? '')));
+            if ($em !== '' && filter_var($em, FILTER_VALIDATE_EMAIL)) {
+                $emails[$em] = true;
+            }
+        }
+    } catch (Throwable $e) {
+        // fallback to env emails below
+    }
+
+    foreach ([envVal('ADMIN_EMAIL', ''), envVal('CONTACT_EMAIL', '')] as $fallback) {
+        $em = strtolower(trim((string)$fallback));
+        if ($em !== '' && filter_var($em, FILTER_VALIDATE_EMAIL)) {
+            $emails[$em] = true;
+        }
+    }
+
+    $recipientList = array_keys($emails);
+    if (empty($recipientList)) {
+        return ['total' => 0, 'sent' => 0, 'failed' => 0];
+    }
+
+    $type = ((string)($item['type'] ?? 'lost')) === 'found' ? 'found' : 'lost';
+    $typeLabel = $type === 'found' ? 'Objet retrouvé' : 'Objet perdu';
+    $itemTitle = trim((string)($item['itemTitle'] ?? $item['item_title'] ?? 'Objet'));
+    $eventTitle = trim((string)($item['eventTitle'] ?? $item['event_title'] ?? 'Événement GDG Lomé'));
+    $description = trim((string)($item['description'] ?? ''));
+    $locationHint = trim((string)($item['locationHint'] ?? $item['location_hint'] ?? ''));
+    $reporterName = trim((string)($item['reporterName'] ?? $item['reporter_name'] ?? ''));
+    $reporterEmail = trim((string)($item['reporterEmail'] ?? $item['reporter_email'] ?? ''));
+    $reporterPhone = trim((string)($item['reporterPhone'] ?? $item['reporter_phone'] ?? ''));
+
+    $rawImages = $item['images'] ?? [];
+    if (is_string($rawImages)) {
+        $decoded = json_decode($rawImages, true);
+        $rawImages = is_array($decoded) ? $decoded : [];
+    }
+    $posterUrl = null;
+    if (is_array($rawImages) && !empty($rawImages)) {
+        $posterUrl = resolvePublicAssetUrl(is_string($rawImages[0]) ? $rawImages[0] : null);
+    }
+
+    $subject = "[Modération Objets perdus] {$typeLabel} : {$itemTitle} ({$eventTitle})";
+    $body = "Bonjour l'équipe GDG Lomé,\n\n"
+        . "Une nouvelle déclaration publique d'objet " . ($type === 'found' ? 'retrouvé' : 'perdu') . " vient d'être soumise sur le site et attend votre validation avant publication.\n\n"
+        . "Connectez-vous à la Console Admin (onglet Objets perdus & trouvés) pour consulter les détails, vérifier les coordonnées privées du déclarant, puis publier ou refuser cette fiche."
+        . ($description !== '' ? "\n\nDescription fournie : {$description}" : '');
+
+    $meta = [
+        'Type' => $typeLabel,
+        'Objet' => $itemTitle,
+        'Événement' => $eventTitle,
+    ];
+    if ($locationHint !== '') {
+        $meta['Lieu / Indice'] = $locationHint;
+    }
+    if ($reporterName !== '') {
+        $meta['Déclarant (privé)'] = $reporterName;
+    }
+    if ($reporterEmail !== '') {
+        $meta['E-mail déclarant (privé)'] = $reporterEmail;
+    }
+    if ($reporterPhone !== '') {
+        $meta['Téléphone / WhatsApp (privé)'] = $reporterPhone;
+    }
+
+    $adminUrl = adminSiteBaseUrl() . '/';
+    $sent = 0;
+    $failed = 0;
+    foreach ($recipientList as $adminEmail) {
+        $ok = sendNotificationEmail($adminEmail, $subject, $body, $posterUrl, [
+            'title' => "Nouvelle déclaration à modérer : {$itemTitle}",
+            'badge' => 'Objets perdus · En attente de modération',
+            'badgeColor' => '#F9AB00',
+            'meta' => $meta,
+            'ctaLabel' => 'Ouvrir la Console Admin',
+            'ctaUrl' => $adminUrl,
+            'ctaColor' => '#4285F4',
+        ]);
+        if ($ok) {
+            $sent++;
+        } else {
+            $failed++;
+        }
+    }
+
+    return ['total' => count($recipientList), 'sent' => $sent, 'failed' => $failed];
+}
+
+/**
+ * E-mail envoyé au déclarant lorsque sa fiche est validée et publiée par l'équipe GDG Lomé.
+ */
+function sendLostFoundReporterValidatedEmail(PDO $pdo, array $item): bool {
+    $reporterEmail = trim((string)($item['reporterEmail'] ?? $item['reporter_email'] ?? ''));
+    if ($reporterEmail === '' || !filter_var($reporterEmail, FILTER_VALIDATE_EMAIL)) {
+        return false;
+    }
+
+    $type = ((string)($item['type'] ?? 'lost')) === 'found' ? 'found' : 'lost';
+    $typeLabel = $type === 'found' ? 'objet retrouvé' : 'objet perdu';
+    $itemTitle = trim((string)($item['itemTitle'] ?? $item['item_title'] ?? 'Objet'));
+    $eventTitle = trim((string)($item['eventTitle'] ?? $item['event_title'] ?? 'Événement GDG Lomé'));
+    $reporterName = trim((string)($item['reporterName'] ?? $item['reporter_name'] ?? ''));
+    $locationHint = trim((string)($item['locationHint'] ?? $item['location_hint'] ?? ''));
+    $itemId = isset($item['id']) ? (int)$item['id'] : 0;
+
+    $greeting = $reporterName !== '' ? "Bonjour {$reporterName}," : "Bonjour,";
+    $subject = "[GDG Lomé] Votre déclaration « {$itemTitle} » a été validée et publiée";
+    $body = "{$greeting}\n\n"
+        . "Bonne nouvelle ! L'équipe GDG Lomé a vérifié et publié votre déclaration d'{$typeLabel} concernant « {$itemTitle} » ({$eventTitle}).\n\n"
+        . "Votre annonce est désormais visible sur la page publique Objets perdus & trouvés afin d'aider la communauté à vous contacter rapidement. Vos coordonnées personnelles restent strictement confidentielles.";
+
+    $meta = [
+        'Objet' => $itemTitle,
+        'Type' => $type === 'found' ? 'Objet retrouvé' : 'Objet perdu',
+        'Événement' => $eventTitle,
+    ];
+    if ($locationHint !== '') {
+        $meta['Lieu / Indice'] = $locationHint;
+    }
+
+    $rawImages = $item['images'] ?? [];
+    if (is_string($rawImages)) {
+        $decoded = json_decode($rawImages, true);
+        $rawImages = is_array($decoded) ? $decoded : [];
+    }
+    $posterUrl = (is_array($rawImages) && !empty($rawImages))
+        ? resolvePublicAssetUrl(is_string($rawImages[0]) ? $rawImages[0] : null)
+        : null;
+
+    $itemUrl = buildLostFoundPublicItemUrl($itemId);
+
+    return sendNotificationEmail($reporterEmail, $subject, $body, $posterUrl, [
+        'title' => "Votre déclaration est en ligne !",
+        'badge' => 'Déclaration validée · GDG Lomé',
+        'badgeColor' => '#34A853',
+        'meta' => $meta,
+        'ctaLabel' => 'Voir mon annonce publiée',
+        'ctaUrl' => $itemUrl,
+        'ctaColor' => '#34A853',
+    ]);
+}
+
+/**
+ * E-mail envoyé au déclarant lorsque sa fiche est refusée par l'équipe GDG Lomé (avec motif obligatoire).
+ */
+function sendLostFoundReporterRejectedEmail(PDO $pdo, array $item, string $reason): bool {
+    $reporterEmail = trim((string)($item['reporterEmail'] ?? $item['reporter_email'] ?? ''));
+    if ($reporterEmail === '' || !filter_var($reporterEmail, FILTER_VALIDATE_EMAIL)) {
+        return false;
+    }
+
+    $type = ((string)($item['type'] ?? 'lost')) === 'found' ? 'found' : 'lost';
+    $typeLabel = $type === 'found' ? 'objet retrouvé' : 'objet perdu';
+    $itemTitle = trim((string)($item['itemTitle'] ?? $item['item_title'] ?? 'Objet'));
+    $eventTitle = trim((string)($item['eventTitle'] ?? $item['event_title'] ?? 'Événement GDG Lomé'));
+    $reporterName = trim((string)($item['reporterName'] ?? $item['reporter_name'] ?? ''));
+    $cleanReason = trim($reason);
+
+    $greeting = $reporterName !== '' ? "Bonjour {$reporterName}," : "Bonjour,";
+    $subject = "[GDG Lomé] Suite à votre déclaration « {$itemTitle} »";
+    $body = "{$greeting}\n\n"
+        . "Nous avons bien examiné votre déclaration d'{$typeLabel} concernant « {$itemTitle} » ({$eventTitle}).\n\n"
+        . "Malheureusement, nous n'avons pas pu la publier en l'état pour la raison suivante :\n"
+        . $cleanReason . "\n\n"
+        . "Vous pouvez soumettre une nouvelle déclaration complétée depuis la page Objets perdus & trouvés ou contacter directement l'équipe GDG Lomé si besoin.";
+
+    $safeReasonHtml = nl2br(htmlspecialchars($cleanReason, ENT_QUOTES, 'UTF-8'));
+    $reasonBlock = "<div style='margin:16px 0 20px 0;padding:14px 16px;background:#FEF2F2;border:1px solid #FECACA;border-left:4px solid #EA4335;border-radius:10px;'>"
+        . "<p style='margin:0 0 6px 0;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#B91C1C;'>Motif précisé par l'équipe GDG Lomé</p>"
+        . "<p style='margin:0;font-size:14px;line-height:1.55;color:#7F1D1D;'>{$safeReasonHtml}</p>"
+        . "</div>";
+
+    $meta = [
+        'Objet' => $itemTitle,
+        'Type' => $type === 'found' ? 'Objet retrouvé' : 'Objet perdu',
+        'Événement' => $eventTitle,
+    ];
+
+    return sendNotificationEmail($reporterEmail, $subject, $body, null, [
+        'title' => "Votre déclaration n'a pas pu être publiée",
+        'badge' => 'Objets perdus · Décision de modération',
+        'badgeColor' => '#EA4335',
+        'meta' => $meta,
+        'extraHtml' => $reasonBlock,
+        'ctaLabel' => 'Accéder à Objets perdus & trouvés',
+        'ctaUrl' => publicSiteBaseUrl() . '/objets-perdus',
+        'ctaColor' => '#4285F4',
+    ]);
 }
 
 

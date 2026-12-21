@@ -192,3 +192,51 @@ export async function showAlert(options: AlertOptions | string): Promise<void> {
     customClass: { ...baseClasses, confirmButton: "gdg-swal-btn gdg-swal-btn-primary" },
   });
 }
+
+export interface PromptTextOptions {
+  title: string;
+  text?: string;
+  inputLabel?: string;
+  placeholder?: string;
+  confirmText?: string;
+  cancelText?: string;
+  requiredMessage?: string;
+  danger?: boolean;
+}
+
+/** Saisie de texte obligatoire (textarea) avec SweetAlert2. Renvoie la chaîne saisie ou null si annulé. */
+export async function promptText(options: PromptTextOptions): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  ensureStyles();
+  const danger = options.danger === true;
+  const result = await Swal.fire({
+    ...base,
+    title: options.title,
+    text: options.text,
+    input: "textarea",
+    inputLabel: options.inputLabel,
+    inputPlaceholder: options.placeholder ?? "",
+    inputAttributes: {
+      rows: "4",
+      style:
+        "width:100%;margin:8px 0 0;padding:10px 12px;border:1px solid #D1D5DB;border-radius:12px;font-size:14px;font-family:inherit;color:#111827;resize:vertical;box-sizing:border-box;",
+    },
+    showCancelButton: true,
+    confirmButtonText: options.confirmText ?? "Confirmer",
+    cancelButtonText: options.cancelText ?? "Annuler",
+    focusCancel: false,
+    inputValidator: (value) => {
+      if (!value || !value.trim()) {
+        return options.requiredMessage ?? "Ce champ est obligatoire.";
+      }
+      return null;
+    },
+    customClass: {
+      ...baseClasses,
+      confirmButton: "gdg-swal-btn " + (danger ? "gdg-swal-btn-danger" : "gdg-swal-btn-primary"),
+      cancelButton: "gdg-swal-btn gdg-swal-btn-cancel",
+    },
+  });
+  if (!result.isConfirmed) return null;
+  return String(result.value ?? "").trim();
+}
