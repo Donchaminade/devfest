@@ -30,6 +30,7 @@ import {
   Plus,
   ScrollText,
   Shield,
+  Scale,
   ShoppingBag,
   Star,
   Tag,
@@ -61,6 +62,7 @@ import {
 import { DataTableShell } from "@/components/DataTableShell";
 import { SpeakersManager } from "@/components/SpeakersManager";
 import { SponsorsManager } from "@/components/SponsorsManager";
+import { LegalPagesManager } from "@/components/LegalPagesManager";
 import { LostFoundManager } from "@/components/LostFoundManager";
 import { AnalyticsDashboard } from "@/components/AnalyticsDashboard";
 import { EditionsManager } from "@/components/EditionsManager";
@@ -93,6 +95,7 @@ type SectionTab =
   | "overview"
   | "analytics"
   | "ctas"
+  | "legal"
   | "events"
   | "checkin"
   | "speakers"
@@ -120,6 +123,7 @@ const NAV_GROUPS: {
       { id: "overview", label: "Vue d'ensemble", icon: LayoutDashboard },
       { id: "analytics", label: "Statistiques", icon: BarChart3 },
       { id: "ctas", label: "Boutons CTA & Liens", icon: MousePointerClick },
+      { id: "legal", label: "Mentions légales & Confidentialité", icon: Scale },
     ],
   },
   {
@@ -159,6 +163,7 @@ const TAB_LABELS: Record<SectionTab, string> = {
   overview: "Vue d'ensemble",
   analytics: "Statistiques",
   ctas: "Boutons CTA & Inscriptions",
+  legal: "Mentions légales & Confidentialité",
   events: "Événements & Agenda",
   checkin: "Participants & Check-in",
   speakers: "Speakers par événement",
@@ -401,6 +406,7 @@ export default function AdminDashboardPage() {
     if (id === "users") return false;
     if (id === "audit-logs") return hasPermission(u, "view_audit_logs");
     if (id === "ctas") return hasPermission(u, "manage_settings");
+    if (id === "legal") return hasPermission(u, "manage_settings") || u.role === "viewer";
     if (id === "automations") return hasPermission(u, "manage_automations");
     if (u.role === "viewer") return true;
     if (id === "events") return hasPermission(u, "manage_events");
@@ -2568,6 +2574,17 @@ export default function AdminDashboardPage() {
 
           {/* STATISTIQUES & AUDIENCE */}
           {tab === "analytics" && <AnalyticsDashboard apiUrl={API_URL} />}
+
+          {/* MENTIONS LÉGALES & CONFIDENTIALITÉ */}
+          {tab === "legal" && (
+            <LegalPagesManager
+              apiUrl={API_URL}
+              authHeaders={authHeaders}
+              canEdit={!isReadOnlyUser && (currentUser.role === "super_admin" || hasPermission(currentUser, "manage_settings"))}
+              onNotify={notify}
+              onUnauthorized={handleLogout}
+            />
+          )}
 
           {/* OBJETS PERDUS & TROUVÉS */}
           {tab === "lost-found" && (

@@ -24,6 +24,8 @@ const STATIC_ROUTES: {
   { path: "/call-for-benevoles", changeFrequency: "weekly", priority: 0.7 },
   { path: "/call-for-medias", changeFrequency: "weekly", priority: 0.6 },
   { path: "/call-for-community-partners", changeFrequency: "weekly", priority: 0.6 },
+  { path: "/mentions-legales", changeFrequency: "yearly", priority: 0.3 },
+  { path: "/confidentialite", changeFrequency: "yearly", priority: 0.3 },
 ];
 
 function absoluteUrl(base: string, path: string): string {

@@ -14,6 +14,7 @@ require_once __DIR__ . '/lib/two_factor.php';
 require_once __DIR__ . '/lib/certificates.php';
 require_once __DIR__ . '/lib/tickets.php';
 require_once __DIR__ . '/lib/post_event_emails.php';
+require_once __DIR__ . '/lib/legal.php';
 require_once __DIR__ . '/cron/run_reminders.php';
 
 function decodeJsonList($value): array {
@@ -1848,7 +1849,7 @@ try {
                     'registrationLabel' => "S'inscrire maintenant",
                     'registrationActive' => true,
                     'registrationClosedLabel' => 'Inscriptions bientôt ouvertes',
-                ], sponsoringFromRow(null), ['boutiqueEnabled' => true]));
+                ], sponsoringFromRow(null), ['boutiqueEnabled' => true], legalPagesFromDb($pdo)));
             }
             jsonSuccess([
                 'registrationUrl' => $row['registration_url'],
@@ -1859,7 +1860,7 @@ try {
                 'volunteerRoles' => decodeJsonList($row['volunteer_roles_json'] ?? null),
                 'volunteerCellules' => decodeJsonList($row['volunteer_cellules_json'] ?? null),
                 'boutiqueEnabled' => !array_key_exists('boutique_enabled', $row) || $row['boutique_enabled'] === null ? true : (bool)(int)$row['boutique_enabled'],
-            ] + sponsoringFromRow($row));
+            ] + sponsoringFromRow($row) + legalPagesFromDb($pdo));
         }
         if ($method === 'PUT') {
             $b = readJsonBody();
@@ -1874,6 +1875,14 @@ try {
                 } else {
                     requirePermission($pdo, 'manage_settings');
                 }
+            }
+            // Pages légales seules (Mentions légales & Confidentialité) : ne pas écraser les réglages d'inscription.
+            $legalOnly = legalHasAnyKey($b) && !array_key_exists('registrationUrl', $b) && !array_key_exists('registrationActive', $b)
+                && !array_key_exists('registrationLabel', $b) && !array_key_exists('registrationClosedLabel', $b);
+            if ($legalOnly) {
+                saveLegalPages($pdo, $b);
+                // Journal d'activité : enregistré automatiquement par auditBeginRequest (PUT /settings).
+                jsonSuccess(['updated' => true] + legalPagesFromDb($pdo));
             }
             if ($boutiqueOnly) {
                 ensureBoutiqueColumn($pdo);
@@ -1921,8 +1930,16 @@ try {
                 $bq = $pdo->prepare('UPDATE site_settings SET boutique_enabled = ? WHERE id = 1');
                 $bq->execute([!empty($b['boutiqueEnabled']) ? 1 : 0]);
             }
+            if (legalHasAnyKey($b)) {
+                saveLegalPages($pdo, $b);
+            }
             jsonSuccess(['updated' => true]);
         }
+    }
+
+    // 3a. Pages légales publiques (Mentions légales, Politique de confidentialité & RGPD)
+    if ($method === 'GET' && $path === '/legal') {
+        jsonSuccess(legalPagesFromDb($pdo));
     }
 
     // 3b. Bootstrap public (reglages du site, dont dossier de sponsoring et grille des packs)
