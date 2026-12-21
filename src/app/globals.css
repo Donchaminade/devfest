@@ -909,3 +909,31 @@ html:not(.dark) #hero .hero-title-photo {
   .animate-event-popup-backdrop,
   .animate-event-popup-card { animation: event-popup-fade 0.15s ease-out both; }
 }
+
+/* Hero accueil : « DEVFEST 2027 » toujours sur une seule ligne, quelle que soit la largeur */
+#hero .hero-title-home .hero-title-line {
+  white-space: nowrap;
+}
+#hero h1.hero-title-home {
+  font-size: min(clamp(2.9rem, 8.5vw, 7.5rem), calc((100vw - 2.75rem) / 9.3));
+}
+@media (min-width: 640px) {
+  #hero h1.hero-title-home {
+    font-size: min(clamp(2.9rem, 8.5vw, 7.5rem), calc((100vw - 3.75rem) / 9.3));
+  }
+}
+@media (min-width: 768px) {
+  #hero h1.hero-title-home {
+    font-size: min(clamp(3.25rem, min(8.5vw, 12vh), 7.5rem), calc((100vw - 3.75rem) / 9.3));
+  }
+}
+@media (max-width: 639px) {
+  #hero h1.hero-title-home {
+    font-size: min(clamp(2rem, 9.2vw, 2.6rem), calc((100vw - 2.75rem) / 9.3));
+  }
+}
+@media (min-width: 768px) and (max-height: 860px) {
+  #hero h1.hero-title-home {
+    font-size: min(clamp(3.25rem, 10.5vh, 5.75rem), calc((100vw - 3.75rem) / 9.3));
+  }
+}
