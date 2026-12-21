@@ -67,7 +67,7 @@ import { OnOffRadio, StatusBadge } from "@/components/OnOffRadio";
 import { AdminUsersManager } from "@/components/AdminUsersManager";
 import { AuditAccessDenied, AuditLogsManager } from "@/components/AuditLogsManager";
 import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
-import { confirmDelete } from "@/lib/swal";
+import { confirmAction, confirmDelete } from "@/lib/swal";
 import {
   ADMIN_ROLE_META,
   AdminUserProfile,
@@ -3011,6 +3011,84 @@ export default function AdminDashboardPage() {
           {/* GOODIES TABLE & PROMO CODES */}
           {tab === "goodies" && (
             <div className="space-y-6">
+              {(() => {
+                const boutiqueOn = data.settings.boutiqueEnabled !== false;
+                const setBoutiqueEnabled = (next: boolean) => {
+                  persist(
+                    { ...data, settings: { ...data.settings, boutiqueEnabled: next } },
+                    next
+                      ? "Boutique réactivée : elle est de nouveau visible sur le site public."
+                      : "Boutique désactivée : elle est masquée du site public."
+                  );
+                };
+                return (
+                  <section
+                    aria-label="Visibilité de la boutique"
+                    className="flex flex-col gap-4 rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between print:hidden"
+                  >
+                    <div className="flex items-start gap-3.5">
+                      <div
+                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
+                          boutiqueOn
+                            ? "border-[#CEEAD6] bg-[#E6F4EA] text-[#137333]"
+                            : "border-[#FEEFC3] bg-[#FEF7E0] text-[#B06000]"
+                        }`}
+                      >
+                        <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-sm font-bold text-[#161519]">Boutique Goodies sur le site public</h2>
+                          <span
+                            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                              boutiqueOn
+                                ? "border-[#CEEAD6] bg-[#E6F4EA] text-[#137333]"
+                                : "border-[#E0E3E7] bg-[#F1F3F4] text-[#5F6368]"
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${boutiqueOn ? "bg-[#34A853]" : "bg-[#9AA0A6]"}`}
+                              aria-hidden="true"
+                            />
+                            {boutiqueOn ? "Boutique ouverte au public" : "Boutique désactivée"}
+                          </span>
+                        </div>
+                        <p className="max-w-2xl text-xs leading-relaxed text-[#5F6368]">
+                          {boutiqueOn
+                            ? "La boutique est visible dans la barre de navigation, le menu mobile et le pied de page, et les visiteurs peuvent réserver des goodies."
+                            : "Le lien Boutique est masqué de la barre de navigation, du menu mobile et du pied de page. Un accès direct à /boutique affiche « Boutique temporairement fermée » sans prise de commande."}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isReadOnlyUser}
+                      onClick={async () => {
+                        if (boutiqueOn) {
+                          const ok = await confirmAction({
+                            title: "Désactiver la boutique ?",
+                            text: "Le lien Boutique sera masqué du site public et les visiteurs ne pourront plus passer de commande jusqu'à la réactivation.",
+                            confirmText: "Désactiver la boutique",
+                            cancelText: "Annuler",
+                            danger: true,
+                          });
+                          if (!ok) return;
+                          setBoutiqueEnabled(false);
+                        } else {
+                          setBoutiqueEnabled(true);
+                        }
+                      }}
+                      className={`inline-flex min-h-[40px] shrink-0 items-center justify-center whitespace-nowrap rounded-xl border px-4 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                        boutiqueOn
+                          ? "border-[#F3C7C3] bg-white text-[#C5221F] hover:bg-[#FCE8E6]"
+                          : "border-[#1E8E3E] bg-[#1E8E3E] text-white hover:bg-[#137333]"
+                      }`}
+                    >
+                      {boutiqueOn ? "Désactiver la boutique" : "Réactiver la boutique"}
+                    </button>
+                  </section>
+                );
+              })()}
               <div className="inline-flex items-center rounded-xl border border-[#DFE4ED] bg-[#F8FAFC] p-1 print:hidden">
                 <button
                   type="button"

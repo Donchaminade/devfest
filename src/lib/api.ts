@@ -227,6 +227,12 @@ function normalizeSettings(raw: Partial<SiteSettings>): SiteSettings {
       typeof raw.sponsorDeckEnabled === "boolean"
         ? raw.sponsorDeckEnabled
         : DEFAULT_SITE_SETTINGS.sponsorDeckEnabled,
+    boutiqueEnabled:
+      raw.boutiqueEnabled === false ||
+      (raw.boutiqueEnabled as unknown) === 0 ||
+      (raw.boutiqueEnabled as unknown) === "0"
+        ? false
+        : true,
     homeCtas:
       Array.isArray(raw.homeCtas) && raw.homeCtas.length > 0
         ? raw.homeCtas

@@ -397,6 +397,33 @@ function sanitizeSponsorTiers($value): array {
     return $out;
 }
 
+function ensureBoutiqueColumn(PDO $pdo): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    try {
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+        $stmt->execute(['site_settings', 'boutique_enabled']);
+        if ((int)$stmt->fetchColumn() === 0) {
+            $pdo->exec('ALTER TABLE site_settings ADD COLUMN boutique_enabled TINYINT(1) NOT NULL DEFAULT 1');
+        }
+    } catch (Throwable $e) {
+        // Colonne deja presente ou ALTER restreint par l hebergeur.
+    }
+}
+
+/** Boutique Goodies ouverte au public ? (true par defaut si la colonne manque). */
+function boutiqueEnabledFromDb(PDO $pdo): bool {
+    try {
+        ensureBoutiqueColumn($pdo);
+        $v = $pdo->query('SELECT boutique_enabled FROM site_settings WHERE id = 1')->fetchColumn();
+        if ($v === false || $v === null) return true;
+        return (bool)(int)$v;
+    } catch (Throwable $e) {
+        return true;
+    }
+}
+
 function sponsoringFromRow($row): array {
     $tiers = is_array($row) && !empty($row['sponsor_tiers_json']) ? sanitizeSponsorTiers($row['sponsor_tiers_json']) : [];
     if (!$tiers) $tiers = defaultSponsorTiers();
@@ -1189,6 +1216,7 @@ try {
     if ($path === '/settings') {
         if ($method === 'GET') {
             ensureSponsoringColumns($pdo);
+            ensureBoutiqueColumn($pdo);
             $row = $pdo->query('SELECT * FROM site_settings WHERE id = 1')->fetch();
             if (!$row) {
                 jsonSuccess(array_merge([
@@ -1196,7 +1224,7 @@ try {
                     'registrationLabel' => "S'inscrire maintenant",
                     'registrationActive' => true,
                     'registrationClosedLabel' => 'Inscriptions bientôt ouvertes',
-                ], sponsoringFromRow(null)));
+                ], sponsoringFromRow(null), ['boutiqueEnabled' => true]));
             }
             jsonSuccess([
                 'registrationUrl' => $row['registration_url'],
@@ -1206,11 +1234,30 @@ try {
                 'homeCtas' => !empty($row['home_ctas_json']) ? json_decode((string)$row['home_ctas_json'], true) : [],
                 'volunteerRoles' => decodeJsonList($row['volunteer_roles_json'] ?? null),
                 'volunteerCellules' => decodeJsonList($row['volunteer_cellules_json'] ?? null),
+                'boutiqueEnabled' => !array_key_exists('boutique_enabled', $row) || $row['boutique_enabled'] === null ? true : (bool)(int)$row['boutique_enabled'],
             ] + sponsoringFromRow($row));
         }
         if ($method === 'PUT') {
-            requirePermission($pdo, 'manage_settings');
             $b = readJsonBody();
+            // La gestion de la boutique (manage_goodies) peut activer/désactiver la boutique
+            // sans avoir la permission manage_settings : dans ce cas seul boutiqueEnabled est écrit.
+            $settingsUser = requireAdminUser($pdo);
+            $canManageSettings = $settingsUser['role'] === 'super_admin' || !empty($settingsUser['permissions']['manage_settings']);
+            $boutiqueOnly = false;
+            if (!$canManageSettings) {
+                if (array_key_exists('boutiqueEnabled', $b) && !empty($settingsUser['permissions']['manage_goodies'])) {
+                    $boutiqueOnly = true;
+                } else {
+                    requirePermission($pdo, 'manage_settings');
+                }
+            }
+            if ($boutiqueOnly) {
+                ensureBoutiqueColumn($pdo);
+                $pdo->exec('INSERT IGNORE INTO site_settings (id) VALUES (1)');
+                $bq = $pdo->prepare('UPDATE site_settings SET boutique_enabled = ? WHERE id = 1');
+                $bq->execute([!empty($b['boutiqueEnabled']) ? 1 : 0]);
+                jsonSuccess(['updated' => true]);
+            }
             $stmt = $pdo->prepare(
                 'INSERT INTO site_settings (id, registration_url, registration_label, registration_active, registration_closed_label)
                  VALUES (1, ?, ?, ?, ?)
@@ -1245,6 +1292,11 @@ try {
                     array_key_exists('whatsappCommunityUrl', $b) ? trim((string)$b['whatsappCommunityUrl']) : null,
                 ]);
             }
+            if (array_key_exists('boutiqueEnabled', $b)) {
+                ensureBoutiqueColumn($pdo);
+                $bq = $pdo->prepare('UPDATE site_settings SET boutique_enabled = ? WHERE id = 1');
+                $bq->execute([!empty($b['boutiqueEnabled']) ? 1 : 0]);
+            }
             jsonSuccess(['updated' => true]);
         }
     }
@@ -1252,6 +1304,7 @@ try {
     // 3b. Bootstrap public (reglages du site, dont dossier de sponsoring et grille des packs)
     if ($method === 'GET' && $path === '/bootstrap') {
         ensureSponsoringColumns($pdo);
+        ensureBoutiqueColumn($pdo);
         $row = $pdo->query('SELECT * FROM site_settings WHERE id = 1')->fetch();
         $settings = is_array($row) ? [
             'registrationUrl' => $row['registration_url'],
@@ -1276,6 +1329,7 @@ try {
             $calls = [];
         }
         $settings = $settings + sponsoringFromRow(is_array($row) ? $row : null);
+        $settings['boutiqueEnabled'] = is_array($row) && array_key_exists('boutique_enabled', $row) && $row['boutique_enabled'] !== null ? (bool)(int)$row['boutique_enabled'] : true;
         $settings['calls'] = $calls;
         jsonSuccess(['settings' => $settings, 'calls' => $calls]);
     }
@@ -4079,6 +4133,9 @@ try {
     // POST /orders (PUBLIC)
     if ($method === 'POST' && $path === '/orders') {
         $ensureGoodiesOrdersTable($pdo);
+        if (!boutiqueEnabledFromDb($pdo)) {
+            jsonError('La boutique est temporairement fermée.', 403);
+        }
         $b = readJsonBody();
 
         $customerName = trim((string)($b['customerName'] ?? $b['customer_name'] ?? ''));

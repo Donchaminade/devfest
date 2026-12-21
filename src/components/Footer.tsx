@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Mail, MessageCircle, Calendar, ExternalLink } from "lucide-react";
 import { buildWhatsAppUrl, CONTACT_EMAIL } from "@/lib/seed-data";
 import { NewsletterSignupForm } from "./NewsletterSignupForm";
+import { FooterBoutiqueLink } from "./FooterBoutiqueLink";
 
 export function Footer() {
   return (
@@ -78,14 +79,7 @@ export function Footer() {
                 Archives DevFest
               </Link>
             </li>
-            <li>
-              <Link
-                href="/boutique"
-                className="hover:text-white transition-colors"
-              >
-                Boutique Goodies
-              </Link>
-            </li>
+            <FooterBoutiqueLink />
             <li>
               <Link
                 href="/benevoles"

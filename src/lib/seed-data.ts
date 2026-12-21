@@ -213,6 +213,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   whatsappCommunityUrl: DEFAULT_WHATSAPP_COMMUNITY_URL,
   sponsorDeckUrl: DEFAULT_SPONSOR_DECK_URL,
   sponsorDeckEnabled: true,
+  boutiqueEnabled: true,
   sponsorTiers: DEFAULT_SPONSOR_TIERS,
   calls: DEFAULT_CALL_CONFIGS,
   registrationUrl: "https://gdg.community.dev/gdg-lome/",

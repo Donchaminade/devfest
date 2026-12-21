@@ -21,6 +21,8 @@ import {
   ZoomIn,
 } from "lucide-react";
 import { ShareMenu } from "@/components/ShareMenu";
+import { BoutiqueClosed } from "@/components/BoutiqueClosed";
+import { useSiteData } from "@/lib/store";
 import {
   createGoodieOrder,
   validatePromoCode,
@@ -44,6 +46,7 @@ export function GoodieDetailClient({
   item: GoodieItem;
   relatedItems?: GoodieItem[];
 }) {
+  const { settings } = useSiteData();
   const defaultSize =
     item.sizes && item.sizes.length > 0 ? item.sizes[0] : "Unique";
 
@@ -191,6 +194,9 @@ export function GoodieDetailClient({
     item.onPromo && item.promoPriceLabel ? item.promoPriceLabel : item.priceLabel;
   const shareText = `Découvrez ${item.name} (${displayPrice}) dans la boutique officielle GDG Lomé !`;
 
+  if (settings.boutiqueEnabled === false) {
+    return <BoutiqueClosed />;
+  }
   return (
     <div className="apf-container py-8 sm:py-12">
       {/* Top breadcrumb / back link */}
