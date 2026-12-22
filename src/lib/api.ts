@@ -1,3 +1,4 @@
+import { isLostFoundReturned } from "./lost-found-privacy";
 import {
   DEFAULT_CALL_CONFIGS,
   DEFAULT_SITE_SETTINGS,
@@ -820,9 +821,10 @@ export function resolvePublicMediaUrl(url: string): string {
 }
 
 export async function fetchLostFoundItems(): Promise<LostFoundItem[]> {
-  if (!API_BASE) return [];
   try {
-    const res = await fetch(`${API_BASE}/lost-found`, {
+    // Relais même origine : les objets restitués y sont expurgés côté serveur
+    // (photos d'origine, description, contact et nom remplacés ou retirés).
+    const res = await fetch(`/api/lost-found`, {
       headers: { Accept: "application/json" },
       cache: "no-store",
     });
@@ -841,11 +843,12 @@ export async function fetchLostFoundItems(): Promise<LostFoundItem[]> {
         description: raw.description ? asString(raw.description) : null,
         locationHint: raw.locationHint ?? raw.location_hint ? asString(raw.locationHint ?? raw.location_hint) : null,
         images: imgs,
-        status: asString(raw.status) === "resolved" ? "resolved" : "open",
+        status: isLostFoundReturned(raw.status) ? "resolved" : "open",
         contactNote: raw.contactNote ?? raw.contact_note ? asString(raw.contactNote ?? raw.contact_note) : null,
         notifiedCount: Number(raw.notifiedCount ?? raw.notified_count ?? 0),
         createdAt: asString(raw.createdAt ?? raw.created_at),
         updatedAt: asString(raw.updatedAt ?? raw.updated_at),
+        returnedAt: raw.returnedAt ?? raw.returned_at ? asString(raw.returnedAt ?? raw.returned_at) : null,
       };
     });
   } catch {

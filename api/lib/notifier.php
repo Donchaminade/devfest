@@ -2799,3 +2799,228 @@ function sendCheckinWelcomeEmail(array $event, array $registration, int $dayNumb
         'ctaColor' => '#4285F4',
     ]);
 }
+
+/**
+ * Destinataires de l'annonce de restitution d'un objet : tous les inscrits aux événements
+ * et tous les abonnés newsletter actifs, dédoublonnés par adresse e-mail.
+ * Une personne désabonnée de la newsletter (active = 0) n'est jamais relancée,
+ * même si elle figure parmi les inscriptions.
+ *
+ * @return array<int, array{email: string, subscriber: ?array}>
+ */
+function collectLostFoundReturnedAnnouncementRecipients(PDO $pdo): array {
+    $subscriberByEmail = [];
+    $unsubscribed = [];
+    try {
+        foreach ($pdo->query('SELECT * FROM newsletter_subscribers')->fetchAll() as $sub) {
+            $em = strtolower(trim((string)($sub['email'] ?? '')));
+            if ($em === '' || !filter_var($em, FILTER_VALIDATE_EMAIL)) {
+                continue;
+            }
+            $isActive = !array_key_exists('active', $sub) || (int)$sub['active'] === 1;
+            if ($isActive) {
+                $subscriberByEmail[$em] = $sub;
+            } else {
+                $unsubscribed[$em] = true;
+            }
+        }
+    } catch (Throwable $e) {
+        // table absente : on continue avec les inscriptions
+    }
+
+    $emails = [];
+    foreach ($subscriberByEmail as $em => $sub) {
+        $emails[$em] = true;
+    }
+    try {
+        // Inscriptions confirmées uniquement (ni en attente, ni refusées).
+        $regSql = 'SELECT email FROM event_registrations';
+        try {
+            $regCols = [];
+            foreach ($pdo->query('SHOW COLUMNS FROM event_registrations')->fetchAll() as $c) {
+                $regCols[strtolower((string)($c['Field'] ?? ''))] = true;
+            }
+            if (isset($regCols['status'])) {
+                $regSql .= " WHERE status IS NULL OR status IN ('approved', 'confirmed')";
+            }
+        } catch (Throwable $e) {
+            // table absente
+        }
+        foreach ($pdo->query($regSql)->fetchAll() as $row) {
+            $em = strtolower(trim((string)($row['email'] ?? '')));
+            if ($em === '' || !filter_var($em, FILTER_VALIDATE_EMAIL) || isset($unsubscribed[$em])) {
+                continue;
+            }
+            $emails[$em] = true;
+        }
+    } catch (Throwable $e) {
+        // table absente
+    }
+
+    $recipients = [];
+    foreach (array_keys($emails) as $em) {
+        $recipients[] = [
+            'email' => (string)$em,
+            'subscriber' => $subscriberByEmail[$em] ?? null,
+        ];
+    }
+    return $recipients;
+}
+
+/**
+ * Contenu (sans aucune photo ni donnée personnelle) de l'e-mail « objet restitué ».
+ */
+function buildLostFoundReturnedAnnouncement(array $item): array {
+    $itemTitle = trim((string)($item['itemTitle'] ?? $item['item_title'] ?? 'Objet'));
+    $eventTitle = trim((string)($item['eventTitle'] ?? $item['event_title'] ?? ''));
+    $locationHint = trim((string)($item['locationHint'] ?? $item['location_hint'] ?? ''));
+
+    $subject = "Bonne nouvelle — « {$itemTitle} » a été restitué à son propriétaire !";
+    $where = $eventTitle !== '' ? "retrouvé lors de {$eventTitle}" : 'retrouvé lors d\'un de nos événements';
+    if ($locationHint !== '') {
+        $where .= " ({$locationHint})";
+    }
+
+    $body = "Bonjour,\n\n"
+        . "Bonne nouvelle : l'objet « {$itemTitle} », {$where}, a bien été restitué à son propriétaire.\n\n"
+        . "Merci à toute la communauté GDG Lomé pour sa vigilance et sa solidarité. C'est grâce à vous que les objets égarés retrouvent leur chemin.\n\n"
+        . "Par mesure de confidentialité, les photos et les détails de cet objet ne sont plus consultables publiquement.\n\n"
+        . "À très bientôt lors de nos prochains événements,\nL'équipe GDG Lomé";
+
+    $meta = ['Objet' => $itemTitle];
+    if ($eventTitle !== '') {
+        $meta['Événement'] = $eventTitle;
+    }
+    $meta['Statut'] = 'Restitué à son propriétaire';
+
+    return [
+        'subject' => $subject,
+        'body' => $body,
+        'title' => 'Objet restitué à son propriétaire',
+        'badge' => 'Bonne nouvelle · GDG Lomé',
+        'badgeColor' => '#34A853',
+        'meta' => $meta,
+        'ctaLabel' => 'Voir les objets perdus & trouvés',
+        'ctaUrl' => publicSiteBaseUrl() . '/objets-perdus',
+    ];
+}
+
+/**
+ * Envoie l'annonce de restitution à toute la communauté (inscrits + abonnés actifs).
+ * La bannière GDG Lomé par défaut est utilisée : aucune photo de l'objet n'est jointe.
+ */
+function ensureLostFoundReturnedAnnouncementLog(PDO $pdo): void {
+    try {
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS lost_found_returned_announcements (
+                item_id INT UNSIGNED NOT NULL,
+                email VARCHAR(190) NOT NULL,
+                sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (item_id, email)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+    } catch (Throwable $e) {
+        // non-blocking
+    }
+}
+
+/** Adresses ayant déjà reçu l'annonce de restitution de cet objet. */
+function lostFoundReturnedAnnouncementAlreadySent(PDO $pdo, int $itemId): array {
+    $done = [];
+    try {
+        $stmt = $pdo->prepare('SELECT email FROM lost_found_returned_announcements WHERE item_id = ?');
+        $stmt->execute([$itemId]);
+        foreach ($stmt->fetchAll() as $r) {
+            $done[strtolower(trim((string)$r['email']))] = true;
+        }
+    } catch (Throwable $e) {
+        // table absente
+    }
+    return $done;
+}
+
+/**
+ * Envoie l'annonce. Chaque envoi réussi est journalisé : une nouvelle tentative
+ * (après un échec partiel) ne renvoie jamais l'e-mail à quelqu'un qui l'a déjà reçu.
+ * Retourne aussi 'remaining' : destinataires encore non servis après cette tentative.
+ */
+function sendLostFoundReturnedAnnouncement(PDO $pdo, array $item): array {
+    $all = collectLostFoundReturnedAnnouncementRecipients($pdo);
+    $itemIdForLog = isset($item['id']) ? (int)$item['id'] : 0;
+    ensureLostFoundReturnedAnnouncementLog($pdo);
+    $already = $itemIdForLog > 0 ? lostFoundReturnedAnnouncementAlreadySent($pdo, $itemIdForLog) : [];
+    $recipients = [];
+    foreach ($all as $rec) {
+        if (!isset($already[$rec['email']])) {
+            $recipients[] = $rec;
+        }
+    }
+    $alreadyCount = count($all) - count($recipients);
+    $content = buildLostFoundReturnedAnnouncement($item);
+    $sent = 0;
+    $failed = 0;
+
+    if (!empty($recipients)) {
+        @set_time_limit(0);
+    }
+    foreach ($recipients as $rec) {
+        $unsubUrl = '';
+        if (is_array($rec['subscriber'])) {
+            try {
+                $token = ensureSubscriberUnsubscribeToken($pdo, $rec['subscriber']);
+                $unsubUrl = buildUnsubscribeUrl($token);
+            } catch (Throwable $e) {
+                $unsubUrl = '';
+            }
+        }
+        $ok = sendNotificationEmail($rec['email'], $content['subject'], $content['body'], null, [
+            'title' => $content['title'],
+            'badge' => $content['badge'],
+            'badgeColor' => $content['badgeColor'],
+            'meta' => $content['meta'],
+            'ctaLabel' => $content['ctaLabel'],
+            'ctaUrl' => $content['ctaUrl'],
+            'ctaColor' => '#4285F4',
+            'unsubscribeUrl' => $unsubUrl,
+        ]);
+        if ($ok) {
+            $sent++;
+            if ($itemIdForLog > 0) {
+                try {
+                    $ins = $pdo->prepare('INSERT IGNORE INTO lost_found_returned_announcements (item_id, email, sent_at) VALUES (?, ?, NOW())');
+                    $ins->execute([$itemIdForLog, $rec['email']]);
+                } catch (Throwable $e) {
+                    // non-blocking
+                }
+            }
+        } else {
+            $failed++;
+        }
+    }
+
+    try {
+        $eventSlug = trim((string)($item['eventSlug'] ?? $item['event_slug'] ?? ''));
+        $itemTitle = trim((string)($item['itemTitle'] ?? $item['item_title'] ?? 'Objet'));
+        $log = $pdo->prepare(
+            'INSERT INTO automation_logs (rule_id, event_slug, recipient, channel, status, payload_summary, sent_at)
+             VALUES (0, ?, ?, ?, ?, ?, NOW())'
+        );
+        $log->execute([
+            $eventSlug !== '' ? $eventSlug : 'objets-perdus',
+            'community (' . count($recipients) . ')',
+            'email',
+            ($failed > 0 && $sent === 0) ? 'failed' : 'sent',
+            safeSubstr("Annonce restitution '{$itemTitle}' : {$sent}/" . count($recipients) . " envoyé(s)", 0, 240),
+        ]);
+    } catch (Throwable $e) {
+        // non-blocking
+    }
+
+    return [
+        'total' => count($all),
+        'sent' => $sent,
+        'failed' => $failed,
+        'alreadySent' => $alreadyCount,
+        'remaining' => $failed,
+    ];
+}

@@ -4436,6 +4436,9 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
                 'rejection_reason' => "ALTER TABLE lost_found_items ADD COLUMN rejection_reason TEXT DEFAULT NULL AFTER reporter_phone",
                 'reviewed_at' => "ALTER TABLE lost_found_items ADD COLUMN reviewed_at DATETIME DEFAULT NULL AFTER rejection_reason",
                 'reviewed_by' => "ALTER TABLE lost_found_items ADD COLUMN reviewed_by INT UNSIGNED DEFAULT NULL AFTER reviewed_at",
+                'returned_announced_at' => "ALTER TABLE lost_found_items ADD COLUMN returned_announced_at DATETIME DEFAULT NULL",
+                'returned_announced_count' => "ALTER TABLE lost_found_items ADD COLUMN returned_announced_count INT UNSIGNED NOT NULL DEFAULT 0",
+                'returned_at' => "ALTER TABLE lost_found_items ADD COLUMN returned_at DATETIME DEFAULT NULL",
             ];
             foreach ($migrations as $col => $sql) {
                 if (!isset($cols[$col])) {
@@ -4471,7 +4474,123 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
         return $images;
     };
 
-    $formatLostFoundPublicRow = static function (array $row): array {
+    // Signature permettant à l'admin (et au serveur du site public) de lire les photos
+    // d'un objet restitué, alors qu'elles sont bloquées pour le public.
+    $lostFoundMediaSecret = static function (): string {
+        $s = (string)envVal('JWT_SECRET', '');
+        if ($s === '') $s = (string)envVal('CRON_KEY', '');
+        return $s !== '' ? $s : 'gdg-lome-lost-found-media';
+    };
+    $lostFoundUploadName = static function (string $url): string {
+        $path = (string)(parse_url(trim($url), PHP_URL_PATH) ?? '');
+        if (!preg_match('#/uploads/([^/]+)$#', $path, $mm)) return '';
+        return (string)$mm[1];
+    };
+    $lostFoundMediaSignature = static function (string $file) use ($lostFoundMediaSecret): string {
+        return substr(hash_hmac('sha256', 'lost-found-media:' . $file, $lostFoundMediaSecret()), 0, 40);
+    };
+    $lostFoundReturnedFilesCache = null;
+    $lostFoundReturnedFiles = static function (PDO $pdo) use (&$lostFoundReturnedFilesCache, $ensureLostFoundTable, $lostFoundUploadName): array {
+        if ($lostFoundReturnedFilesCache !== null) return $lostFoundReturnedFilesCache;
+        $ensureLostFoundTable($pdo);
+        $files = [];
+        $openFiles = [];
+        try {
+            foreach ($pdo->query("SELECT status, images_json FROM lost_found_items WHERE images_json IS NOT NULL")->fetchAll() as $r) {
+                $decoded = json_decode((string)$r['images_json'], true);
+                if (!is_array($decoded)) continue;
+                foreach ($decoded as $u) {
+                    $n = $lostFoundUploadName((string)$u);
+                    if ($n === '') continue;
+                    if (((string)$r['status']) === 'resolved') $files[$n] = true; else $openFiles[$n] = true;
+                }
+            }
+        } catch (Throwable $e) {
+            // non-blocking
+        }
+        // Un fichier aussi utilisé par une fiche encore en recherche reste visible.
+        foreach ($openFiles as $n => $_) unset($files[$n]);
+        $lostFoundReturnedFilesCache = $files;
+        return $files;
+    };
+
+    // Photos : fichiers du dossier uploads servis via PHP pour pouvoir bloquer ceux des objets restitués.
+    if (($method === 'GET' || $method === 'HEAD') && preg_match('#^/uploads/([^/]+)$#', $path, $m)) {
+        $file = rawurldecode((string)$m[1]);
+        $dir = __DIR__ . '/' . trim(envVal('UPLOAD_DIR', 'uploads'), '/');
+        $full = $dir . '/' . $file;
+        if ($file === '' || $file[0] === '.' || !is_file($full) || preg_match('/\.(php\d?|phtml|phar|pl|py|sh|cgi|htaccess)$/i', $file)) {
+            http_response_code(404);
+            exit;
+        }
+        $returned = $lostFoundReturnedFiles($pdo);
+        if (isset($returned[$file])) {
+            $sig = isset($_GET['sig']) ? (string)$_GET['sig'] : '';
+            if ($sig === '' || !hash_equals($lostFoundMediaSignature($file), $sig)) {
+                http_response_code(404);
+                header('Cache-Control: no-store');
+                header('X-Robots-Tag: noindex, nofollow');
+                exit;
+            }
+        }
+        $mime = 'application/octet-stream';
+        $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+        $map = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'gif' => 'image/gif', 'pdf' => 'application/pdf', 'svg' => 'image/svg+xml'];
+        if (isset($map[$ext])) $mime = $map[$ext];
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . (string)filesize($full));
+        header('X-Content-Type-Options: nosniff');
+        header(isset($returned[$file]) ? 'Cache-Control: private, no-store' : 'Cache-Control: public, max-age=86400');
+        if ($method === 'GET') readfile($full);
+        exit;
+    }
+
+    // Aperçu flouté public de la photo principale d'un objet restitué (généré par GD si disponible,
+    // sinon image neutre). La photo d'origine n'est jamais renvoyée.
+    if ($method === 'GET' && preg_match('#^/lost-found/(\d+)/preview$#', $path, $m)) {
+        $ensureLostFoundTable($pdo);
+        $stmt = $pdo->prepare("SELECT * FROM lost_found_items WHERE id = ? AND status = 'resolved' AND moderation_status = 'published' LIMIT 1");
+        $stmt->execute([(int)$m[1]]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            http_response_code(404);
+            exit;
+        }
+        header('Content-Type: image/jpeg');
+        header('Cache-Control: public, max-age=300');
+        header('X-Robots-Tag: noindex, nofollow');
+        $imgs = json_decode((string)($row['images_json'] ?? ''), true);
+        $name = (is_array($imgs) && !empty($imgs)) ? $lostFoundUploadName((string)$imgs[0]) : '';
+        $dir = __DIR__ . '/' . trim(envVal('UPLOAD_DIR', 'uploads'), '/');
+        $done = false;
+        if ($name !== '' && is_file($dir . '/' . $name) && function_exists('imagecreatefromstring') && function_exists('imagejpeg')) {
+            $src = @imagecreatefromstring((string)file_get_contents($dir . '/' . $name));
+            if ($src !== false) {
+                $w = imagesx($src); $h = imagesy($src);
+                // recadrage centré 4:3 puis pixelisation très forte + lissages successifs
+                $tw = 640; $th = 480;
+                $ratio = $tw / $th;
+                if ($w / $h > $ratio) { $cw = (int)($h * $ratio); $ch = $h; } else { $cw = $w; $ch = (int)($w / $ratio); }
+                $cx = (int)(($w - $cw) / 2); $cy = (int)(($h - $ch) / 2);
+                $small = imagecreatetruecolor(12, 9);
+                imagecopyresampled($small, $src, 0, 0, $cx, $cy, 12, 9, $cw, $ch);
+                $mid = imagecreatetruecolor(96, 72);
+                imagecopyresampled($mid, $small, 0, 0, 0, 0, 96, 72, 12, 9);
+                $out = imagecreatetruecolor($tw, $th);
+                imagecopyresampled($out, $mid, 0, 0, 0, 0, $tw, $th, 96, 72);
+                for ($i = 0; $i < 12; $i++) imagefilter($out, IMG_FILTER_GAUSSIAN_BLUR);
+                imagejpeg($out, null, 70);
+                $done = true;
+            }
+        }
+        if (!$done) {
+            // Image neutre 1x1 grise (agrandie par le navigateur)
+            echo base64_decode('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=');
+        }
+        exit;
+    }
+
+    $formatLostFoundPublicRow = static function (array $row) use ($lostFoundUploadName, $lostFoundMediaSignature): array {
         $imgs = [];
         if (!empty($row['images_json'])) {
             $decoded = json_decode((string)$row['images_json'], true);
@@ -4482,21 +4601,29 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
                 }
             }
         }
+        $isReturned = ((string)($row['status'] ?? 'open')) === 'resolved';
+        if ($isReturned) {
+            // Objet restitué : le public ne reçoit ni photo d'origine, ni description,
+            // ni note de contact, ni nom. Seul un aperçu flouté est proposé.
+            $imgs = !empty($imgs) ? ['/lost-found/' . (int)$row['id'] . '/preview'] : [];
+        }
+        $returnedAt = isset($row['returned_at']) && $row['returned_at'] !== null ? (string)$row['returned_at'] : null;
         return [
             'id' => (int)$row['id'],
             'type' => ((string)($row['type'] ?? 'lost')) === 'found' ? 'found' : 'lost',
             'eventSlug' => $row['event_slug'] !== null ? (string)$row['event_slug'] : null,
             'eventTitle' => (string)($row['event_title'] ?? ''),
-            'personName' => $row['person_name'] !== null ? (string)$row['person_name'] : null,
+            'personName' => $isReturned ? null : ($row['person_name'] !== null ? (string)$row['person_name'] : null),
             'itemTitle' => (string)($row['item_title'] ?? ''),
-            'description' => $row['description'] !== null ? (string)$row['description'] : null,
+            'description' => $isReturned ? null : ($row['description'] !== null ? (string)$row['description'] : null),
             'locationHint' => $row['location_hint'] !== null ? (string)$row['location_hint'] : null,
             'images' => $imgs,
-            'status' => ((string)($row['status'] ?? 'open')) === 'resolved' ? 'resolved' : 'open',
-            'contactNote' => $row['contact_note'] !== null ? (string)$row['contact_note'] : null,
+            'status' => $isReturned ? 'resolved' : 'open',
+            'contactNote' => $isReturned ? null : ($row['contact_note'] !== null ? (string)$row['contact_note'] : null),
             'notifiedCount' => (int)($row['notified_count'] ?? 0),
             'createdAt' => (string)($row['created_at'] ?? ''),
             'updatedAt' => (string)($row['updated_at'] ?? ''),
+            'returnedAt' => $returnedAt,
         ];
     };
 
@@ -4507,7 +4634,21 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
             $mod = 'published';
         }
         $src = ((string)($row['source'] ?? 'admin')) === 'public' ? 'public' : 'admin';
-        return array_merge($base, [
+        $adminImages = $base['images'];
+        if (((string)($row['status'] ?? 'open')) === 'resolved') {
+            // Photos d'un objet restitué : lien signé, lisible uniquement depuis l'admin.
+            $rawImgs = [];
+            $decoded = json_decode((string)($row['images_json'] ?? ''), true);
+            if (is_array($decoded)) {
+                foreach ($decoded as $u) { $u = trim((string)$u); if ($u !== '') $rawImgs[] = $u; }
+            }
+            $adminImages = array_map(static function (string $u) use ($lostFoundUploadName, $lostFoundMediaSignature): string {
+                $n = $lostFoundUploadName($u);
+                if ($n === '') return $u;
+                return $u . (str_contains($u, '?') ? '&' : '?') . 'sig=' . $lostFoundMediaSignature($n);
+            }, $rawImgs);
+        }
+        $merged = array_merge($base, [
             'moderationStatus' => $mod,
             'source' => $src,
             'reporterName' => isset($row['reporter_name']) && $row['reporter_name'] !== null ? (string)$row['reporter_name'] : null,
@@ -4516,7 +4657,12 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
             'rejectionReason' => isset($row['rejection_reason']) && $row['rejection_reason'] !== null ? (string)$row['rejection_reason'] : null,
             'reviewedAt' => isset($row['reviewed_at']) && $row['reviewed_at'] !== null ? (string)$row['reviewed_at'] : null,
             'reviewedBy' => isset($row['reviewed_by']) && $row['reviewed_by'] !== null ? (int)$row['reviewed_by'] : null,
+            'returnedAnnouncedAt' => isset($row['returned_announced_at']) && $row['returned_announced_at'] !== null ? (string)$row['returned_announced_at'] : null,
+            'returnedAnnouncedCount' => isset($row['returned_announced_count']) ? (int)$row['returned_announced_count'] : 0,
+            'returnedAt' => isset($row['returned_at']) && $row['returned_at'] !== null ? (string)$row['returned_at'] : null,
         ]);
+        $merged['images'] = $adminImages;
+        return $merged;
     };
 
     $extractRecipientEmails = static function (array $b): ?array {
@@ -4745,6 +4891,109 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
             'sourceCounts' => $sourceCounts,
             'sourceLabels' => $sourceLabels,
             'totalUnique' => count($recipients),
+        ]);
+    }
+
+    // Admin : aperçu de l'annonce de restitution (nombre de destinataires, déjà annoncée ou non). N'envoie rien.
+    if ($method === 'GET' && preg_match('#^/admin/lost-found/(\d+)/announce-returned$#', $path, $m)) {
+        requirePermission($pdo, 'manage_events');
+        $ensureLostFoundTable($pdo);
+        $id = (int)$m[1];
+        $stmt = $pdo->prepare('SELECT * FROM lost_found_items WHERE id = ? LIMIT 1');
+        $stmt->execute([$id]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            jsonError('Fiche objet introuvable.', 404);
+        }
+        $item = $formatLostFoundAdminRow($row);
+        $preview = buildLostFoundReturnedAnnouncement($item);
+        jsonSuccess([
+            'item' => $item,
+            'recipientCount' => count(collectLostFoundReturnedAnnouncementRecipients($pdo)),
+            'announcedAt' => $item['returnedAnnouncedAt'],
+            'announcedCount' => $item['returnedAnnouncedCount'],
+            'subject' => $preview['subject'],
+        ]);
+    }
+
+    // Admin : annoncer à toute la communauté qu'un objet restitué a été rendu à son propriétaire.
+    // Idempotent : une restitution déjà annoncée n'est jamais renvoyée (409).
+    if ($method === 'POST' && preg_match('#^/admin/lost-found/(\d+)/announce-returned$#', $path, $m)) {
+        $admin = requirePermission($pdo, 'manage_events');
+        $ensureLostFoundTable($pdo);
+        $id = (int)$m[1];
+        $stmt = $pdo->prepare('SELECT * FROM lost_found_items WHERE id = ? LIMIT 1');
+        $stmt->execute([$id]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            jsonError('Fiche objet introuvable.', 404);
+        }
+        if (((string)($row['status'] ?? 'open')) !== 'resolved') {
+            jsonError("Marquez d'abord cet objet comme restitué avant d'annoncer la restitution.", 422);
+        }
+        if ((string)($row['moderation_status'] ?? 'published') !== 'published') {
+            jsonError("Cette fiche n'est pas publiée.", 422);
+        }
+        if (!empty($row['returned_announced_at'])) {
+            jsonError('La restitution de cet objet a déjà été annoncée le ' . (string)$row['returned_announced_at'] . '.', 409);
+        }
+
+        // Verrou anti double-envoi simultané (verrou consultatif MySQL, libéré en fin de requête).
+        $lockName = 'lf_announce_' . $id;
+        $gotLock = true;
+        try {
+            $lk = $pdo->prepare('SELECT GET_LOCK(?, 0)');
+            $lk->execute([$lockName]);
+            $gotLock = (int)$lk->fetchColumn() === 1;
+        } catch (Throwable $e) {
+            $gotLock = true;
+        }
+        if (!$gotLock) {
+            jsonError("L'annonce de cette restitution est déjà en cours d'envoi.", 409);
+        }
+
+        $item = $formatLostFoundAdminRow($row);
+        $result = sendLostFoundReturnedAnnouncement($pdo, $item);
+
+        if ($result['total'] > 0 && $result['sent'] === 0 && (int)($result['alreadySent'] ?? 0) === 0) {
+            // Aucun e-mail parti : l'admin peut réessayer.
+            jsonError("L'annonce n'a pas pu être envoyée (échec de l'envoi des e-mails). Réessayez plus tard.", 502);
+        }
+
+        $remaining = (int)($result['remaining'] ?? $result['failed']);
+        $totalSent = (int)$result['sent'] + (int)($result['alreadySent'] ?? 0);
+        if ($remaining === 0) {
+            // Tout le monde a reçu l'annonce : on marque la restitution comme annoncée.
+            $pdo->prepare('UPDATE lost_found_items SET returned_announced_at = NOW(), returned_announced_count = ? WHERE id = ?')->execute([$totalSent, $id]);
+        } else {
+            // Envoi partiel : on garde la possibilité de relancer ; les personnes déjà servies
+            // sont journalisées et ne recevront pas l'e-mail une seconde fois.
+            $pdo->prepare('UPDATE lost_found_items SET returned_announced_count = ? WHERE id = ?')->execute([$totalSent, $id]);
+        }
+        $stmt->execute([$id]);
+        $fresh = $formatLostFoundAdminRow($stmt->fetch());
+
+        auditLog($pdo, $admin, 'notify', 'lost_found', "Annonce de restitution de « {$item['itemTitle']} » envoyée à {$result['sent']} personne(s)" . ($remaining > 0 ? " ({$remaining} échec(s), relance possible)" : ''), [
+            'resource_type' => 'lost_found_item',
+            'resource_id' => (string)$id,
+            'metadata' => ['sent' => $result['sent'], 'failed' => $result['failed'], 'total' => $result['total']],
+        ]);
+
+        try {
+            $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+        } catch (Throwable $e) {
+            // non-blocking
+        }
+
+        jsonSuccess([
+            'item' => $fresh,
+            'announced' => $remaining === 0,
+            'complete' => $remaining === 0,
+            'sent' => $result['sent'],
+            'failed' => $result['failed'],
+            'remaining' => $remaining,
+            'totalSent' => $totalSent,
+            'total' => $result['total'],
         ]);
     }
 
@@ -5045,9 +5294,10 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
         }
 
         $upd = $pdo->prepare(
-            'UPDATE lost_found_items
-             SET type = ?, event_slug = ?, event_title = ?, person_name = ?, item_title = ?, description = ?, location_hint = ?, images_json = ?, status = ?, contact_note = ?
-             WHERE id = ?'
+            "UPDATE lost_found_items
+             SET type = ?, event_slug = ?, event_title = ?, person_name = ?, item_title = ?, description = ?, location_hint = ?, images_json = ?, status = ?, contact_note = ?,
+                 returned_at = CASE WHEN ? = 'resolved' THEN COALESCE(returned_at, NOW()) ELSE NULL END
+             WHERE id = ?"
         );
         $upd->execute([
             $type,
@@ -5060,6 +5310,7 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
             $imagesJson,
             $status,
             $contactNote !== '' ? $contactNote : null,
+            $status,
             $id,
         ]);
 

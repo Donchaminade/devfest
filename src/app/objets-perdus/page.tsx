@@ -17,6 +17,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  ShieldCheck,
   Upload,
   X,
 } from "lucide-react";
@@ -29,6 +30,7 @@ import {
   uploadPublicLostFoundImage,
 } from "@/lib/api";
 import { getSiteUrl } from "@/lib/site-url";
+import { isLostFoundReturned } from "@/lib/lost-found-privacy";
 import { useSiteData } from "@/lib/store";
 import type { LostFoundItem, LostFoundStatus, LostFoundType } from "@/lib/types";
 
@@ -56,7 +58,7 @@ function LostFoundProductCard({
   onNavigate: (href: string) => void;
 }) {
   const isLost = item.type === "lost";
-  const isResolved = item.status === "resolved";
+  const isResolved = isLostFoundReturned(item.status);
   const cover = item.images[0];
   const detailHref = `/objets-perdus/${item.id}`;
   const shareUrl = `${origin}${detailHref}`;
@@ -65,18 +67,30 @@ function LostFoundProductCard({
       ? `Objet perdu lors de ${item.eventTitle} (GDG Lomé) : ${item.itemTitle}. Aidez-nous à le retrouver !`
       : `Objet retrouvé lors de ${item.eventTitle} (GDG Lomé) : ${item.itemTitle}. Connaissez-vous son propriétaire ?`;
 
+  const interactiveProps = isResolved
+    ? {}
+    : {
+        role: "link",
+        tabIndex: 0,
+        onClick: () => onNavigate(detailHref),
+        onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onNavigate(detailHref);
+          }
+        },
+      };
+
   return (
     <article
-      role="link"
-      tabIndex={0}
-      onClick={() => onNavigate(detailHref)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onNavigate(detailHref);
-        }
-      }}
-      className="group relative flex flex-col rounded-2xl border border-[var(--border)] bg-white dark:bg-[#161922] transition-all duration-200 hover:border-[#4285F4]/60 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4285F4] cursor-pointer"
+      {...interactiveProps}
+      data-returned={isResolved ? "true" : undefined}
+      className={
+        "group relative flex flex-col rounded-2xl border border-[var(--border)] bg-white dark:bg-[#161922] transition-all duration-200 " +
+        (isResolved
+          ? ""
+          : "hover:border-[#4285F4]/60 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4285F4] cursor-pointer")
+      }
     >
       {/* Product-style 4:3 image container */}
       <div className="relative aspect-[4/3] w-full overflow-hidden rounded-t-2xl bg-[#F8FAFC] dark:bg-[#1E2230]">
@@ -84,15 +98,38 @@ function LostFoundProductCard({
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
             src={cover}
-            alt={item.itemTitle}
+            alt={isResolved ? "Photo masquée — objet restitué à son propriétaire" : item.itemTitle}
             loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            draggable={isResolved ? false : undefined}
+            aria-hidden={isResolved ? true : undefined}
+            className={
+              isResolved
+                ? "pointer-events-none h-full w-full select-none object-cover scale-110 blur-xl"
+                : "h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            }
           />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[#94A3B8]">
             <PackageSearch className="h-10 w-10 opacity-50" />
             <span className="text-xs font-medium">Aucune photo</span>
           </div>
+        )}
+
+        {/* Objet restitué : voile + cachet « RESTITUÉ » */}
+        {isResolved && (
+          <>
+            <div className="pointer-events-none absolute inset-0 bg-slate-900/30" aria-hidden="true" />
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
+              <span
+                className="inline-flex -rotate-12 items-center gap-2 rounded-lg border-2 border-[#1E8E3E] bg-white/95 px-4 py-2 text-lg font-extrabold uppercase tracking-[0.18em] text-[#1E8E3E] shadow-sm sm:px-5 sm:text-xl"
+                style={{ outline: "3px solid rgba(255,255,255,0.85)", outlineOffset: "3px" }}
+              >
+                <ShieldCheck className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={2.4} />
+                Restitué
+              </span>
+            </div>
+            <span className="sr-only">Objet restitué à son propriétaire : photos et détails masqués.</span>
+          </>
         )}
 
         {/* Top badges */}
@@ -125,8 +162,8 @@ function LostFoundProductCard({
           </span>
         </div>
 
-        {/* Multi-image badge */}
-        {item.images.length > 1 && (
+        {/* Multi-image badge (masqué pour les objets restitués : galerie verrouillée) */}
+        {!isResolved && item.images.length > 1 && (
           <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-[#111827]/80 px-2.5 py-1 text-[11px] font-semibold text-white">
             <ImageIcon className="h-3 w-3" />
             {item.images.length} photos
@@ -140,14 +177,23 @@ function LostFoundProductCard({
           {item.eventTitle}
         </p>
 
-        <h3 className="mt-1 line-clamp-2 text-base font-bold leading-snug text-[#111827] dark:text-white group-hover:text-[#4285F4] transition-colors">
-          <Link
-            href={detailHref}
-            onClick={(e) => e.stopPropagation()}
-            className="hover:text-[#4285F4]"
-          >
-            {item.itemTitle}
-          </Link>
+        <h3
+          className={
+            "mt-1 line-clamp-2 text-base font-bold leading-snug text-[#111827] dark:text-white transition-colors " +
+            (isResolved ? "" : "group-hover:text-[#4285F4]")
+          }
+        >
+          {isResolved ? (
+            <span>{item.itemTitle}</span>
+          ) : (
+            <Link
+              href={detailHref}
+              onClick={(e) => e.stopPropagation()}
+              className="hover:text-[#4285F4]"
+            >
+              {item.itemTitle}
+            </Link>
+          )}
         </h3>
 
         <div className="mt-2.5 space-y-1 text-xs text-[#64748B] dark:text-slate-400">
@@ -166,24 +212,31 @@ function LostFoundProductCard({
         </div>
 
         {/* Card footer */}
-        <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3.5 mt-4">
-          <Link
-            href={detailHref}
-            onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 text-xs font-bold text-[#4285F4]"
-          >
-            Voir les détails
-            <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-          </Link>
+        {isResolved ? (
+          <div className="mt-auto mt-4 flex items-center gap-1.5 border-t border-[var(--border)] pt-3.5 text-xs font-semibold text-[#64748B] dark:text-slate-400">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-[#1E8E3E]" />
+            <span>Restitué à son propriétaire · Photos et détails masqués</span>
+          </div>
+        ) : (
+          <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3.5 mt-4">
+            <Link
+              href={detailHref}
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#4285F4]"
+            >
+              Voir les détails
+              <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+            </Link>
 
-          <ShareMenu
-            url={shareUrl}
-            title={`${item.itemTitle} — Objets perdus GDG Lomé`}
-            text={shareText}
-            align="right"
-            variant="compact"
-          />
-        </div>
+            <ShareMenu
+              url={shareUrl}
+              title={`${item.itemTitle} — Objets perdus GDG Lomé`}
+              text={shareText}
+              align="right"
+              variant="compact"
+            />
+          </div>
+        )}
       </div>
     </article>
   );
@@ -684,6 +737,18 @@ export default function ObjetsPerdusPage() {
     };
   }, [items]);
 
+  const recentlyReturned = useMemo(() => {
+    const ts = (it: LostFoundItem) => {
+      const raw = it.returnedAt || it.updatedAt || it.createdAt || "";
+      const t = new Date(raw.includes("T") ? raw : raw.replace(" ", "T")).getTime();
+      return Number.isNaN(t) ? 0 : t;
+    };
+    return items
+      .filter((it) => isLostFoundReturned(it.status))
+      .sort((a, b) => ts(b) - ts(a))
+      .slice(0, 3);
+  }, [items]);
+
   const resetFilters = () => {
     setTypeFilter("all");
     setEventFilter("all");
@@ -741,6 +806,49 @@ export default function ObjetsPerdusPage() {
           </div>
         }
       />
+
+      {/* Annonce publique des restitutions récentes */}
+      {recentlyReturned.length > 0 && (
+        <section className="apf-container pt-8" aria-labelledby="lf-returned-announcement">
+          <div className="flex items-start gap-3.5 rounded-2xl border border-[#E5E7EB] bg-[#F0FDF4] p-4 sm:items-center sm:gap-4 sm:p-5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#1E8E3E] ring-1 ring-[#E5E7EB]">
+              <ShieldCheck className="h-5 w-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p
+                id="lf-returned-announcement"
+                className="text-[11px] font-bold uppercase tracking-wider text-[#1E8E3E]"
+              >
+                Bonne nouvelle
+              </p>
+              {recentlyReturned.length === 1 ? (
+                <p className="mt-0.5 text-sm leading-relaxed text-[#111827] sm:text-[15px]">
+                  « <span className="font-bold">{recentlyReturned[0].itemTitle}</span> » a bien été
+                  restitué à son propriétaire. Merci à toute la communauté GDG Lomé pour sa vigilance !
+                </p>
+              ) : (
+                <>
+                  <p className="mt-0.5 text-sm leading-relaxed text-[#111827] sm:text-[15px]">
+                    Ces objets ont bien été restitués à leurs propriétaires. Merci à toute la
+                    communauté GDG Lomé pour sa vigilance !
+                  </p>
+                  <ul className="mt-2 flex flex-wrap gap-1.5">
+                    {recentlyReturned.map((it) => (
+                      <li
+                        key={it.id}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-semibold text-[#111827]"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#1E8E3E]" />
+                        <span className="truncate">{it.itemTitle}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="apf-container py-10">
         {/* Filter Bar */}
