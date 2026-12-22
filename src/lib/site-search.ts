@@ -1,3 +1,4 @@
+import { isLostFoundReturned } from "./lost-found-privacy";
 import { getGoodieSlug } from "./goodies";
 import type {
   ArchiveEdition,
@@ -216,6 +217,8 @@ export function buildSearchIndex(src: SearchSources): SearchEntry[] {
   }
 
   for (const lf of src.lostFound) {
+    // Objets restitués : exclus de la recherche publique (détails et photos masqués).
+    if (isLostFoundReturned(lf.status)) continue;
     out.push(
       entry(
         "lostfound:" + lf.id,

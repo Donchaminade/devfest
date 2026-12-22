@@ -8,6 +8,8 @@ import {
 } from "@/lib/server-api";
 import { getSiteUrl } from "@/lib/site-url";
 import { LostFoundDetailClient } from "./LostFoundDetailClient";
+import { ReturnedItemNotice } from "./ReturnedItemNotice";
+import { isLostFoundReturned } from "@/lib/lost-found-privacy";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +44,33 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       title: "Annonce introuvable — Objets perdus GDG Lomé",
       description:
         "Cette annonce d'objet perdu ou retrouvé est introuvable ou n'est plus publiée sur GDG Lomé.",
+    };
+  }
+
+  if (isLostFoundReturned(item.status)) {
+    // Objet restitué : aucune photo ni détail dans les métadonnées, et pas d'indexation.
+    const returnedTitle = `Objet restitué — ${item.itemTitle} — GDG Lomé`;
+    const returnedDescription =
+      "Cet objet a déjà été restitué à son propriétaire. Par mesure de confidentialité, les photos et les détails ne sont plus consultables publiquement.";
+    return {
+      title: returnedTitle,
+      description: returnedDescription,
+      robots: { index: false, follow: false },
+      alternates: { canonical: `${getSiteUrl()}/objets-perdus/${item.id}` },
+      openGraph: {
+        title: returnedTitle,
+        description: returnedDescription,
+        url: `${getSiteUrl()}/objets-perdus/${item.id}`,
+        type: "article",
+        locale: "fr_FR",
+        siteName: "GDG Lomé",
+        images: [{ url: `${getSiteUrl()}/og-hero.jpg`, alt: "GDG Lomé" }],
+      },
+      twitter: {
+        card: "summary",
+        title: returnedTitle,
+        description: returnedDescription,
+      },
     };
   }
 
@@ -109,6 +138,20 @@ export default async function LostFoundDetailPage({ params }: PageProps) {
           </div>
         </div>
       </div>
+    );
+  }
+
+  if (isLostFoundReturned(item.status)) {
+    return (
+      <ReturnedItemNotice
+        item={{
+          itemTitle: item.itemTitle,
+          eventTitle: item.eventTitle,
+          type: item.type,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        }}
+      />
     );
   }
 

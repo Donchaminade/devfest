@@ -4436,6 +4436,8 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
                 'rejection_reason' => "ALTER TABLE lost_found_items ADD COLUMN rejection_reason TEXT DEFAULT NULL AFTER reporter_phone",
                 'reviewed_at' => "ALTER TABLE lost_found_items ADD COLUMN reviewed_at DATETIME DEFAULT NULL AFTER rejection_reason",
                 'reviewed_by' => "ALTER TABLE lost_found_items ADD COLUMN reviewed_by INT UNSIGNED DEFAULT NULL AFTER reviewed_at",
+                'returned_announced_at' => "ALTER TABLE lost_found_items ADD COLUMN returned_announced_at DATETIME DEFAULT NULL",
+                'returned_announced_count' => "ALTER TABLE lost_found_items ADD COLUMN returned_announced_count INT UNSIGNED NOT NULL DEFAULT 0",
             ];
             foreach ($migrations as $col => $sql) {
                 if (!isset($cols[$col])) {
@@ -4516,6 +4518,8 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
             'rejectionReason' => isset($row['rejection_reason']) && $row['rejection_reason'] !== null ? (string)$row['rejection_reason'] : null,
             'reviewedAt' => isset($row['reviewed_at']) && $row['reviewed_at'] !== null ? (string)$row['reviewed_at'] : null,
             'reviewedBy' => isset($row['reviewed_by']) && $row['reviewed_by'] !== null ? (int)$row['reviewed_by'] : null,
+            'returnedAnnouncedAt' => isset($row['returned_announced_at']) && $row['returned_announced_at'] !== null ? (string)$row['returned_announced_at'] : null,
+            'returnedAnnouncedCount' => isset($row['returned_announced_count']) ? (int)$row['returned_announced_count'] : 0,
         ]);
     };
 
@@ -4745,6 +4749,85 @@ Félicitations ! Votre candidature ({{call_title}}) a été approuvée par l'éq
             'sourceCounts' => $sourceCounts,
             'sourceLabels' => $sourceLabels,
             'totalUnique' => count($recipients),
+        ]);
+    }
+
+    // Admin : aperçu de l'annonce de restitution (nombre de destinataires, déjà annoncée ou non). N'envoie rien.
+    if ($method === 'GET' && preg_match('#^/admin/lost-found/(\d+)/announce-returned$#', $path, $m)) {
+        requirePermission($pdo, 'manage_events');
+        $ensureLostFoundTable($pdo);
+        $id = (int)$m[1];
+        $stmt = $pdo->prepare('SELECT * FROM lost_found_items WHERE id = ? LIMIT 1');
+        $stmt->execute([$id]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            jsonError('Fiche objet introuvable.', 404);
+        }
+        $item = $formatLostFoundAdminRow($row);
+        $preview = buildLostFoundReturnedAnnouncement($item);
+        jsonSuccess([
+            'item' => $item,
+            'recipientCount' => count(collectLostFoundReturnedAnnouncementRecipients($pdo)),
+            'announcedAt' => $item['returnedAnnouncedAt'],
+            'announcedCount' => $item['returnedAnnouncedCount'],
+            'subject' => $preview['subject'],
+        ]);
+    }
+
+    // Admin : annoncer à toute la communauté qu'un objet restitué a été rendu à son propriétaire.
+    // Idempotent : une restitution déjà annoncée n'est jamais renvoyée (409).
+    if ($method === 'POST' && preg_match('#^/admin/lost-found/(\d+)/announce-returned$#', $path, $m)) {
+        $admin = requirePermission($pdo, 'manage_events');
+        $ensureLostFoundTable($pdo);
+        $id = (int)$m[1];
+        $stmt = $pdo->prepare('SELECT * FROM lost_found_items WHERE id = ? LIMIT 1');
+        $stmt->execute([$id]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            jsonError('Fiche objet introuvable.', 404);
+        }
+        if (((string)($row['status'] ?? 'open')) !== 'resolved') {
+            jsonError("Marquez d'abord cet objet comme restitué avant d'annoncer la restitution.", 422);
+        }
+        if ((string)($row['moderation_status'] ?? 'published') !== 'published') {
+            jsonError("Cette fiche n'est pas publiée.", 422);
+        }
+        if (!empty($row['returned_announced_at'])) {
+            jsonError('La restitution de cet objet a déjà été annoncée le ' . (string)$row['returned_announced_at'] . '.', 409);
+        }
+
+        // Verrou anti double-envoi : on réserve l'annonce avant d'envoyer.
+        $claim = $pdo->prepare('UPDATE lost_found_items SET returned_announced_at = NOW() WHERE id = ? AND returned_announced_at IS NULL');
+        $claim->execute([$id]);
+        if ($claim->rowCount() < 1) {
+            jsonError("La restitution de cet objet est déjà en cours d'annonce ou a déjà été annoncée.", 409);
+        }
+
+        $item = $formatLostFoundAdminRow($row);
+        $result = sendLostFoundReturnedAnnouncement($pdo, $item);
+
+        if ($result['total'] > 0 && $result['sent'] === 0) {
+            // Aucun e-mail parti : on libère le verrou pour permettre une nouvelle tentative.
+            $pdo->prepare('UPDATE lost_found_items SET returned_announced_at = NULL WHERE id = ?')->execute([$id]);
+            jsonError("L'annonce n'a pas pu être envoyée (échec de l'envoi des e-mails). Réessayez plus tard.", 502);
+        }
+
+        $pdo->prepare('UPDATE lost_found_items SET returned_announced_count = ? WHERE id = ?')->execute([(int)$result['sent'], $id]);
+        $stmt->execute([$id]);
+        $fresh = $formatLostFoundAdminRow($stmt->fetch());
+
+        auditLog($pdo, $admin, 'notify', 'lost_found', "Annonce de restitution de « {$item['itemTitle']} » envoyée à {$result['sent']} personne(s)", [
+            'resource_type' => 'lost_found_item',
+            'resource_id' => (string)$id,
+            'metadata' => ['sent' => $result['sent'], 'failed' => $result['failed'], 'total' => $result['total']],
+        ]);
+
+        jsonSuccess([
+            'item' => $fresh,
+            'announced' => true,
+            'sent' => $result['sent'],
+            'failed' => $result['failed'],
+            'total' => $result['total'],
         ]);
     }
 

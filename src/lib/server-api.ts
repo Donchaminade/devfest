@@ -1,3 +1,4 @@
+import { isLostFoundReturned } from "./lost-found-privacy";
 import { SEED_GOODIES } from "./seed-data";
 import { getSiteUrl } from "./site-url";
 import { findGoodieBySlug } from "./goodies";
@@ -138,7 +139,7 @@ export async function fetchServerLostFoundItems(): Promise<LostFoundItem[]> {
             ? asString(raw.locationHint ?? raw.location_hint)
             : null,
         images: imgs,
-        status: asString(raw.status) === "resolved" ? "resolved" : "open",
+        status: isLostFoundReturned(raw.status) ? "resolved" : "open",
         contactNote:
           raw.contactNote ?? raw.contact_note
             ? asString(raw.contactNote ?? raw.contact_note)

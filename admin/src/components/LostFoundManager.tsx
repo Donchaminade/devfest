@@ -11,6 +11,7 @@ import {
   Lock,
   Mail,
   MapPin,
+  Megaphone,
   PackageSearch,
   Phone,
   Plus,
@@ -52,6 +53,8 @@ export interface AdminLostFoundItem {
   reviewedAt?: string | null;
   contactNote?: string | null;
   notifiedCount: number;
+  returnedAnnouncedAt?: string | null;
+  returnedAnnouncedCount?: number;
   createdAt: string;
   updatedAt?: string;
 }
@@ -109,6 +112,14 @@ function getAuthHeaders(withJson = true): Record<string, string> {
   return headers;
 }
 
+function formatAdminDate(raw?: string | null): string {
+  if (!raw) return "";
+  const iso = raw.includes("T") ? raw : raw.replace(" ", "T");
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return raw.slice(0, 10);
+  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+}
+
 function normalizeItem(raw: Partial<AdminLostFoundItem>): AdminLostFoundItem {
   const mod = raw.moderationStatus;
   return {
@@ -132,6 +143,8 @@ function normalizeItem(raw: Partial<AdminLostFoundItem>): AdminLostFoundItem {
     reviewedAt: raw.reviewedAt ?? null,
     contactNote: raw.contactNote ?? null,
     notifiedCount: Number(raw.notifiedCount ?? 0),
+    returnedAnnouncedAt: raw.returnedAnnouncedAt ?? null,
+    returnedAnnouncedCount: Number(raw.returnedAnnouncedCount ?? 0),
     createdAt: raw.createdAt || "",
     updatedAt: raw.updatedAt || "",
   };
@@ -844,6 +857,80 @@ export function LostFoundManager({
     }
   };
 
+  // Annonce de restitution à toute la communauté
+  const [announceItem, setAnnounceItem] = useState<AdminLostFoundItem | null>(null);
+  const [announceCount, setAnnounceCount] = useState<number | null>(null);
+  const [announceLoading, setAnnounceLoading] = useState(false);
+  const [announceBusy, setAnnounceBusy] = useState(false);
+  const [announceError, setAnnounceError] = useState<string | null>(null);
+
+  const openAnnounceModal = async (item: AdminLostFoundItem) => {
+    if (isReadOnly) {
+      onNotify("Action bloquée : le rôle Lecteur est en consultation seule.");
+      return;
+    }
+    setAnnounceItem(item);
+    setAnnounceCount(null);
+    setAnnounceError(null);
+    setAnnounceLoading(true);
+    try {
+      const res = await fetch(
+        `${apiUrl.replace(/\/+$/, "")}/admin/lost-found/${item.id}/announce-returned`,
+        { headers: getAuthHeaders(false), cache: "no-store" }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setAnnounceCount(Number(json?.data?.recipientCount ?? 0));
+      } else {
+        setAnnounceError(
+          json?.error || "Impossible de récupérer le nombre de destinataires pour le moment."
+        );
+      }
+    } catch {
+      setAnnounceError("Connexion à l'API impossible. Réessayez dans un instant.");
+    } finally {
+      setAnnounceLoading(false);
+    }
+  };
+
+  const handleAnnounceReturned = async () => {
+    if (!announceItem || announceBusy) return;
+    setAnnounceBusy(true);
+    setAnnounceError(null);
+    try {
+      const res = await fetch(
+        `${apiUrl.replace(/\/+$/, "")}/admin/lost-found/${announceItem.id}/announce-returned`,
+        { method: "POST", headers: getAuthHeaders(true), body: JSON.stringify({}) }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const updated: AdminLostFoundItem | undefined = json?.data?.item
+          ? normalizeItem(json.data.item)
+          : undefined;
+        const sent = Number(json?.data?.sent ?? 0);
+        setItems((prev) => {
+          const next = prev.map((it) =>
+            it.id === announceItem.id
+              ? updated || { ...it, returnedAnnouncedAt: new Date().toISOString(), returnedAnnouncedCount: sent }
+              : it
+          );
+          saveLocalCache(next);
+          return next;
+        });
+        onNotify(
+          `Restitution annoncée : ${sent} personne${sent > 1 ? "s" : ""} notifiée${sent > 1 ? "s" : ""} par e-mail.`
+        );
+        setAnnounceItem(null);
+      } else {
+        setAnnounceError(json?.error || "L'annonce n'a pas pu être envoyée.");
+      }
+    } catch {
+      setAnnounceError("Connexion à l'API impossible. Aucun e-mail n'a été confirmé.");
+    } finally {
+      setAnnounceBusy(false);
+    }
+  };
+
   const handleToggleStatus = async (item: AdminLostFoundItem) => {
     if (isReadOnly) {
       onNotify("Action bloquée : le rôle Lecteur est en consultation seule.");
@@ -877,6 +964,9 @@ export function LostFoundManager({
               ? "Objet marqué comme restitué."
               : "Objet remis en recherche."
           );
+          if (nextStatus === "resolved" && !(updated?.returnedAnnouncedAt)) {
+            void openAnnounceModal(updated || { ...item, status: "resolved" });
+          }
           return;
         }
       } catch {
@@ -1434,6 +1524,14 @@ export function LostFoundManager({
                     )}
                   </div>
 
+                  {item.status === "resolved" && item.returnedAnnouncedAt && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-bold text-[#1E8E3E]">
+                      <Megaphone className="h-3 w-3" />
+                      Annoncé le {formatAdminDate(item.returnedAnnouncedAt)}
+                      {item.returnedAnnouncedCount ? ` · ${item.returnedAnnouncedCount} pers.` : ""}
+                    </span>
+                  )}
+
                   {item.notifiedCount > 0 && (
                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#64748B]">
                       <Mail className="h-3 w-3" />
@@ -1557,6 +1655,19 @@ export function LostFoundManager({
                       </button>
                     )}
 
+                    {item.moderationStatus === "published" &&
+                      item.status === "resolved" &&
+                      !item.returnedAnnouncedAt && (
+                        <button
+                          type="button"
+                          onClick={() => openAnnounceModal(item)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#34A853] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#2D9147]"
+                        >
+                          <Megaphone className="h-3.5 w-3.5" />
+                          Annoncer la restitution
+                        </button>
+                      )}
+
                     <button
                       type="button"
                       onClick={() => startEdit(item)}
@@ -1581,6 +1692,84 @@ export function LostFoundManager({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Announce Returned Modal */}
+      {announceItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-5"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Annoncer la restitution"
+          onClick={() => !announceBusy && setAnnounceItem(null)}
+        >
+          <div
+            className="w-full max-w-lg overflow-hidden rounded-3xl border border-[#E5E7EB] bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3.5 border-b border-[#E5E7EB] px-5 py-4 sm:px-6">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F0FDF4] text-[#1E8E3E] ring-1 ring-[#E5E7EB]">
+                <Megaphone className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-[#111827]">Annoncer la restitution</h3>
+                <p className="mt-0.5 text-xs text-[#64748B]">
+                  « {announceItem.itemTitle} » — {announceItem.eventTitle}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-4 px-5 py-5 sm:px-6">
+              <p className="text-sm leading-relaxed text-[#374151]">
+                Un e-mail GDG Lomé « Bonne nouvelle » sera envoyé à toute la communauté (inscrits aux
+                événements et abonnés newsletter actifs, dédoublonnés) pour annoncer que cet objet a
+                été restitué à son propriétaire.
+              </p>
+              <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3 text-xs text-[#4B5563]">
+                <p className="font-bold text-[#111827]">
+                  Objet : Bonne nouvelle — « {announceItem.itemTitle} » a été restitué à son propriétaire !
+                </p>
+                <p className="mt-1">
+                  Aucune photo ni donnée personnelle du propriétaire n&apos;est incluse dans l&apos;e-mail.
+                  L&apos;annonce ne peut être envoyée qu&apos;une seule fois.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 text-sm font-semibold text-[#111827]">
+                <Users className="h-4 w-4 text-[#4285F4]" />
+                {announceLoading
+                  ? "Calcul du nombre de destinataires…"
+                  : announceCount !== null
+                  ? `${announceCount} destinataire${announceCount > 1 ? "s" : ""} unique${announceCount > 1 ? "s" : ""}`
+                  : "Nombre de destinataires indisponible"}
+              </div>
+              {announceError && (
+                <p className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#991B1B]">
+                  {announceError}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-col-reverse gap-2 border-t border-[#E5E7EB] px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+              <button
+                type="button"
+                disabled={announceBusy}
+                onClick={() => setAnnounceItem(null)}
+                className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-2 text-xs font-bold text-[#374151] hover:border-[#4285F4]"
+              >
+                Plus tard
+              </button>
+              <button
+                type="button"
+                disabled={announceBusy || announceLoading || announceCount === 0}
+                onClick={handleAnnounceReturned}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#34A853] px-4 py-2 text-xs font-bold text-white hover:bg-[#2D9147] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Megaphone className="h-3.5 w-3.5" />
+                {announceBusy ? "Envoi en cours…" : "Envoyer l'annonce à tout le monde"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
