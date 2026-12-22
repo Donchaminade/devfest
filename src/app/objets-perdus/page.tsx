@@ -739,7 +739,7 @@ export default function ObjetsPerdusPage() {
 
   const recentlyReturned = useMemo(() => {
     const ts = (it: LostFoundItem) => {
-      const raw = it.updatedAt || it.createdAt || "";
+      const raw = it.returnedAt || it.updatedAt || it.createdAt || "";
       const t = new Date(raw.includes("T") ? raw : raw.replace(" ", "T")).getTime();
       return Number.isNaN(t) ? 0 : t;
     };

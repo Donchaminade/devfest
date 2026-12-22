@@ -2833,7 +2833,20 @@ function collectLostFoundReturnedAnnouncementRecipients(PDO $pdo): array {
         $emails[$em] = true;
     }
     try {
-        foreach ($pdo->query('SELECT email FROM event_registrations')->fetchAll() as $row) {
+        // Inscriptions confirmées uniquement (ni en attente, ni refusées).
+        $regSql = 'SELECT email FROM event_registrations';
+        try {
+            $regCols = [];
+            foreach ($pdo->query('SHOW COLUMNS FROM event_registrations')->fetchAll() as $c) {
+                $regCols[strtolower((string)($c['Field'] ?? ''))] = true;
+            }
+            if (isset($regCols['status'])) {
+                $regSql .= " WHERE status IS NULL OR status IN ('approved', 'confirmed')";
+            }
+        } catch (Throwable $e) {
+            // table absente
+        }
+        foreach ($pdo->query($regSql)->fetchAll() as $row) {
             $em = strtolower(trim((string)($row['email'] ?? '')));
             if ($em === '' || !filter_var($em, FILTER_VALIDATE_EMAIL) || isset($unsubscribed[$em])) {
                 continue;
@@ -2896,8 +2909,53 @@ function buildLostFoundReturnedAnnouncement(array $item): array {
  * Envoie l'annonce de restitution à toute la communauté (inscrits + abonnés actifs).
  * La bannière GDG Lomé par défaut est utilisée : aucune photo de l'objet n'est jointe.
  */
+function ensureLostFoundReturnedAnnouncementLog(PDO $pdo): void {
+    try {
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS lost_found_returned_announcements (
+                item_id INT UNSIGNED NOT NULL,
+                email VARCHAR(190) NOT NULL,
+                sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (item_id, email)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+    } catch (Throwable $e) {
+        // non-blocking
+    }
+}
+
+/** Adresses ayant déjà reçu l'annonce de restitution de cet objet. */
+function lostFoundReturnedAnnouncementAlreadySent(PDO $pdo, int $itemId): array {
+    $done = [];
+    try {
+        $stmt = $pdo->prepare('SELECT email FROM lost_found_returned_announcements WHERE item_id = ?');
+        $stmt->execute([$itemId]);
+        foreach ($stmt->fetchAll() as $r) {
+            $done[strtolower(trim((string)$r['email']))] = true;
+        }
+    } catch (Throwable $e) {
+        // table absente
+    }
+    return $done;
+}
+
+/**
+ * Envoie l'annonce. Chaque envoi réussi est journalisé : une nouvelle tentative
+ * (après un échec partiel) ne renvoie jamais l'e-mail à quelqu'un qui l'a déjà reçu.
+ * Retourne aussi 'remaining' : destinataires encore non servis après cette tentative.
+ */
 function sendLostFoundReturnedAnnouncement(PDO $pdo, array $item): array {
-    $recipients = collectLostFoundReturnedAnnouncementRecipients($pdo);
+    $all = collectLostFoundReturnedAnnouncementRecipients($pdo);
+    $itemIdForLog = isset($item['id']) ? (int)$item['id'] : 0;
+    ensureLostFoundReturnedAnnouncementLog($pdo);
+    $already = $itemIdForLog > 0 ? lostFoundReturnedAnnouncementAlreadySent($pdo, $itemIdForLog) : [];
+    $recipients = [];
+    foreach ($all as $rec) {
+        if (!isset($already[$rec['email']])) {
+            $recipients[] = $rec;
+        }
+    }
+    $alreadyCount = count($all) - count($recipients);
     $content = buildLostFoundReturnedAnnouncement($item);
     $sent = 0;
     $failed = 0;
@@ -2927,6 +2985,14 @@ function sendLostFoundReturnedAnnouncement(PDO $pdo, array $item): array {
         ]);
         if ($ok) {
             $sent++;
+            if ($itemIdForLog > 0) {
+                try {
+                    $ins = $pdo->prepare('INSERT IGNORE INTO lost_found_returned_announcements (item_id, email, sent_at) VALUES (?, ?, NOW())');
+                    $ins->execute([$itemIdForLog, $rec['email']]);
+                } catch (Throwable $e) {
+                    // non-blocking
+                }
+            }
         } else {
             $failed++;
         }
@@ -2950,5 +3016,11 @@ function sendLostFoundReturnedAnnouncement(PDO $pdo, array $item): array {
         // non-blocking
     }
 
-    return ['total' => count($recipients), 'sent' => $sent, 'failed' => $failed];
+    return [
+        'total' => count($all),
+        'sent' => $sent,
+        'failed' => $failed,
+        'alreadySent' => $alreadyCount,
+        'remaining' => $failed,
+    ];
 }

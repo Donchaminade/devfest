@@ -907,7 +907,8 @@ export function LostFoundManager({
         const updated: AdminLostFoundItem | undefined = json?.data?.item
           ? normalizeItem(json.data.item)
           : undefined;
-        const sent = Number(json?.data?.sent ?? 0);
+        const sent = Number(json?.data?.totalSent ?? json?.data?.sent ?? 0);
+        const remaining = Number(json?.data?.remaining ?? 0);
         setItems((prev) => {
           const next = prev.map((it) =>
             it.id === announceItem.id
@@ -917,9 +918,15 @@ export function LostFoundManager({
           saveLocalCache(next);
           return next;
         });
-        onNotify(
-          `Restitution annoncée : ${sent} personne${sent > 1 ? "s" : ""} notifiée${sent > 1 ? "s" : ""} par e-mail.`
-        );
+        if (remaining > 0) {
+          onNotify(
+            `Annonce partiellement envoyée : ${sent} personne${sent > 1 ? "s" : ""} notifiée${sent > 1 ? "s" : ""}, ${remaining} échec${remaining > 1 ? "s" : ""}. Relancez « Annoncer la restitution » pour les destinataires restants (sans doublon).`
+          );
+        } else {
+          onNotify(
+            `Restitution annoncée : ${sent} personne${sent > 1 ? "s" : ""} notifiée${sent > 1 ? "s" : ""} par e-mail.`
+          );
+        }
         setAnnounceItem(null);
       } else {
         setAnnounceError(json?.error || "L'annonce n'a pas pu être envoyée.");

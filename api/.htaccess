@@ -20,9 +20,9 @@ ServerSignature Off
   RewriteCond %{HTTP:Authorization} .
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
-  # Serve existing static uploads directly
-  RewriteCond %{REQUEST_FILENAME} -f
-  RewriteRule ^uploads/ - [L]
+  # Fichiers uploads servis par PHP (index.php) afin de bloquer les photos
+  # des objets perdus restitués pour le public (accès admin via lien signé).
+  RewriteRule ^uploads/[^/]+$ index.php [QSA,L]
 
   # Route everything else to index.php
   RewriteCond %{REQUEST_FILENAME} !-f

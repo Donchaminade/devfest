@@ -316,6 +316,8 @@ export interface LostFoundItem {
   notifiedCount: number;
   createdAt: string;
   updatedAt?: string;
+  /** Date à laquelle l'objet a été marqué restitué (si connue). */
+  returnedAt?: string | null;
 }
 
 export interface PromoCodeValidationData {

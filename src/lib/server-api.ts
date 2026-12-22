@@ -147,6 +147,7 @@ export async function fetchServerLostFoundItems(): Promise<LostFoundItem[]> {
         notifiedCount: Number(raw.notifiedCount ?? raw.notified_count ?? 0),
         createdAt: asString(raw.createdAt ?? raw.created_at),
         updatedAt: asString(raw.updatedAt ?? raw.updated_at),
+        returnedAt: raw.returnedAt ?? raw.returned_at ? asString(raw.returnedAt ?? raw.returned_at) : null,
       };
     });
   } catch {
